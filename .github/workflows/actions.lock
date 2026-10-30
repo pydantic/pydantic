@@ -25,14 +25,10 @@ workflows:
         - 'uraimo/run-on-arch-action@v3.3'
     '.github/workflows/codspeed.yml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/setup-python@v7.0.0'
         - 'actions/setup-python@v7.1.0'
-        - 'astral-sh/setup-uv@v10.2.0'
         - 'astral-sh/setup-uv@v10.4.0'
-        - 'codspeedhq/action@v4.18.5'
         - 'codspeedhq/action@v5.8.0'
         - 'dtolnay/rust-toolchain@master'
-        - 'swatinem/rust-cache@v2.9.2'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/coverage.yml':
         - 'py-cov-action/python-coverage-comment-action@v4.7'
@@ -109,11 +105,6 @@ dependencies:
         commit: 'sha1-820762786026740c76f36085b0efc47a31fe5020'
         owner_id: 44036562
         repo_id: 189476904
-    'actions/setup-python@v7.0.0':
-        ref: 'v7.0.0'
-        commit: 'sha1-5fda3b95a4ea91299a34e894583c3862153e4b97'
-        owner_id: 44036562
-        repo_id: 192625525
     'actions/setup-python@v7.1.0':
         ref: 'v7.1.0'
         commit: 'sha1-6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
@@ -129,11 +120,6 @@ dependencies:
         commit: 'sha1-c771a70e6277c0a99b617c7a806ffedaca235ff9'
         owner_id: 115962839
         repo_id: 846733598
-    'astral-sh/setup-uv@v10.2.0':
-        ref: 'v10.2.0'
-        commit: 'sha1-c18668ad3cf93ea998bef934396af7bb5c839dc7'
-        owner_id: 115962839
-        repo_id: 846733598
     'astral-sh/setup-uv@v10.4.0':
         ref: 'v10.4.0'
         commit: 'sha1-1db35dd8eee11c5894872e0b383ae6c406cf738d'
@@ -144,14 +130,6 @@ dependencies:
         commit: 'sha1-cec208311dfd045dd5311c1add060b2062131d57'
         owner_id: 115962839
         repo_id: 846733598
-    'codspeedhq/action@v4.18.5':
-        ref: 'v4.18.5'
-        commit: 'sha1-f99becdce5e5d51fd556489ebef684f4ecfd6286'
-        owner_id: 116658140
-        repo_id: 561699778
-        uses:
-            - 'actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7'
-            - 'actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd'
     'codspeedhq/action@v5.8.0':
         ref: 'v5.8.0'
         commit: 'sha1-b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c'
@@ -224,11 +202,6 @@ dependencies:
         commit: 'sha1-315db7fe45ac2880b7758f1933e6e5d59afd5e94'
         owner_id: 47031421
         repo_id: 228638978
-    'swatinem/rust-cache@v2.9.2':
-        ref: 'v2.9.2'
-        commit: 'sha1-6323deb102c322ba6fcbdcafc7e3dddab59af2b6'
-        owner_id: 580492
-        repo_id: 298565987
     'swatinem/rust-cache@v2.9.3':
         ref: 'v2.9.3'
         commit: 'sha1-d1527c8f67ef9af357290475d4af4b0fab8f12e0'
