@@ -550,8 +550,9 @@ Standard library type: [`datetime.date`][].
       See the [speedate](https://docs.rs/speedate/) documentation for more details.
     * Unix timestamps, both as seconds or milliseconds since the [epoch](https://en.wikipedia.org/wiki/Unix_time).
       See the [`val_temporal_unit`][pydantic.ConfigDict.val_temporal_unit] configuration value for more details.
-* If the validation fails, the input can be [validated as a datetime](#datetimes) (including as numbers),
-  provided that the time component is 0 and that it is naive.
+* In lax mode, if date validation fails, the input can be [validated as a datetime](#datetimes).
+  Timezone-aware datetimes are converted to UTC. The datetime must then be exactly midnight,
+  and the resulting calendar date is returned.
 
 <h4>Serialization</h4>
 

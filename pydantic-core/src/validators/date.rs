@@ -4,7 +4,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
-use speedate::{Date, Time};
+use speedate::{Date, DateTime, DateTimeConfig, Time, TimestampUnit};
 use strum::EnumMessage;
 
 use crate::build_tools::{is_strict, py_schema_error_type};
@@ -110,7 +110,7 @@ impl Validator for DateValidator {
 }
 
 /// In lax mode, if the input is not a date, we try parsing the input as a datetime, then check it is an
-/// "exact date", e.g. has a zero time component.
+/// "exact date", meaning midnight in UTC for aware datetimes or midnight for naive datetimes.
 ///
 /// Ok(None) means that this is not relevant to dates (the input was not a datetime nor a string)
 fn date_from_datetime<'py>(
@@ -142,6 +142,19 @@ fn date_from_datetime<'py>(
             Err(_) => return Ok(None),
         };
     let dt = either_dt.as_raw()?;
+    let dt = if dt.time.tz_offset.is_some_and(|offset| offset != 0) {
+        DateTime::from_timestamp_with_config(
+            dt.timestamp_tz(),
+            dt.time.microsecond,
+            &DateTimeConfig {
+                timestamp_unit: TimestampUnit::Second,
+                ..Default::default()
+            },
+        )
+        .map_err(|_| ValError::new(ErrorTypeDefaults::DateFromDatetimeInexact, input))?
+    } else {
+        dt
+    };
     let zero_time = Time {
         hour: 0,
         minute: 0,
