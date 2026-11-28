@@ -1378,7 +1378,7 @@ class GenerateSchema:
                 return maybe_schema
 
             origin: TypeAliasType = get_origin(obj) or obj
-            typevars_map = get_standard_typevars_map(obj)
+            typevars_map = get_standard_typevars_map(obj, resolve_bare_defaults=True)
 
             with self._ns_resolver.push(origin):
                 try:

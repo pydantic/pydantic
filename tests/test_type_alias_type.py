@@ -491,6 +491,14 @@ def test_type_alias_type_with_metadata() -> None:
     assert ta.json_schema() == {'type': 'int', 'extra': 1}
 
 
+def test_bare_type_alias_uses_defaults_in_nested_schema_refs() -> None:
+    T = typing_extensions.TypeVar('T', default=int)
+    Inner = TypeAliasType('Inner', list[T], type_params=(T,))
+    Outer = TypeAliasType('Outer', list[Inner[T]], type_params=(T,))
+
+    assert TypeAdapter(Outer).json_schema() == TypeAdapter(Outer[int]).json_schema()
+
+
 def test_generic_type_alias_type_param_defaults() -> None:
     """https://github.com/pydantic/pydantic/issues/14310"""
 

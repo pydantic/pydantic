@@ -222,7 +222,9 @@ def get_origin(v: Any) -> Any:
     return typing_extensions.get_origin(v)
 
 
-def _map_type_parameters(target: Any, parameters: tuple[Any, ...], args: tuple[Any, ...]) -> dict[TypeVar, Any]:
+def _map_type_parameters(
+    target: Any, parameters: tuple[Any, ...], args: tuple[Any, ...], *, allow_unspecified: bool = False
+) -> dict[TypeVar, Any]:
     """Return a mapping between the type parameters of `target` and the provided arguments.
 
     Missing arguments are filled with the parameter's default (if any).
@@ -252,7 +254,7 @@ def _map_type_parameters(target: Any, parameters: tuple[Any, ...], args: tuple[A
                 # The default might refer to other type parameters. For an example, see:
                 # https://typing.python.org/en/latest/spec/generics.html#type-parameters-as-parameters-to-generics
                 typevars_map[param] = replace_types(param.__default__, typevars_map)  # pyright: ignore[reportAttributeAccessIssue]
-            else:
+            elif not allow_unspecified:
                 expected_len -= sum(hasattr(p, 'has_default') and p.has_default() for p in parameters)  # pyright: ignore[reportAttributeAccessIssue]
                 raise TypeError(f'Too few arguments for {target}; actual {len(args)}, expected at least {expected_len}')
         else:
@@ -262,12 +264,16 @@ def _map_type_parameters(target: Any, parameters: tuple[Any, ...], args: tuple[A
     return typevars_map
 
 
-def get_standard_typevars_map(cls: Any) -> dict[TypeVar, Any] | None:
+def get_standard_typevars_map(
+    cls: Any, *, resolve_bare_defaults: bool = False
+) -> dict[TypeVar, Any] | None:
     """Package a generic type's typevars and parametrization (if present) into a dictionary compatible with the
     `replace_types` function. Specifically, this works with standard typing generics and typing._GenericAlias.
     """
     origin = get_origin(cls)
     if origin is None:
+        if resolve_bare_defaults:
+            return _map_type_parameters(cls, cls.__parameters__, (), allow_unspecified=True)
         return None
     if not hasattr(origin, '__parameters__'):
         return None
