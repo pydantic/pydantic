@@ -229,14 +229,15 @@ def test_enum_value():
         }
     ]
 
+    assert v.validate_json('"foo_value"') is FooEnum.foo
     with pytest.raises(ValidationError) as exc_info:
-        v.validate_json('"foo_value"')
+        v.validate_json('"bar_value"')
     assert exc_info.value.errors(include_url=False) == [
         {
             'type': 'literal_error',
             'loc': (),
             'msg': "Input should be <FooEnum.foo: 'foo_value'>",
-            'input': 'foo_value',
+            'input': 'bar_value',
             'ctx': {'expected': "<FooEnum.foo: 'foo_value'>"},
         }
     ]

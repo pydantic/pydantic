@@ -1,28 +1,31 @@
 import json
 import math
 import re
+from collections import Counter, OrderedDict
 from collections.abc import Generator
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from enum import Enum
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network, IPv6Address, IPv6Interface, IPv6Network
 from re import Pattern
-from typing import Annotated, Any, Optional, Union
+from typing import Annotated, Any, Literal, Optional, Union
 from uuid import UUID
 
 import pytest
-from pydantic_core import CoreSchema, SchemaSerializer, core_schema
+from pydantic_core import CoreSchema, PydanticSerializationError, SchemaSerializer, core_schema, to_json
 
 from pydantic import (
     AfterValidator,
     BaseModel,
     ConfigDict,
+    Field,
     GetCoreSchemaHandler,
     GetJsonSchemaHandler,
     NameEmail,
     PlainSerializer,
     RootModel,
     TypeAdapter,
+    ValidationError,
 )
 from pydantic._internal._config import ConfigWrapper
 from pydantic._internal._generate_schema import GenerateSchema
@@ -49,6 +52,179 @@ class MyEnum(Enum):
 class MyModel(BaseModel):
     a: str = 'b'
     c: str = 'd'
+
+
+@pytest.mark.parametrize(
+    'field_type,mapping_type',
+    [
+        (dict[int | str, int], dict),
+        (Any, dict),
+        (Counter[int | str], Counter),
+        (OrderedDict[int | str, int], OrderedDict),
+    ],
+)
+def test_json_dictionary_key_collision(field_type: Any, mapping_type: type) -> None:
+    """https://github.com/pydantic/pydantic/issues/14329"""
+    adapter = TypeAdapter(field_type)
+    data = mapping_type({1: 11, '1': 22})
+
+    assert adapter.dump_python(data) == data
+    with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key'):
+        adapter.dump_json(data)
+    with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key'):
+        adapter.dump_python(data, mode='json')
+    with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key'):
+        to_json(data)
+
+    class Model(BaseModel):
+        records: field_type
+
+    with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key'):
+        Model(records=data).model_dump_json()
+
+    assert adapter.dump_json(data, exclude={'1'}) == b'{"1":11}'
+    assert adapter.dump_python(data, mode='json', exclude={'1'}) == {'1': 11}
+    assert adapter.dump_json(mapping_type({1: 11, '2': 22})) == b'{"1":11,"2":22}'
+
+
+def test_json_custom_key_serializer_collision() -> None:
+    """https://github.com/pydantic/pydantic/issues/14329"""
+    key_type = Annotated[str, PlainSerializer(str.lower)]
+    adapter = TypeAdapter(dict[key_type, int])
+    with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key'):
+        adapter.dump_json({'A': 1, 'a': 2})
+
+
+def test_json_lossy_string_key_collision() -> None:
+    """https://github.com/pydantic/pydantic/issues/14329"""
+    adapter = TypeAdapter(dict[str, int])
+    assert adapter.dump_json({'café': 1, '河': 2}) == '{"café":1,"河":2}'.encode()
+    with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key'):
+        adapter.dump_json({chr(0xD800): 1, chr(0xD801): 2})
+
+
+@pytest.mark.parametrize('use_inference', [False, True])
+def test_json_dictionary_key_snapshot(use_inference: bool) -> None:
+    """https://github.com/pydantic/pydantic/issues/14329"""
+    expected = {key: i for i, key in enumerate('abcde')}
+    data: dict[str, Any] = dict(expected)
+
+    def reinsert_first_key() -> None:
+        del data['a']
+        data['a'] = 100
+
+    if use_inference:
+        data['a'] = object()
+
+        def fallback(value: Any) -> int:
+            reinsert_first_key()
+            return 0
+
+        dumped = to_json(data, fallback=fallback)
+    else:
+
+        def serialize_value(value: int) -> int:
+            if value == 0:
+                reinsert_first_key()
+            return value
+
+        adapter = TypeAdapter(dict[str, Annotated[int, PlainSerializer(serialize_value)]])
+        dumped = adapter.dump_json(data)
+
+    assert json.loads(dumped, object_pairs_hook=list) == list(expected.items())
+    assert data['a'] == 100
+
+
+@pytest.mark.parametrize('offset', [-2670, -30, 32, 1172])
+def test_json_datetime_offset_seconds(offset: int) -> None:
+    """https://github.com/pydantic/pydantic/issues/14431"""
+    adapter = TypeAdapter(datetime)
+    value = datetime(1960, 6, 1, 12, 0, 0, 123456, tzinfo=timezone(timedelta(seconds=offset)))
+    formatted = value.isoformat()
+    dumped = adapter.dump_json(value)
+
+    assert dumped == json.dumps(formatted).encode()
+    assert adapter.dump_python(value, mode='json') == formatted
+    assert TypeAdapter(dict[datetime, int]).dump_python({value: 1}, mode='json') == {formatted: 1}
+    assert adapter.validate_json(dumped, strict=True).isoformat() == formatted
+    assert adapter.validate_python(formatted).isoformat() == formatted
+    assert adapter.validate_python(formatted.encode()).isoformat() == formatted
+
+
+@pytest.mark.parametrize('suffix', ['+00:00:60', '+00:00:3', '+00:00:30x', '+00:00:+3', 'Z:30'])
+def test_json_datetime_invalid_offset_seconds(suffix: str) -> None:
+    """https://github.com/pydantic/pydantic/issues/14431"""
+    with pytest.raises(ValidationError):
+        TypeAdapter(datetime).validate_json(json.dumps(f'1960-06-01T12:00:00{suffix}'))
+
+
+@pytest.mark.parametrize('cat_tag,dog_tag,wrong_tag', [('cat', 'dog', 'bird'), (0, 1, True), (False, True, 1)])
+def test_json_literal_enum_round_trip(cat_tag: Any, dog_tag: Any, wrong_tag: Any) -> None:
+    """https://github.com/pydantic/pydantic/issues/14228"""
+    Kind = Enum('Kind', {'CAT': cat_tag, 'DOG': dog_tag})
+
+    class Cat(BaseModel):
+        kind: Literal[Kind.CAT]
+
+    class Dog(BaseModel):
+        kind: Literal[Kind.DOG]
+
+    adapter = TypeAdapter(Annotated[Cat | Dog, Field(discriminator='kind')])
+    dog = Dog(kind=Kind.DOG)
+
+    assert adapter.validate_json(adapter.dump_json(dog), strict=True) == dog
+    assert Dog.model_validate_json(dog.model_dump_json()) == dog
+    with pytest.raises(ValidationError):
+        adapter.validate_python({'kind': dog_tag})
+    with pytest.raises(ValidationError):
+        adapter.validate_json(json.dumps({'kind': wrong_tag}))
+
+
+def test_json_ambiguous_literal_enum_tags() -> None:
+    """https://github.com/pydantic/pydantic/issues/14228"""
+
+    class First(Enum):
+        MEMBER = 'shared'
+
+    class Second(Enum):
+        MEMBER = 'shared'
+
+    class FirstModel(BaseModel):
+        kind: Literal[First.MEMBER]
+
+    class SecondModel(BaseModel):
+        kind: Literal[Second.MEMBER]
+
+    adapter = TypeAdapter(Annotated[FirstModel | SecondModel, Field(discriminator='kind')])
+    with pytest.raises(ValidationError, match='union_tag_invalid'):
+        adapter.validate_json('{"kind":"shared"}')
+
+
+def test_json_literal_enum_fallback_preserves_smart_union_preference() -> None:
+    """https://github.com/pydantic/pydantic/issues/14228"""
+
+    class Kind(Enum):
+        DOG = 'dog'
+
+    assert TypeAdapter(Literal[Kind.DOG] | str).validate_json('"dog"') == 'dog'
+    assert TypeAdapter(Literal[Kind.DOG] | Literal['dog']).validate_json('"dog"') == 'dog'
+
+
+def test_json_large_integer_literal_enum_tag() -> None:
+    """https://github.com/pydantic/pydantic/issues/14228"""
+
+    class Kind(Enum):
+        DOG = 2**80
+
+    class Cat(BaseModel):
+        kind: Literal[0]
+
+    class Dog(BaseModel):
+        kind: Literal[Kind.DOG]
+
+    adapter = TypeAdapter(Annotated[Cat | Dog, Field(discriminator='kind')])
+    dog = Dog(kind=Kind.DOG)
+    assert adapter.validate_json(adapter.dump_json(dog)) == dog
 
 
 @pytest.mark.parametrize(

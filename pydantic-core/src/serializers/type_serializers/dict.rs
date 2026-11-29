@@ -5,12 +5,12 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use pyo3::IntoPyObjectExt;
 use serde::ser::SerializeMap;
 
 use crate::definitions::DefinitionsBuilder;
 use crate::serializers::SerializationState;
 use crate::serializers::extra::IncludeExclude;
+use crate::serializers::shared::{JsonKeyTracker, unique_json_dict_key};
 use crate::tools::SchemaDict;
 
 use super::any::AnySerializer;
@@ -79,6 +79,13 @@ impl TypeSerializer for DictSerializer {
         let py = value.py();
         match value.cast::<PyDict>() {
             Ok(py_dict) => {
+                let snapshot;
+                let py_dict = if matches!(state.extra.mode, SerMode::Json) {
+                    snapshot = py_dict.copy()?;
+                    &snapshot
+                } else {
+                    py_dict
+                };
                 let value_serializer = self.value_serializer.as_ref();
 
                 let new_dict = PyDict::new(py);
@@ -88,7 +95,10 @@ impl TypeSerializer for DictSerializer {
                             // disable include/exclude for keys
                             let state = &mut state.scoped_include_exclude(IncludeExclude::empty());
                             match state.extra.mode {
-                                SerMode::Json => self.key_serializer.json_key(&key, state)?.into_py_any(py)?,
+                                SerMode::Json => {
+                                    let json_key = self.key_serializer.json_key(&key, state)?;
+                                    unique_json_dict_key(&new_dict, &json_key)?.into_any().unbind()
+                                }
                                 _ => self.key_serializer.to_python(&key, state)?,
                             }
                         };
@@ -122,16 +132,19 @@ impl TypeSerializer for DictSerializer {
     ) -> Result<S::Ok, S::Error> {
         match value.cast::<PyDict>() {
             Ok(py_dict) => {
+                let py_dict = py_dict.copy().map_err(py_err_se_err)?;
                 let mut map = serializer.serialize_map(Some(py_dict.len()))?;
                 let key_serializer = self.key_serializer.as_ref();
+                let mut keys = JsonKeyTracker::for_dict_snapshot(&py_dict, key_serializer);
                 let value_serializer = self.value_serializer.as_ref();
 
                 for (key, value) in py_dict.iter() {
                     if let Some(next_include_exclude) = self.filter.key_filter(&key, state).map_err(py_err_se_err)? {
                         let state = &mut state.scoped_include_exclude(next_include_exclude);
-                        let key = key_serializer.json_key(&key, state).map_err(py_err_se_err)?;
+                        let json_key = key_serializer.json_key(&key, state).map_err(py_err_se_err)?;
+                        keys.check(&json_key).map_err(py_err_se_err)?;
                         let value_serialize = PydanticSerializer::new(&value, value_serializer, state);
-                        map.serialize_entry(&key, &value_serialize)?;
+                        map.serialize_entry(&json_key, &value_serialize)?;
                     }
                 }
                 map.end()

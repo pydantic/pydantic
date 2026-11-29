@@ -464,7 +464,8 @@ Standard library type: [`datetime.datetime`][].
 * [`datetime`][datetime.datetime] instances are validated as is.
 * Strings and bytes are validated in two ways:
     * Strings complying to the [RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) format (both datetime and date).
-      See the [speedate](https://docs.rs/speedate/) documentation for more details.
+      Datetime strings may also use a UTC offset with whole seconds, such as `-00:44:30`.
+      See the [speedate](https://docs.rs/speedate/) documentation for more details on RFC 3339 parsing.
     * Unix timestamps, both as seconds or milliseconds since the [epoch](https://en.wikipedia.org/wiki/Unix_time).
       See the [`val_temporal_unit`][pydantic.ConfigDict.val_temporal_unit] configuration value for more details.
 * Integers and floats (or types that can be coerced as integers or floats) are validated as unix timestamps, following the
@@ -482,7 +483,8 @@ Standard library type: [`datetime.datetime`][].
 In [Python mode](../concepts/serialization.md#python-mode), [`datetime`][datetime.datetime] instances are
 serialized as is.
 
-In [JSON mode](../concepts/serialization.md#json-mode), they are serialized as strings.
+In [JSON mode](../concepts/serialization.md#json-mode), they are serialized as strings. UTC offsets with whole seconds
+that are not a multiple of 60 use `±HH:MM:SS`, an extension to RFC 3339.
 
 <h4>Constraints</h4>
 
@@ -508,8 +510,8 @@ Pydantic also provides the following types to further constrain the allowed date
 
 <h4>Strictness</h4>
 
-In [strict mode](../concepts/strict_mode.md), only [`datetime`][datetime.datetime] instances are accepted. In JSON mode, only strings complying to the
-[RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) format (*only* datetime) or as unix timestamps are accepted.
+In [strict mode](../concepts/strict_mode.md), only [`datetime`][datetime.datetime] instances are accepted. In JSON mode,
+datetime strings (including UTC offsets with whole seconds) and strings representing Unix timestamps are accepted.
 
 <h4>Example</h4>
 

@@ -853,7 +853,7 @@ fn bytearray_to_str<'py>(bytearray: &Bound<'py, PyByteArray>) -> PyResult<Bound<
 }
 
 /// Utility for extracting an enum value, if possible.
-fn maybe_as_enum<'py>(v: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
+pub(crate) fn maybe_as_enum<'py>(v: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let py = v.py();
     let enum_meta_object = get_enum_meta_object(py)?;
     let meta_type = v.get_type().get_type();

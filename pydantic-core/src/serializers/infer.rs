@@ -22,8 +22,8 @@ use crate::serializers::errors::unwrap_ser_error;
 use crate::serializers::extra::IncludeExclude;
 use crate::serializers::shared::DoSerialize;
 use crate::serializers::shared::SerializeMap;
-use crate::serializers::shared::serialize_to_json;
 use crate::serializers::shared::serialize_to_python;
+use crate::serializers::shared::{serialize_dict_to_json, serialize_to_json};
 use crate::serializers::type_serializers;
 use crate::serializers::type_serializers::any::AnySerializer;
 use crate::serializers::type_serializers::format::serialize_via_str;
@@ -178,7 +178,7 @@ pub(crate) fn infer_to_python_known<'py>(
                 PyList::new(py, elements)?.into()
             }
             ObType::Dict | ObType::Counter => {
-                let dict = value.cast::<PyDict>()?;
+                let dict = value.cast::<PyDict>()?.copy()?;
                 serialize_pairs(dict.iter().map(Ok), state, serialize_to_python(py))?
             }
             ObType::Frozendict => serialize_pairs(frozendict_items(value)?.map(Ok), state, serialize_to_python(py))?,
@@ -474,8 +474,13 @@ fn infer_serialize_known_unguarded<'py, S: Serializer>(
             })
         }
         ObType::Dict | ObType::Counter => {
-            let dict = value.cast::<PyDict>().map_err(py_err_se_err)?;
-            serialize_pairs(dict.iter().map(Ok), state, serialize_to_json(serializer)).map_err(unwrap_ser_error)
+            let dict = value
+                .cast::<PyDict>()
+                .map_err(py_err_se_err)?
+                .copy()
+                .map_err(py_err_se_err)?;
+            serialize_pairs(dict.iter().map(Ok), state, serialize_dict_to_json(serializer, &dict))
+                .map_err(unwrap_ser_error)
         }
         ObType::Frozendict => {
             let pairs = frozendict_items(value).map_err(py_err_se_err)?;

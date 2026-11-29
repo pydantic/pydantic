@@ -523,16 +523,22 @@ pub fn bytes_as_datetime<'py>(
     microseconds_overflow_behavior: MicrosecondsPrecisionOverflowBehavior,
     mode: TemporalUnitMode,
 ) -> ValResult<EitherDateTime<'py>> {
-    match DateTime::parse_bytes_with_config(
-        bytes,
-        &DateTimeConfig {
-            time_config: TimeConfig {
-                microseconds_precision_overflow_behavior: microseconds_overflow_behavior,
-                unix_timestamp_offset: Some(0),
-            },
-            timestamp_unit: mode.into(),
+    let config = DateTimeConfig {
+        time_config: TimeConfig {
+            microseconds_precision_overflow_behavior: microseconds_overflow_behavior,
+            unix_timestamp_offset: Some(0),
         },
-    ) {
+        timestamp_unit: mode.into(),
+    };
+    let parsed = DateTime::parse_bytes_with_config(bytes, &config).or_else(|err| {
+        if matches!(err, ParseError::ExtraCharacters)
+            && let Some(dt) = parse_datetime_with_offset_seconds(bytes, &config)
+        {
+            return Ok(dt);
+        }
+        Err(err)
+    });
+    match parsed {
         Ok(dt) => Ok(dt.into()),
         Err(err) => Err(ValError::new(
             ErrorType::DatetimeParsing {
@@ -542,6 +548,35 @@ pub fn bytes_as_datetime<'py>(
             input,
         )),
     }
+}
+
+/// Accept Python's ISO datetime form with a signed HH:MM:SS UTC offset.
+fn parse_datetime_with_offset_seconds(bytes: &[u8], config: &DateTimeConfig) -> Option<DateTime> {
+    let [
+        ..,
+        sign @ (b'+' | b'-'),
+        b'0'..=b'9',
+        b'0'..=b'9',
+        b':',
+        b'0'..=b'9',
+        b'0'..=b'9',
+        b':',
+        tens @ b'0'..=b'5',
+        ones @ b'0'..=b'9',
+    ] = bytes
+    else {
+        return None;
+    };
+
+    let mut dt = DateTime::parse_bytes_rfc3339_with_config(&bytes[..bytes.len() - 3], &config.time_config).ok()?;
+    let seconds = i32::from((tens - b'0') * 10 + ones - b'0');
+    let offset = dt.time.tz_offset?;
+    dt.time.tz_offset = Some(if *sign == b'-' {
+        offset - seconds
+    } else {
+        offset + seconds
+    });
+    Some(dt)
 }
 
 pub fn int_as_datetime<'py>(

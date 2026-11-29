@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::fmt;
 use std::str::{FromStr, Utf8Error, from_utf8};
 
 use base64::Engine;
@@ -7,6 +8,7 @@ use pyo3::types::{PyDate, PyDateTime, PyDict, PyString, PyTime};
 use pyo3::{IntoPyObjectExt, intern};
 
 use serde::ser::Error;
+use speedate::DateTime;
 
 use crate::build_tools::py_schema_err;
 use crate::input::{EitherTimedelta, pydate_as_date, pydatetime_as_datetime, pytime_as_time};
@@ -26,6 +28,21 @@ pub(crate) struct SerializationConfig {
     pub timedelta_mode: TemporalMode,
     pub bytes_mode: BytesMode,
     pub inf_nan_mode: InfNanMode,
+}
+
+struct IsoDateTime(DateTime);
+
+impl fmt::Display for IsoDateTime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let dt = &self.0;
+        write!(f, "{dt}")?;
+        // Speedate writes the offset to minute precision. Append any remaining seconds.
+        let seconds = dt.time.tz_offset.unwrap_or_default().unsigned_abs() % 60;
+        if seconds != 0 {
+            write!(f, ":{seconds:02}")?;
+        }
+        Ok(())
+    }
 }
 
 impl Default for SerializationConfig {
@@ -171,7 +188,7 @@ impl TemporalMode {
     pub fn datetime_to_json(self, py: Python, datetime: &Bound<'_, PyDateTime>) -> PyResult<Py<PyAny>> {
         let dt = pydatetime_as_datetime(datetime)?;
         match self {
-            Self::Iso8601 => dt.to_string().into_py_any(py),
+            Self::Iso8601 => IsoDateTime(dt).to_string().into_py_any(py),
             Self::Seconds => datetime_to_seconds(dt).into_py_any(py),
             Self::Milliseconds => datetime_to_milliseconds(dt).into_py_any(py),
         }
@@ -215,7 +232,7 @@ impl TemporalMode {
     pub fn datetime_json_key<'py>(self, datetime: &Bound<'_, PyDateTime>) -> PyResult<Cow<'py, str>> {
         let dt = pydatetime_as_datetime(datetime)?;
         match self {
-            Self::Iso8601 => Ok(dt.to_string().into()),
+            Self::Iso8601 => Ok(IsoDateTime(dt).to_string().into()),
             Self::Seconds => Ok(datetime_to_seconds(dt).to_string().into()),
             Self::Milliseconds => Ok(datetime_to_milliseconds(dt).to_string().into()),
         }
@@ -263,7 +280,7 @@ impl TemporalMode {
     ) -> Result<S::Ok, S::Error> {
         let dt = pydatetime_as_datetime(datetime).map_err(py_err_se_err)?;
         match self {
-            Self::Iso8601 => serializer.collect_str(&dt),
+            Self::Iso8601 => serializer.collect_str(&IsoDateTime(dt)),
             Self::Seconds => serializer.serialize_f64(datetime_to_seconds(dt)),
             Self::Milliseconds => serializer.serialize_f64(datetime_to_milliseconds(dt)),
         }

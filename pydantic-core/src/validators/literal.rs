@@ -12,11 +12,11 @@ use ahash::AHashMap;
 
 use crate::build_tools::{py_schema_err, py_schema_error_type};
 use crate::errors::{ErrorType, ValError, ValResult};
-use crate::input::{Input, ValidationMatch};
+use crate::input::{Input, InputType, ValidationMatch, maybe_as_enum};
 use crate::py_gc::PyGcTraverse;
 use crate::tools::SchemaDict;
 
-use super::{BuildValidator, CombinedValidator, DefinitionsBuilder, ValidationState, Validator};
+use super::{BuildValidator, CombinedValidator, DefinitionsBuilder, Exactness, ValidationState, Validator};
 
 #[derive(Debug, Clone, Default)]
 struct BoolLiteral {
@@ -37,6 +37,8 @@ pub struct LiteralLookup<T: Debug> {
     expected_py_dict: Option<Py<PyDict>>,
     // Catch all for unhashable types like list
     expected_py_values: Option<Vec<(Py<PyAny>, usize)>>,
+    // Plain Enum members serialize to their values. Use this fallback only in JSON mode.
+    expected_json_enum_values: Vec<(Py<PyAny>, usize)>,
     // Fallback for ints, bools, and strings to use Python hash and equality checks
     // which we can't mix with `expected_py_dict`, as there may be conflicts
     // for an example, see tests/test_validators/test_literal.py::test_mix_int_enum_with_int
@@ -52,6 +54,7 @@ impl<T: Debug> LiteralLookup<T> {
         let mut expected_str: AHashMap<String, usize> = AHashMap::new();
         let expected_py_dict = PyDict::new(py);
         let mut expected_py_values = Vec::new();
+        let mut expected_json_enum_values = Vec::new();
         let expected_py_primitives = PyDict::new(py);
         let mut values = Vec::new();
         for (k, v) in expected {
@@ -80,8 +83,13 @@ impl<T: Debug> LiteralLookup<T> {
                     .map_err(|_| py_schema_error_type!("error extracting str {k:?}"))?;
                 expected_str.insert(str.to_string(), id);
                 expected_py_primitives.set_item(&k, id)?;
-            } else if expected_py_dict.set_item(&k, id).is_err() {
-                expected_py_values.push((k.as_unbound().clone_ref(py), id));
+            } else {
+                if let Some(value) = maybe_as_enum(&k)? {
+                    expected_json_enum_values.push((value.unbind(), id));
+                }
+                if expected_py_dict.set_item(&k, id).is_err() {
+                    expected_py_values.push((k.unbind(), id));
+                }
             }
         }
 
@@ -92,6 +100,7 @@ impl<T: Debug> LiteralLookup<T> {
             expected_str: (!expected_str.is_empty()).then_some(expected_str),
             expected_py_dict: (!expected_py_dict.is_empty()).then_some(expected_py_dict.into()),
             expected_py_values: (!expected_py_values.is_empty()).then_some(expected_py_values),
+            expected_json_enum_values,
             expected_py_primitives: (!expected_py_primitives.is_empty()).then_some(expected_py_primitives.into()),
             values,
         })
@@ -115,11 +124,10 @@ impl<T: Debug> LiteralLookup<T> {
         }
         if let Some(expected_ints) = &self.expected_int
             && let Ok(either_int) = input.exact_int()
+            && let Ok(int) = either_int.into_i64(py)
+            && let Some(id) = expected_ints.get(&int)
         {
-            let int = either_int.into_i64(py)?;
-            if let Some(id) = expected_ints.get(&int) {
-                return Ok(Some((input, &self.values[*id])));
-            }
+            return Ok(Some((input, &self.values[*id])));
         }
         if let Some(expected_strings) = &self.expected_str {
             let validation_result = if input.as_python().is_some() {
@@ -182,6 +190,40 @@ impl<T: Debug> LiteralLookup<T> {
         Ok(None)
     }
 
+    pub fn validate_with_json_enum_fallback<'a, 'py, I: Input<'py> + ?Sized>(
+        &self,
+        py: Python<'py>,
+        input: &'a I,
+        state: &mut ValidationState<'_, 'py>,
+    ) -> ValResult<Option<(&'a I, &T)>> {
+        let direct_match = self.validate(py, input)?;
+        if direct_match.is_some()
+            || state.extra().input_type != InputType::Json
+            || self.expected_json_enum_values.is_empty()
+        {
+            return Ok(direct_match);
+        }
+
+        let py_input = input.to_object(py)?;
+        let input_type = py_input.get_type();
+        let mut matched = None;
+        for (expected, id) in &self.expected_json_enum_values {
+            let expected = expected.bind(py);
+            // JSON numbers and booleans remain distinct even when Python equality treats them as equal.
+            if expected.get_type().is(&input_type) && expected.eq(&py_input).unwrap_or(false) {
+                if matched.is_some() {
+                    // The serialized tag does not identify a unique member.
+                    return Ok(None);
+                }
+                matched = Some((input, &self.values[*id]));
+            }
+        }
+        if matched.is_some() {
+            state.floor_exactness(Exactness::Lax);
+        }
+        Ok(matched)
+    }
+
     /// Used by int enums
     pub fn validate_int<'a, 'py, I: Input<'py> + ?Sized>(
         &self,
@@ -230,6 +272,9 @@ impl<T: Debug> LiteralLookup<T> {
 impl<T: PyGcTraverse + Debug> PyGcTraverse for LiteralLookup<T> {
     fn py_gc_traverse(&self, visit: &PyVisit<'_>) -> Result<(), PyTraverseError> {
         self.expected_py_dict.py_gc_traverse(visit)?;
+        for (value, _) in &self.expected_json_enum_values {
+            value.py_gc_traverse(visit)?;
+        }
         self.values.py_gc_traverse(visit)?;
         Ok(())
     }
@@ -278,9 +323,9 @@ impl Validator for LiteralValidator {
         &self,
         py: Python<'py>,
         input: &(impl Input<'py> + ?Sized),
-        _state: &mut ValidationState<'_, 'py>,
+        state: &mut ValidationState<'_, 'py>,
     ) -> ValResult<Py<PyAny>> {
-        match self.lookup.validate(py, input)? {
+        match self.lookup.validate_with_json_enum_fallback(py, input, state)? {
             Some((_, v)) => Ok(v.clone()),
             None => Err(ValError::new(
                 ErrorType::LiteralError {
