@@ -67,6 +67,15 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 make install
 ```
 
+On Windows, if GNU Make is unavailable, run the installation commands directly
+in PowerShell from the repository root after installing uv:
+
+```powershell
+uv sync --frozen --all-groups --no-group pyodide-build --all-packages --all-extras
+uv pip install pre-commit
+uv run pre-commit install --install-hooks
+```
+
 ### Check out a new branch and make your changes
 
 Create a new branch for your changes.
