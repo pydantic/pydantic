@@ -46,7 +46,7 @@ You'll need the following prerequisites:
 * Any Python version between **Python 3.11 and 3.15**
 * [**uv**](https://docs.astral.sh/uv/getting-started/installation/)
 * [**git**](https://git-scm.com/) - For version control
-* [**GNU Make**](https://www.gnu.org/software/make/) - For running development commands. On Windows, run these commands in WSL.
+* [**GNU Make**](https://www.gnu.org/software/make/) - For running development commands.
 * [**Rust**](https://rustup.rs/) - Rust stable (or nightly for coverage)
 
 ### Installation and setup

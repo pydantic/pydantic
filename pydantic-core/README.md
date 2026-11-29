@@ -75,7 +75,7 @@ You'll need:
 1. **[Rust](https://rustup.rs/)** - Rust stable (or nightly for coverage)
 2. **[uv](https://docs.astral.sh/uv/getting-started/installation/)** - Fast Python package manager
 3. **[git](https://git-scm.com/)** - For version control
-4. **[GNU Make](https://www.gnu.org/software/make/)** - For running development commands. On Windows, run these commands in WSL.
+4. **[GNU Make](https://www.gnu.org/software/make/)** - For running development commands.
 
 ### Quick Start
 
