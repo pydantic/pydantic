@@ -360,6 +360,7 @@ error_types! {
         error: {ctx_type: Cow<'static, str>, ctx_fn: cow_field_from_context<String, _>},
     },
     DateFromDatetimeInexact {},
+    DateFromDatetimeOffset {},
     DatePast {},
     DateFuture {},
     // ---------------------
@@ -590,6 +591,9 @@ impl ErrorType {
             Self::DateFromDatetimeParsing { .. } => "Input should be a valid date or datetime, {error}",
             Self::DateFromDatetimeInexact { .. } => {
                 "Datetimes provided to dates should have zero time - e.g. be exact dates"
+            }
+            Self::DateFromDatetimeOffset { .. } => {
+                "Datetimes provided to dates should be naive or have a zero UTC offset"
             }
             Self::DatePast { .. } => "Date should be in the past",
             Self::DateFuture { .. } => "Date should be in the future",
