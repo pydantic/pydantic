@@ -60,7 +60,7 @@ You'll need the following prerequisites:
 * Any Python version between **Python 3.10 and 3.14**
 * [**uv**](https://docs.astral.sh/uv/getting-started/installation/)
 * [**git**](https://git-scm.com/) - For version control
-* [**make**](https://www.gnu.org/software/make/) - For running development commands (or use `nmake` on Windows)
+* [**GNU Make**](https://www.gnu.org/software/make/) - For running development commands.
 * [**Rust**](https://rustup.rs/) - Rust stable (or nightly for coverage)
 
 ### Installation and setup
