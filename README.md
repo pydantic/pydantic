@@ -34,7 +34,7 @@ See [documentation](https://pydantic.dev/docs/validation/latest/get-started/) fo
 
 ## Installation
 
-Install using `pip install -U pydantic` or `conda install pydantic -c conda-forge`.
+Install it using `pip install -U pydantic` or `conda install pydantic -c conda-forge`.
 For more installation options to make Pydantic even faster,
 see the [Install](https://pydantic.dev/docs/validation/latest/get-started/install/) section in the documentation.
 
