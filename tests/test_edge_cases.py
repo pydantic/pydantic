@@ -2890,6 +2890,61 @@ def test_eq_with_cached_property():
     assert obj1 == obj2
 
 
+@pytest.mark.parametrize('exc_type', [ValueError, TypeError])
+def test_eq_with_cached_property_non_bool_eq(exc_type: type[Exception]) -> None:
+    """BaseModel.__eq__ should ignore cached_property values whose __eq__ raises ValueError/TypeError on bool()."""
+
+    class NonBoolResult:
+        def __bool__(self) -> bool:
+            raise exc_type('The truth value is ambiguous')
+
+    class ElementWiseComparable:
+        def __eq__(self, other: object) -> NonBoolResult:
+            return NonBoolResult()
+
+    class Model(BaseModel):
+        model_config = ConfigDict(frozen=True)
+        attr: int
+
+        @functools.cached_property
+        def derived(self) -> ElementWiseComparable:
+            return ElementWiseComparable()
+
+    a = Model(attr=1)
+    b = Model(attr=1)
+    c = Model(attr=2)
+
+    assert a == b
+    _ = a.derived
+    assert a == b
+    _ = b.derived
+    _ = c.derived
+    assert a == b
+    assert a != c
+    assert {a: 'ok'}[b] == 'ok'
+
+
+def test_eq_with_field_non_bool_eq_still_raises() -> None:
+    """If an actual model field raises ValueError on ==, BaseModel.__eq__ should still propagate it."""
+
+    class NonBoolResult:
+        def __bool__(self) -> bool:
+            raise ValueError('The truth value is ambiguous')
+
+    class ElementWiseComparable:
+        def __eq__(self, other: object) -> NonBoolResult:
+            return NonBoolResult()
+
+    class Model(BaseModel):
+        model_config = ConfigDict(arbitrary_types_allowed=True)
+        arr: ElementWiseComparable
+
+    a = Model(arr=ElementWiseComparable())
+    b = Model(arr=ElementWiseComparable())
+    with pytest.raises(ValueError, match='The truth value is ambiguous'):
+        _ = a == b
+
+
 def test_model_metaclass_on_other_class() -> None:
     """Test that `ModelMetaclass` can be used as a metaclass on an unrelated class.
 

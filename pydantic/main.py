@@ -1218,15 +1218,23 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
                 # See GH-7444 and GH-7825 for rationale and a performance benchmark
 
                 # First, do the fast (and sometimes faulty) __dict__ comparison
-                if self.__dict__ == other.__dict__:
-                    # If the check above passes, then pydantic fields are equal, we can return early
-                    return True
-
-                # We don't want to trigger unnecessary costly filtering of __dict__ on all unequal objects, so we return
-                # early if there are no keys to ignore (we would just return False later on anyway)
-                model_fields = type(self).__pydantic_fields__.keys()
-                if self.__dict__.keys() <= model_fields and other.__dict__.keys() <= model_fields:
-                    return False
+                try:
+                    if self.__dict__ == other.__dict__:
+                        # If the check above passes, then pydantic fields are equal, we can return early
+                        return True
+                except (ValueError, TypeError):
+                    # Non-field entries (e.g. cached_property values with element-wise __eq__) may raise
+                    # when bool() is called on their equality result. Only fall through to the
+                    # field-only comparison if there are actually non-field keys to ignore.
+                    model_fields = type(self).__pydantic_fields__.keys()
+                    if self.__dict__.keys() <= model_fields and other.__dict__.keys() <= model_fields:
+                        raise
+                else:
+                    # We don't want to trigger unnecessary costly filtering of __dict__ on all unequal objects, so we return
+                    # early if there are no keys to ignore (we would just return False later on anyway)
+                    model_fields = type(self).__pydantic_fields__.keys()
+                    if self.__dict__.keys() <= model_fields and other.__dict__.keys() <= model_fields:
+                        return False
 
                 # If we reach here, there are non-pydantic-fields keys, mapped to unequal values, that we need to ignore
                 # Resort to costly filtering of the __dict__ objects
