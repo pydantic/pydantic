@@ -1,8 +1,8 @@
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
 import pytest
-from pydantic_core import SchemaError
+from pydantic_core import PydanticSerializationError, SchemaError
 
 from pydantic import AfterValidator, AllowInfNan, BaseModel, Field, TypeAdapter, ValidationError
 
@@ -441,3 +441,29 @@ def test_decimal_multiple_of_invalid_constraint(multiple_of: Decimal) -> None:
 
     with pytest.raises(SchemaError, match="'multiple_of' must be a finite number greater than 0"):
         TypeAdapter(Annotated[Decimal, Field(multiple_of=multiple_of)])
+
+
+class BrokenStrDecimal(Decimal):
+    def __str__(self) -> str:
+        raise RuntimeError('str() failed')
+
+
+@pytest.mark.parametrize('tp', [Decimal, Any])
+def test_decimal_serialization_str_error_propagates(tp: Any) -> None:
+    """https://github.com/pydantic/pydantic/issues/14397"""
+
+    value = BrokenStrDecimal('1.5')
+    ta = TypeAdapter(tp)
+    key_ta = TypeAdapter(dict[tp, int])
+
+    with pytest.raises(PydanticSerializationError, match=r'RuntimeError: str\(\) failed'):
+        ta.dump_json(value)
+
+    with pytest.raises(RuntimeError, match=r'str\(\) failed'):
+        ta.dump_python(value, mode='json')
+
+    with pytest.raises(PydanticSerializationError, match=r'RuntimeError: str\(\) failed'):
+        key_ta.dump_json({value: 1})
+
+    with pytest.raises(RuntimeError, match=r'str\(\) failed'):
+        key_ta.dump_python({value: 1}, mode='json')
