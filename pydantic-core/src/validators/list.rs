@@ -149,18 +149,20 @@ impl Validator for ListValidator {
     ) -> ValResult<Py<PyAny>> {
         let seq = input.validate_list(state.strict_or(self.strict))?.unpack(state);
 
-        let actual_length = seq.len();
         let output = match self.item_validator {
-            Some(ref v) => seq.iterate(ValidateToVec {
-                py,
-                input,
-                actual_length,
-                max_length: self.max_length,
-                field_type: "List",
-                item_validator: v,
-                state,
-                fail_fast: self.fail_fast,
-            })??,
+            Some(ref v) => {
+                let actual_length = seq.len();
+                seq.iterate(ValidateToVec {
+                    py,
+                    input,
+                    actual_length,
+                    max_length: self.max_length,
+                    field_type: "List",
+                    item_validator: v,
+                    state,
+                    fail_fast: self.fail_fast,
+                })??
+            }
             None => {
                 if let Some(py_list) = seq.as_py_list() {
                     length_check!(input, "List", self.min_length, self.max_length, py_list);
@@ -168,6 +170,7 @@ impl Validator for ListValidator {
                     return Ok(list_copy.into());
                 }
 
+                let actual_length = seq.len();
                 seq.iterate(ToVec {
                     py,
                     input,

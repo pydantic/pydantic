@@ -516,7 +516,7 @@ impl ModelFieldsValidator {
         // Buffer for possible extra data, `None` if ignoring extra. Extra data
         // is validated in order of appearance after all fields have been processed.
         let mut possible_extra = (!matches!(&state.extra_validator, ModelExtraValidator::Ignore))
-            .then_some(IndexMap::with_hasher(RandomState::new()));
+            .then(|| IndexMap::with_hasher(RandomState::new()));
 
         match &self.lookup {
             LookupTree::NoAliases(lookup) => {
