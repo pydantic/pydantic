@@ -13,6 +13,7 @@ use pyo3::types::{PyInt, PyString};
 use crate::definitions::DefinitionsBuilder;
 use crate::py_gc::PyGcTraverse;
 use crate::serializers::SerializationState;
+use crate::serializers::errors::{is_duplicate_json_key, serialize_py_err};
 use crate::serializers::extra::IncludeExclude;
 use crate::tools::SchemaDict;
 use crate::tools::{function_name, py_err, py_error_type, safe_repr};
@@ -23,7 +24,7 @@ use super::format::WhenUsed;
 use super::any::AnySerializer;
 use super::{
     AnyFilter, BuildSerializer, CombinedSerializer, ExtraOwned, PydanticSerializationError, SerMode, TypeSerializer,
-    infer_json_key, infer_serialize, infer_to_python, py_err_se_err,
+    infer_json_key, infer_serialize, infer_to_python,
 };
 
 pub struct FunctionBeforeSerializerBuilder;
@@ -188,6 +189,9 @@ impl FunctionPlainSerializer {
 }
 
 fn on_error(py: Python, err: PyErr, function_name: &str, state: &mut SerializationState<'_>) -> PyResult<()> {
+    if is_duplicate_json_key(&err, py) {
+        return Err(err);
+    }
     let exception = err.value(py);
     if let Ok(ser_err) = exception.cast::<PydanticSerializationUnexpectedValue>() {
         if state.check.enabled() {
@@ -263,7 +267,7 @@ macro_rules! function_type_serializer {
                     Ok((true, v)) => (&*self.return_serializer, v, IncludeExclude::empty()),
                     Ok((false, v)) => (self.get_fallback_serializer(), v, state.include_exclude()),
                     Err(err) => {
-                        on_error(py, err, &self.function_name, state).map_err(py_err_se_err)?;
+                        on_error(py, err, &self.function_name, state).map_err(|err| serialize_py_err(err, py))?;
                         return infer_serialize(value, serializer, state);
                     }
                 };

@@ -21,11 +21,13 @@ from pydantic import (
     Field,
     GetCoreSchemaHandler,
     GetJsonSchemaHandler,
+    Json,
     NameEmail,
     PlainSerializer,
     RootModel,
     TypeAdapter,
     ValidationError,
+    WrapSerializer,
 )
 from pydantic._internal._config import ConfigWrapper
 from pydantic._internal._generate_schema import GenerateSchema
@@ -69,8 +71,9 @@ def test_json_dictionary_key_collision(field_type: Any, mapping_type: type) -> N
     data = mapping_type({1: 11, '1': 22})
 
     assert adapter.dump_python(data) == data
-    with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key'):
+    with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key') as exc_info:
         adapter.dump_json(data)
+    assert exc_info.value.args == (str(exc_info.value),)
     with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key'):
         adapter.dump_python(data, mode='json')
     with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key'):
@@ -93,6 +96,47 @@ def test_json_custom_key_serializer_collision() -> None:
     adapter = TypeAdapter(dict[key_type, int])
     with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key'):
         adapter.dump_json({'A': 1, 'a': 2})
+
+
+@pytest.mark.parametrize('serialization', ['plain', 'wrap', 'round_trip'])
+def test_json_union_collision_stops_serialization(serialization: str) -> None:
+    key_type = Annotated[str, PlainSerializer(str.lower)]
+    masked_value = Annotated[str, PlainSerializer(lambda _: '***')]
+    dictionary = dict[key_type, masked_value]
+    data = {'A': 'first', 'a': 'second'}
+    round_trip = serialization == 'round_trip'
+    if round_trip:
+        # Both nested JSON serializers must preserve the duplicate-key error.
+        adapter = TypeAdapter(Json[list[Json[dictionary]]] | int)
+        data = [data]
+    elif serialization == 'wrap':
+        schema = Annotated[dictionary, WrapSerializer(lambda value, handler: handler(value))]
+        adapter = TypeAdapter(schema | int)
+    else:
+        adapter = TypeAdapter(dictionary | int)
+
+    with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key'):
+        adapter.dump_json(data, round_trip=round_trip, warnings=False)
+    with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key'):
+        adapter.dump_python(data, mode='json', round_trip=round_trip, warnings=False)
+
+
+def test_json_tagged_union_collision_stops_serialization() -> None:
+    key_type = Annotated[str, PlainSerializer(str.lower)]
+    masked_value = Annotated[str, PlainSerializer(lambda _: '***')]
+
+    class Record(BaseModel):
+        kind: Literal['record']
+        fields: dict[key_type, masked_value]
+
+    class Number(BaseModel):
+        kind: Literal['number']
+        value: int
+
+    adapter = TypeAdapter(Annotated[Record | Number, Field(discriminator='kind')])
+    record = Record(kind='record', fields={'A': 'first', 'a': 'second'})
+    with pytest.raises(PydanticSerializationError, match='Duplicate JSON object key'):
+        adapter.dump_json(record, warnings=False)
 
 
 def test_json_lossy_string_key_collision() -> None:

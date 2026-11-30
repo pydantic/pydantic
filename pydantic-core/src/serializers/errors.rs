@@ -13,6 +13,38 @@ use serde::ser;
 /// `UNEXPECTED_TYPE_SER` is a special prefix to denote a `PydanticSerializationUnexpectedValue` error.
 pub(super) static UNEXPECTED_TYPE_SER_MARKER: &str = "__PydanticSerializationUnexpectedValue__";
 pub(super) static SERIALIZATION_ERR_MARKER: &str = "__PydanticSerializationError__";
+const DUPLICATE_JSON_KEY_MARKER: &str = "__PydanticDuplicateJsonKey__";
+
+pub(super) struct DuplicateJsonKey(String);
+
+impl DuplicateJsonKey {
+    pub(super) fn new(key: &str) -> Self {
+        Self(format!("Duplicate JSON object key: {key:?}"))
+    }
+
+    pub(super) fn into_py_err(self, py: Python<'_>) -> PyErr {
+        PydanticSerializationError::new_duplicate_key(py, self.0)
+    }
+
+    pub(super) fn into_serde_err<E: ser::Error>(self) -> E {
+        E::custom(format_args!("{DUPLICATE_JSON_KEY_MARKER}{}", self.0))
+    }
+}
+
+pub(super) fn is_duplicate_json_key(err: &PyErr, py: Python<'_>) -> bool {
+    err.value(py)
+        .cast::<PydanticSerializationError>()
+        .is_ok_and(|err| err.get().duplicate_json_key)
+}
+
+pub(super) fn serialize_py_err<E: ser::Error>(err: PyErr, py: Python<'_>) -> E {
+    if let Ok(error) = err.value(py).cast::<PydanticSerializationError>()
+        && error.get().duplicate_json_key
+    {
+        return E::custom(format_args!("{DUPLICATE_JSON_KEY_MARKER}{}", error.get().message));
+    }
+    py_err_se_err(err)
+}
 
 // convert a `PyErr` or `PyDowncastError` into a serde serialization error
 pub(super) fn py_err_se_err<T: ser::Error, E: fmt::Display>(py_error: E) -> T {
@@ -28,7 +60,7 @@ pub fn unwrap_ser_error<T: ser::Error>(wrapped: WrappedSerError<T>) -> T {
 
 impl<T: ser::Error> From<PyErr> for WrappedSerError<T> {
     fn from(py_err: PyErr) -> Self {
-        WrappedSerError(T::custom(py_err.to_string()))
+        WrappedSerError(Python::attach(|py| serialize_py_err(py_err, py)))
     }
 }
 
@@ -58,7 +90,7 @@ impl serde::ser::Error for PythonSerializerError {
 }
 
 /// convert a serde serialization error into a `PyErr`
-pub(super) fn se_err_py_err(error: PythonSerializerError) -> PyErr {
+pub(super) fn se_err_py_err(error: PythonSerializerError, py: Python<'_>) -> PyErr {
     let s = error.to_string();
     if let Some(msg) = s.strip_prefix(UNEXPECTED_TYPE_SER_MARKER) {
         if msg.is_empty() {
@@ -68,6 +100,8 @@ pub(super) fn se_err_py_err(error: PythonSerializerError) -> PyErr {
         }
     } else if let Some(msg) = s.strip_prefix(SERIALIZATION_ERR_MARKER) {
         PydanticSerializationError::new_err(msg.to_string())
+    } else if let Some(msg) = s.strip_prefix(DUPLICATE_JSON_KEY_MARKER) {
+        PydanticSerializationError::new_duplicate_key(py, msg.to_string())
     } else {
         let msg = format!("Error serializing to JSON: {s}");
         PydanticSerializationError::new_err(msg)
@@ -78,6 +112,7 @@ pub(super) fn se_err_py_err(error: PythonSerializerError) -> PyErr {
 #[derive(Debug, Clone)]
 pub struct PydanticSerializationError {
     message: String,
+    duplicate_json_key: bool,
 }
 
 impl fmt::Display for PydanticSerializationError {
@@ -90,6 +125,23 @@ impl PydanticSerializationError {
     pub(crate) fn new_err<T: Into<String>>(msg: T) -> PyErr {
         PyErr::new::<Self, String>(msg.into())
     }
+
+    fn new_duplicate_key(py: Python<'_>, message: String) -> PyErr {
+        let exception = Bound::new(
+            py,
+            Self {
+                message,
+                duplicate_json_key: true,
+            },
+        );
+        match exception {
+            Ok(err) => match err.setattr(intern!(py, "args"), (err.get().message.as_str(),)) {
+                Ok(()) => PyErr::from_value(err.into_any()),
+                Err(err) => err,
+            },
+            Err(err) => err,
+        }
+    }
 }
 
 #[pymethods]
@@ -97,7 +149,10 @@ impl PydanticSerializationError {
     #[new]
     #[pyo3(signature = (message, /))]
     fn py_new(message: String) -> Self {
-        Self { message }
+        Self {
+            message,
+            duplicate_json_key: false,
+        }
     }
 
     fn __str__(&self) -> &str {

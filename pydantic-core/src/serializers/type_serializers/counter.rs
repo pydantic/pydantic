@@ -157,7 +157,7 @@ impl TypeSerializer for CounterSerializer {
                     if let Some(next_include_exclude) = self.filter.key_filter(&key, state).map_err(py_err_se_err)? {
                         let state = &mut state.scoped_include_exclude(next_include_exclude);
                         let json_key = key_serializer.json_key(&key, state).map_err(py_err_se_err)?;
-                        keys.check(&json_key).map_err(py_err_se_err)?;
+                        keys.check(&json_key).map_err(|err| err.into_serde_err())?;
                         let value_serialize = PydanticSerializer::new(&value, value_serializer, state);
                         map.serialize_entry(&json_key, &value_serialize)?;
                     }

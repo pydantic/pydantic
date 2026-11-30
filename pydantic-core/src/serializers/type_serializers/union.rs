@@ -11,6 +11,7 @@ use crate::common::union::{Discriminator, SMALL_UNION_THRESHOLD};
 use crate::definitions::DefinitionsBuilder;
 use crate::serializers::PydanticSerializationUnexpectedValue;
 use crate::serializers::SerializationState;
+use crate::serializers::errors::{is_duplicate_json_key, serialize_py_err};
 use crate::serializers::extra::IncludeExclude;
 use crate::serializers::extra::ScopedSetState;
 use crate::tools::PyHashTable;
@@ -71,7 +72,11 @@ impl_py_gc_traverse!(UnionSerializer { choices });
 impl TypeSerializer for UnionSerializer {
     fn to_python<'py>(&self, value: &Bound<'py, PyAny>, state: &mut SerializationState<'py>) -> PyResult<Py<PyAny>> {
         self.choices
-            .serialize(|comb_serializer, state| comb_serializer.to_python(value, state), state)?
+            .serialize(
+                |comb_serializer, state| comb_serializer.to_python(value, state),
+                state,
+                false,
+            )?
             .map_or_else(|| infer_to_python(value, state), Ok)
     }
 
@@ -81,7 +86,11 @@ impl TypeSerializer for UnionSerializer {
         state: &mut SerializationState<'py>,
     ) -> PyResult<Cow<'a, str>> {
         self.choices
-            .serialize(|comb_serializer, state| comb_serializer.json_key(key, state), state)?
+            .serialize(
+                |comb_serializer, state| comb_serializer.json_key(key, state),
+                state,
+                true,
+            )?
             .map_or_else(|| infer_json_key(key, state), Ok)
     }
 
@@ -91,16 +100,17 @@ impl TypeSerializer for UnionSerializer {
         serializer: S,
         state: &mut SerializationState<'py>,
     ) -> Result<S::Ok, S::Error> {
-        match self
-            .choices
-            .serialize(|comb_serializer, state| comb_serializer.to_python(value, state), state)
-        {
+        match self.choices.serialize(
+            |comb_serializer, state| comb_serializer.to_python(value, state),
+            state,
+            false,
+        ) {
             Ok(Some(v)) => {
                 let state = &mut state.scoped_include_exclude(IncludeExclude::empty());
                 infer_serialize(v.bind(value.py()), serializer, state)
             }
             Ok(None) => infer_serialize(value, serializer, state),
-            Err(err) => Err(serde::ser::Error::custom(err.to_string())),
+            Err(err) => Err(serialize_py_err(err, value.py())),
         }
     }
 
@@ -173,6 +183,7 @@ impl TypeSerializer for TaggedUnionSerializer {
             value,
             |comb_serializer, state| comb_serializer.to_python(value, state),
             state,
+            false,
         )?
         .map_or_else(|| infer_to_python(value, state), Ok)
     }
@@ -186,6 +197,7 @@ impl TypeSerializer for TaggedUnionSerializer {
             key,
             |comb_serializer, state| comb_serializer.json_key(key, state),
             state,
+            true,
         )?
         .map_or_else(|| infer_json_key(key, state), Ok)
     }
@@ -200,13 +212,14 @@ impl TypeSerializer for TaggedUnionSerializer {
             value,
             |comb_serializer, state| comb_serializer.to_python(value, state),
             state,
+            false,
         ) {
             Ok(Some(v)) => {
                 let state = &mut state.scoped_include_exclude(IncludeExclude::empty());
                 infer_serialize(v.bind(value.py()), serializer, state)
             }
             Ok(None) => infer_serialize(value, serializer, state),
-            Err(err) => Err(serde::ser::Error::custom(err.to_string())),
+            Err(err) => Err(serialize_py_err(err, value.py())),
         }
     }
 
@@ -265,6 +278,7 @@ impl TaggedUnionSerializer {
         // `S` is intermediate state which can be passed on to the finalizer
         mut selector: impl FnMut(&CombinedSerializer, &mut SerializationState<'py>) -> PyResult<S>,
         state: &mut SerializationState<'py>,
+        serializing_key: bool,
     ) -> PyResult<Option<S>> {
         let choice = if let Some(tag) = self.get_discriminator_value(value)
             && let Some(&serializer_index) = self.lookup.get(&tag)?
@@ -275,21 +289,27 @@ impl TaggedUnionSerializer {
             if in_top_level_union(state) {
                 register_tagged_union_fallback_warning(value, state);
             }
-            return self.choices.serialize(selector, state);
+            return self.choices.serialize(selector, state, serializing_key);
         };
 
         // Try a first pass with the appropriate checking level
-        let err = match selector(choice, &mut scoped_check_level(state, initial_check_level(state))) {
+        let check_level = initial_check_level(state);
+        let result = selector(choice, &mut scoped_check_level(state, check_level));
+        let err = match result {
             Ok(v) => return Ok(Some(v)),
+            Err(err) if is_duplicate_key_choice_error(choice, &err, check_level, state, serializing_key) => {
+                return Err(err);
+            }
             Err(err) => err,
         };
 
         // If not in a nested union, try lax check
-        if in_top_level_union(state)
-            && self.retry_with_lax_check()
-            && let Ok(v) = selector(choice, &mut scoped_check_level(state, SerCheck::Lax))
-        {
-            return Ok(Some(v));
+        if in_top_level_union(state) && self.retry_with_lax_check() {
+            match selector(choice, &mut scoped_check_level(state, SerCheck::Lax)) {
+                Ok(v) => return Ok(Some(v)),
+                Err(err) if is_duplicate_json_key(&err, value.py()) => return Err(err),
+                Err(_) => {}
+            }
         }
 
         // The discriminator matched a specific variant but serialization failed.
@@ -329,6 +349,32 @@ fn initial_check_level(state: &SerializationState<'_>) -> SerCheck {
     }
 }
 
+fn is_duplicate_key_choice_error(
+    choice: &CombinedSerializer,
+    err: &PyErr,
+    check: SerCheck,
+    state: &SerializationState<'_>,
+    serializing_key: bool,
+) -> bool {
+    // A strict built-in scalar serializer cannot serialize a mapping. Its usual
+    // type mismatch is lazy, so avoid creating a Python exception to classify it.
+    if check == SerCheck::Strict
+        && !serializing_key
+        && !state.extra.serialize_as_any
+        && matches!(
+            choice,
+            CombinedSerializer::None(_)
+                | CombinedSerializer::Bool(_)
+                | CombinedSerializer::Int(_)
+                | CombinedSerializer::Float(_)
+                | CombinedSerializer::Str(_)
+        )
+    {
+        return false;
+    }
+    is_duplicate_json_key(err, state.py())
+}
+
 #[derive(Debug)]
 struct UnionChoices {
     choices: Vec<Arc<CombinedSerializer>>,
@@ -359,6 +405,7 @@ impl UnionChoices {
         &self,
         mut selector: impl FnMut(&CombinedSerializer, &mut SerializationState<'py>) -> PyResult<S>,
         state: &mut SerializationState<'py>,
+        serializing_key: bool,
     ) -> PyResult<Option<S>> {
         // try the serializers in left to right order with strict checking
         let mut errors: SmallVec<[PyErr; SMALL_UNION_THRESHOLD]> = SmallVec::new();
@@ -371,6 +418,17 @@ impl UnionChoices {
             for comb_serializer in &self.choices {
                 match selector(comb_serializer, state) {
                     Ok(v) => return Ok(Some(v)),
+                    Err(err)
+                        if is_duplicate_key_choice_error(
+                            comb_serializer,
+                            &err,
+                            state.check,
+                            state,
+                            serializing_key,
+                        ) =>
+                    {
+                        return Err(err);
+                    }
                     Err(err) => errors.push(err),
                 }
             }
@@ -389,8 +447,10 @@ impl UnionChoices {
         if self.retry_with_lax_check() {
             let state = &mut scoped_check_level(state, SerCheck::Lax);
             for comb_serializer in &self.choices {
-                if let Ok(v) = selector(comb_serializer, state) {
-                    return Ok(Some(v));
+                match selector(comb_serializer, state) {
+                    Ok(v) => return Ok(Some(v)),
+                    Err(err) if is_duplicate_json_key(&err, state.py()) => return Err(err),
+                    Err(_) => {}
                 }
             }
         }

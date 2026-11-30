@@ -11,12 +11,11 @@ use serde::ser::Error;
 
 use crate::definitions::DefinitionsBuilder;
 use crate::serializers::SerializationState;
+use crate::serializers::errors::serialize_py_err;
 use crate::tools::SchemaDict;
 
 use super::any::AnySerializer;
-use super::{
-    BuildSerializer, CombinedSerializer, TypeSerializer, infer_json_key, py_err_se_err, to_json_bytes, utf8_py_error,
-};
+use super::{BuildSerializer, CombinedSerializer, TypeSerializer, infer_json_key, to_json_bytes, utf8_py_error};
 
 #[derive(Debug)]
 pub struct JsonSerializer {
@@ -77,7 +76,8 @@ impl TypeSerializer for JsonSerializer {
         state: &mut SerializationState<'py>,
     ) -> Result<S::Ok, S::Error> {
         if state.extra.round_trip {
-            let bytes = to_json_bytes(value, &self.serializer, state, None, false, 0).map_err(py_err_se_err)?;
+            let bytes = to_json_bytes(value, &self.serializer, state, None, false, 0)
+                .map_err(|err| serialize_py_err(err, value.py()))?;
             match from_utf8(&bytes) {
                 Ok(s) => serializer.serialize_str(s),
                 Err(e) => Err(Error::custom(e.to_string())),

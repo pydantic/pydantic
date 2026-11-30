@@ -22,8 +22,9 @@ use crate::serializers::errors::unwrap_ser_error;
 use crate::serializers::extra::IncludeExclude;
 use crate::serializers::shared::DoSerialize;
 use crate::serializers::shared::SerializeMap;
-use crate::serializers::shared::serialize_to_python;
-use crate::serializers::shared::{serialize_dict_to_json, serialize_to_json};
+use crate::serializers::shared::{
+    JsonKeyTracker, dict_snapshot_has_unique_json_keys, serialize_to_json, serialize_to_python,
+};
 use crate::serializers::type_serializers;
 use crate::serializers::type_serializers::any::AnySerializer;
 use crate::serializers::type_serializers::format::serialize_via_str;
@@ -179,12 +180,14 @@ pub(crate) fn infer_to_python_known<'py>(
             }
             ObType::Dict | ObType::Counter => {
                 let dict = value.cast::<PyDict>()?.copy()?;
-                serialize_pairs(dict.iter().map(Ok), state, serialize_to_python(py))?
+                serialize_pairs(dict.iter().map(Ok), state, serialize_to_python(py), true)?
             }
-            ObType::Frozendict => serialize_pairs(frozendict_items(value)?.map(Ok), state, serialize_to_python(py))?,
+            ObType::Frozendict => {
+                serialize_pairs(frozendict_items(value)?.map(Ok), state, serialize_to_python(py), true)?
+            }
             ObType::OrderedDict => {
                 let mapping = value.cast::<PyMapping>()?;
-                serialize_pairs(mapping_pairs(mapping)?, state, serialize_to_python(py))?
+                serialize_pairs(mapping_pairs(mapping)?, state, serialize_to_python(py), true)?
             }
             ObType::Datetime => {
                 let datetime = state.config.temporal_mode.datetime_to_json(value.py(), value.cast()?)?;
@@ -278,20 +281,21 @@ pub(crate) fn infer_to_python_known<'py>(
             }
             ObType::Dict => {
                 let dict = value.cast::<PyDict>()?;
-                serialize_pairs(dict.iter().map(Ok), state, serialize_to_python(py))?
+                serialize_pairs(dict.iter().map(Ok), state, serialize_to_python(py), false)?
             }
             ObType::Frozendict => {
-                let new_dict = serialize_pairs(frozendict_items(value)?.map(Ok), state, serialize_to_python(py))?;
+                let new_dict =
+                    serialize_pairs(frozendict_items(value)?.map(Ok), state, serialize_to_python(py), false)?;
                 new_frozendict(new_dict.bind(py))?.unbind()
             }
             ObType::OrderedDict => {
                 let mapping = value.cast::<PyMapping>()?;
-                let new_dict = serialize_pairs(mapping_pairs(mapping)?, state, serialize_to_python(py))?;
+                let new_dict = serialize_pairs(mapping_pairs(mapping)?, state, serialize_to_python(py), false)?;
                 get_ordered_dict_type(py)?.call1((new_dict,))?.unbind()
             }
             ObType::Counter => {
                 let dict = value.cast::<PyDict>()?;
-                let new_dict = serialize_pairs(dict.iter().map(Ok), state, serialize_to_python(py))?;
+                let new_dict = serialize_pairs(dict.iter().map(Ok), state, serialize_to_python(py), false)?;
                 get_counter_type(py)?.call1((new_dict,))?.unbind()
             }
             ObType::PydanticSerializable => serialize_pydantic_serializable(value, state, serialize_to_python(py))?,
@@ -479,17 +483,23 @@ fn infer_serialize_known_unguarded<'py, S: Serializer>(
                 .map_err(py_err_se_err)?
                 .copy()
                 .map_err(py_err_se_err)?;
-            serialize_pairs(dict.iter().map(Ok), state, serialize_dict_to_json(serializer, &dict))
-                .map_err(unwrap_ser_error)
+            let check_json_keys = !dict_snapshot_has_unique_json_keys(&dict);
+            serialize_pairs(
+                dict.iter().map(Ok),
+                state,
+                serialize_to_json(serializer),
+                check_json_keys,
+            )
+            .map_err(unwrap_ser_error)
         }
         ObType::Frozendict => {
             let pairs = frozendict_items(value).map_err(py_err_se_err)?;
-            serialize_pairs(pairs.map(Ok), state, serialize_to_json(serializer)).map_err(unwrap_ser_error)
+            serialize_pairs(pairs.map(Ok), state, serialize_to_json(serializer), true).map_err(unwrap_ser_error)
         }
         ObType::OrderedDict => {
             let mapping = value.cast::<PyMapping>().map_err(py_err_se_err)?;
             let pairs = mapping_pairs(mapping).map_err(py_err_se_err)?;
-            serialize_pairs(pairs, state, serialize_to_json(serializer)).map_err(unwrap_ser_error)
+            serialize_pairs(pairs, state, serialize_to_json(serializer), true).map_err(unwrap_ser_error)
         }
         ObType::List => serialize_seq_filter!(PyList),
         ObType::Tuple => serialize_seq_filter!(PyTuple),
@@ -792,9 +802,16 @@ fn infer_serialize_dataclass<'py, S: DoSerialize>(
         }
     };
 
+    let (fields, check_json_keys) = if S::IS_JSON || matches!(state.extra.mode, SerMode::Json) {
+        let snapshot = fields.copy()?;
+        let check_json_keys = !dict_snapshot_has_unique_json_keys(&snapshot);
+        (snapshot, check_json_keys)
+    } else {
+        (fields, false)
+    };
     let pairs_iter = fields.iter().filter_map(move |field| next(field).transpose());
 
-    serialize_pairs(pairs_iter, state, do_serialize)
+    serialize_pairs(pairs_iter, state, do_serialize, check_json_keys)
 }
 
 /// needed to match the logic from dataclasses.fields `tuple(f for f in fields.values() if f._field_type is _FIELD)`
@@ -816,8 +833,14 @@ fn serialize_pairs<'py, S: DoSerialize>(
     pairs_iter: impl Iterator<Item = PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)>>,
     state: &mut SerializationState<'py>,
     do_serialize: S,
+    check_json_keys: bool,
 ) -> Result<S::Ok, S::Error> {
     let mut map_serializer = do_serialize.serialize_map()?;
+    let mut key_tracker = if check_json_keys {
+        JsonKeyTracker::new()
+    } else {
+        JsonKeyTracker::UniqueStrings
+    };
     let filter = AnyFilter::new();
     let any_ser = AnySerializer::get();
 
@@ -825,7 +848,7 @@ fn serialize_pairs<'py, S: DoSerialize>(
         let (key, value) = result?;
         if let Some(next_include_exclude) = filter.key_filter(&key, state)? {
             let state = &mut state.scoped_include_exclude(next_include_exclude);
-            map_serializer.serialize_entry(&key, any_ser, &value, any_ser, state)?;
+            map_serializer.serialize_entry(&key, any_ser, &value, any_ser, state, &mut key_tracker)?;
         }
     }
     map_serializer.end()
