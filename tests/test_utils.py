@@ -330,5 +330,9 @@ def test_to_snake(value: str, result: str) -> None:
     assert to_snake(value) == result
 
 
+def test_to_snake_digit_to_lowercase() -> None:
+    assert to_snake('foo123bar') == 'foo_123_bar'
+
+
 def test_to_camel_from_camel() -> None:
     assert to_camel('alreadyCamel') == 'alreadyCamel'
