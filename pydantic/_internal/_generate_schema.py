@@ -104,7 +104,7 @@ from ._fields import (
     update_field_from_config,
 )
 from ._forward_ref import PydanticRecursiveRef
-from ._generics import get_model_typevars_map, get_standard_typevars_map, replace_types
+from ._generics import get_default_typevars_map, get_model_typevars_map, get_standard_typevars_map, replace_types
 from ._import_utils import import_cached_base_model, import_cached_field_info
 from ._mock_val_ser import MockCoreSchema
 from ._namespace_utils import NamespacesTuple, NsResolver
@@ -920,6 +920,14 @@ class GenerateSchema:
                         extras_schema = self.generate_schema(extra_items_type)
 
                 generic_origin: type[BaseModel] | None = getattr(cls, '__pydantic_generic_metadata__', {}).get('origin')
+                if generic_origin is None and (
+                    parameters := getattr(cls, '__pydantic_generic_metadata__', {}).get('parameters')
+                ):
+                    if default_typevars := get_default_typevars_map(parameters):
+                        # Resolve typevar defaults only on local copies so specializing `cls[...]` still sees the originals.
+                        fields = {f_name: copy(field_info) for f_name, field_info in fields.items()}
+                        for field in fields.values():
+                            field.apply_typevars_map(default_typevars, *self._types_namespace)
 
                 if cls.__pydantic_root_model__:
                     inner_schema, metadata = self._common_field_schema('root', fields['root'], decorators)
@@ -1379,6 +1387,8 @@ class GenerateSchema:
 
             origin: TypeAliasType = get_origin(obj) or obj
             typevars_map = get_standard_typevars_map(obj)
+            if typevars_map is None and hasattr(origin, '__parameters__'):
+                typevars_map = get_default_typevars_map(origin.__parameters__) or None
 
             with self._ns_resolver.push(origin):
                 try:

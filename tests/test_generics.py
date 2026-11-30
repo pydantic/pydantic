@@ -3339,3 +3339,37 @@ def test_generics_parameterization_not_hashable() -> None:
     Mint = Model[Annotated[int, NoHash()]]
 
     assert Mint(f='1').f == 1
+
+
+def test_bare_generic_type_alias_json_schema_uses_typevar_default() -> None:
+    """https://github.com/pydantic/pydantic/issues/14425"""
+    T_int = TypingExtensionsTypeVar('T_int', default=int)
+    T_str = TypingExtensionsTypeVar('T_str', default=str)
+
+    B = TypeAliasType('B', list[T_int], type_params=(T_int,))
+    N = TypeAliasType('N', list[B[T_int]], type_params=(T_int,))
+    M = TypeAliasType('M', list[B[T_str]], type_params=(T_str,))
+
+    class X(BaseModel):
+        a: N
+        b: M
+
+    assert set(X.model_json_schema()['$defs']) == {'B_int_', 'B_str_', 'M', 'N'}
+    assert TypeAdapter(N).json_schema() == TypeAdapter(N[int]).json_schema()
+    assert list(TypeAdapter(N).json_schema()['$defs']) == ['B_int_']
+
+    validated = X.model_validate({'a': [[1]], 'b': [['x']]})
+    assert validated.a == [[1]]
+    assert validated.b == [['x']]
+
+
+def test_bare_generic_model_json_schema_uses_typevar_default() -> None:
+    T_int = TypingExtensionsTypeVar('T_int', default=int)
+    B = TypeAliasType('B', list[T_int], type_params=(T_int,))
+
+    class G(BaseModel, Generic[T_int]):
+        x: B[T_int]
+
+    assert list(G.model_json_schema()['$defs']) == ['B_int_']
+    assert list(G[int].model_json_schema()['$defs']) == ['B_int_']
+    assert list(G[str].model_json_schema()['$defs']) == ['B_str_']

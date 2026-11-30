@@ -222,6 +222,31 @@ def get_origin(v: Any) -> Any:
     return typing_extensions.get_origin(v)
 
 
+def _resolve_typevar_default(param: TypeVar, typevars_map: dict[TypeVar, Any]) -> tuple[bool, Any]:
+    """Return `(has_default, resolved_default)` for `param` using `typevars_map`."""
+    try:
+        has_default = param.has_default()  # pyright: ignore[reportAttributeAccessIssue]
+    except AttributeError:
+        # Happens if using `typing.TypeVar` (and not `typing_extensions`) on Python < 3.13.
+        return False, None
+    if not has_default:
+        return False, None
+    # The default might refer to other type parameters. For an example, see:
+    # https://typing.python.org/en/latest/spec/generics.html#type-parameters-as-parameters-to-generics
+    return True, replace_types(param.__default__, typevars_map)  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def get_default_typevars_map(parameters: tuple[Any, ...]) -> dict[TypeVar, Any]:
+    """Return a mapping from type parameters that declare defaults to their resolved defaults."""
+    typevars_map: dict[TypeVar, Any] = {}
+    for parameter in parameters:
+        param = cast(TypeVar, parameter)
+        has_default, default = _resolve_typevar_default(param, typevars_map)
+        if has_default:
+            typevars_map[param] = default
+    return typevars_map
+
+
 def _map_type_parameters(target: Any, parameters: tuple[Any, ...], args: tuple[Any, ...]) -> dict[TypeVar, Any]:
     """Return a mapping between the type parameters of `target` and the provided arguments.
 
@@ -243,15 +268,9 @@ def _map_type_parameters(target: Any, parameters: tuple[Any, ...], args: tuple[A
 
         if argument is _MISSING:
             param = cast(TypeVar, parameter)
-            try:
-                has_default = param.has_default()  # pyright: ignore[reportAttributeAccessIssue]
-            except AttributeError:
-                # Happens if using `typing.TypeVar` (and not `typing_extensions`) on Python < 3.13.
-                has_default = False
+            has_default, default = _resolve_typevar_default(param, typevars_map)
             if has_default:
-                # The default might refer to other type parameters. For an example, see:
-                # https://typing.python.org/en/latest/spec/generics.html#type-parameters-as-parameters-to-generics
-                typevars_map[param] = replace_types(param.__default__, typevars_map)  # pyright: ignore[reportAttributeAccessIssue]
+                typevars_map[param] = default
             else:
                 expected_len -= sum(hasattr(p, 'has_default') and p.has_default() for p in parameters)  # pyright: ignore[reportAttributeAccessIssue]
                 raise TypeError(f'Too few arguments for {target}; actual {len(args)}, expected at least {expected_len}')
