@@ -27,7 +27,7 @@ use crate::serializers::ser::PythonSerializer;
 use crate::serializers::type_serializers::any::AnySerializer;
 use crate::tools::{SchemaDict, py_err};
 
-use super::errors::{PydanticSerializationError, se_err_py_err};
+use super::errors::{DuplicateJsonKey, se_err_py_err};
 use super::extra::SerializationState;
 use super::infer::{infer_json_key, infer_serialize, infer_to_python};
 
@@ -602,24 +602,32 @@ pub(crate) fn to_json_bytes<'py>(
             let indent = vec![b' '; indent];
             let formatter = EscapeNonAsciiPrettyFormatter::with_indent(&indent);
             let mut ser = PythonSerializer::with_formatter(writer, formatter);
-            serializer.serialize(&mut ser).map_err(se_err_py_err)?;
+            serializer
+                .serialize(&mut ser)
+                .map_err(|err| se_err_py_err(err, value.py()))?;
             ser.into_inner()
         }
         (Some(indent), false) => {
             let indent = vec![b' '; indent];
             let formatter = PrettyFormatter::with_indent(&indent);
             let mut ser = PythonSerializer::with_formatter(writer, formatter);
-            serializer.serialize(&mut ser).map_err(se_err_py_err)?;
+            serializer
+                .serialize(&mut ser)
+                .map_err(|err| se_err_py_err(err, value.py()))?;
             ser.into_inner()
         }
         (None, true) => {
             let mut ser = PythonSerializer::with_formatter(writer, EscapeNonAsciiFormatter);
-            serializer.serialize(&mut ser).map_err(se_err_py_err)?;
+            serializer
+                .serialize(&mut ser)
+                .map_err(|err| se_err_py_err(err, value.py()))?;
             ser.into_inner()
         }
         (None, false) => {
             let mut ser = PythonSerializer::new(writer);
-            serializer.serialize(&mut ser).map_err(se_err_py_err)?;
+            serializer
+                .serialize(&mut ser)
+                .map_err(|err| se_err_py_err(err, value.py()))?;
             ser.into_inner()
         }
     };
@@ -631,6 +639,7 @@ pub(crate) fn to_json_bytes<'py>(
 pub(crate) trait DoSerialize {
     type Ok;
     type Error: From<PyErr>;
+    const IS_JSON: bool;
 
     fn serialize_no_infer<'py>(
         self,
@@ -665,6 +674,7 @@ pub(crate) trait SerializeMap {
         value: &Bound<'py, PyAny>,
         value_serializer: &CombinedSerializer,
         state: &mut SerializationState<'py>,
+        key_tracker: &mut JsonKeyTracker,
     ) -> Result<(), Self::Error>;
 
     /// Serialize a string key-value entry into the map (avoids needing to "serialize" the key)
@@ -686,17 +696,7 @@ pub fn serialize_to_python(py: Python<'_>) -> SerializeToPython<'_> {
 
 /// Helper to create a `SerializeToJson` instance
 pub fn serialize_to_json<S>(serializer: S) -> SerializeToJson<S> {
-    SerializeToJson {
-        serializer,
-        keys: JsonKeyTracker::new(),
-    }
-}
-
-pub(super) fn serialize_dict_to_json<S>(serializer: S, dict: &Bound<'_, PyDict>) -> SerializeToJson<S> {
-    SerializeToJson {
-        serializer,
-        keys: JsonKeyTracker::for_dict_snapshot(dict, AnySerializer::get()),
-    }
+    SerializeToJson { serializer }
 }
 
 pub struct SerializeToPython<'py>(Python<'py>);
@@ -704,6 +704,7 @@ pub struct SerializeToPython<'py>(Python<'py>);
 impl<'s> DoSerialize for SerializeToPython<'s> {
     type Ok = Py<PyAny>;
     type Error = PyErr;
+    const IS_JSON: bool = false;
 
     fn serialize_no_infer<'py>(
         self,
@@ -746,6 +747,7 @@ impl SerializeMap for Bound<'_, PyDict> {
         value: &Bound<'py, PyAny>,
         value_serializer: &CombinedSerializer,
         state: &mut SerializationState<'py>,
+        _key_tracker: &mut JsonKeyTracker,
     ) -> Result<(), Self::Error> {
         if matches!(state.extra.mode, SerMode::Json) {
             let key = key_serializer.json_key_no_infer(key, state)?;
@@ -779,12 +781,12 @@ impl SerializeMap for Bound<'_, PyDict> {
 
 pub(crate) struct SerializeToJson<S> {
     serializer: S,
-    keys: JsonKeyTracker,
 }
 
 impl<S: Serializer> DoSerialize for SerializeToJson<S> {
     type Ok = S::Ok;
     type Error = WrappedSerError<S::Error>;
+    const IS_JSON: bool = true;
 
     fn serialize_no_infer<'py>(
         self,
@@ -818,14 +820,12 @@ impl<S: Serializer> DoSerialize for SerializeToJson<S> {
         Ok(SerdeMapSerializer::<S> {
             // choice not to pass size_hint here is because JSON maps don't need a size hint
             map: self.serializer.serialize_map(None).map_err(WrappedSerError)?,
-            keys: self.keys,
         })
     }
 }
 
 pub(crate) struct SerdeMapSerializer<S: Serializer> {
     map: S::SerializeMap,
-    keys: JsonKeyTracker,
 }
 
 impl<S: Serializer> SerializeMap for SerdeMapSerializer<S> {
@@ -839,9 +839,12 @@ impl<S: Serializer> SerializeMap for SerdeMapSerializer<S> {
         value: &Bound<'py, PyAny>,
         value_serializer: &CombinedSerializer,
         state: &mut SerializationState<'py>,
+        key_tracker: &mut JsonKeyTracker,
     ) -> Result<(), Self::Error> {
         let json_key = key_serializer.json_key_no_infer(key, state)?;
-        self.keys.check(&json_key)?;
+        key_tracker
+            .check(&json_key)
+            .map_err(|err| WrappedSerError(err.into_serde_err()))?;
         let value_ser = PydanticSerializer::new_no_infer(value, value_serializer, state);
         self.map.serialize_entry(&json_key, &value_ser).map_err(WrappedSerError)
     }
@@ -862,14 +865,14 @@ impl<S: Serializer> SerializeMap for SerdeMapSerializer<S> {
     }
 }
 
-pub(super) enum JsonKeyTracker {
+pub(crate) enum JsonKeyTracker {
     UniqueStrings,
-    Check(AHashSet<String>),
+    Check(Option<AHashSet<String>>),
 }
 
 impl JsonKeyTracker {
     pub(super) fn new() -> Self {
-        Self::Check(AHashSet::new())
+        Self::Check(None)
     }
 
     pub(super) fn for_dict_snapshot(dict: &Bound<'_, PyDict>, serializer: &CombinedSerializer) -> Self {
@@ -877,9 +880,7 @@ impl JsonKeyTracker {
         // preserves their identity, apart from lossy conversion of lone surrogates.
         // Use a private snapshot so serialization callbacks cannot change these keys.
         if matches!(serializer, CombinedSerializer::Str(_) | CombinedSerializer::Any(_))
-            && dict
-                .iter()
-                .all(|(key, _)| key.cast_exact::<PyString>().is_ok_and(|key| key.to_str().is_ok()))
+            && dict_snapshot_has_unique_json_keys(dict)
         {
             Self::UniqueStrings
         } else {
@@ -887,29 +888,30 @@ impl JsonKeyTracker {
         }
     }
 
-    pub(super) fn check(&mut self, json_key: &str) -> PyResult<()> {
+    pub(super) fn check(&mut self, json_key: &str) -> Result<(), DuplicateJsonKey> {
         match self {
             Self::UniqueStrings => Ok(()),
             Self::Check(keys) => {
-                if keys.insert(json_key.to_owned()) {
+                if keys.get_or_insert_with(AHashSet::new).insert(json_key.to_owned()) {
                     Ok(())
                 } else {
-                    Err(duplicate_json_key(json_key))
+                    Err(DuplicateJsonKey::new(json_key))
                 }
             }
         }
     }
 }
 
+pub(super) fn dict_snapshot_has_unique_json_keys(dict: &Bound<'_, PyDict>) -> bool {
+    dict.iter()
+        .all(|(key, _)| key.cast_exact::<PyString>().is_ok_and(|key| key.to_str().is_ok()))
+}
+
 pub(super) fn unique_json_dict_key<'py>(dict: &Bound<'py, PyDict>, key: &str) -> PyResult<Bound<'py, PyString>> {
     let py_key = PyString::new(dict.py(), key);
     if dict.contains(&py_key)? {
-        Err(duplicate_json_key(key))
+        Err(DuplicateJsonKey::new(key).into_py_err(dict.py()))
     } else {
         Ok(py_key)
     }
-}
-
-fn duplicate_json_key(key: &str) -> PyErr {
-    PydanticSerializationError::new_err(format!("Duplicate JSON object key: {key:?}"))
 }
