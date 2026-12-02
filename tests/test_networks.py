@@ -1370,3 +1370,19 @@ def test_multi_url_build_hosts_with_none_values() -> None:
     )
     assert str(url) == 'mongodb://user:pass@host-1.com:27017,host-2.com:27017/db?replicaSet=xxx&authSource=admin'
     assert url.hosts() == hosts
+
+
+def test_url_build_path_leading_slash() -> None:
+    """https://github.com/pydantic/pydantic/issues/9176"""
+
+# `path` without a leading slash:
+assert str(HttpUrl.build(scheme='https', host='example.com', path='foo')) == 'https://example.com/foo'
+# `path` with a leading slash must not produce a double slash:
+assert str(HttpUrl.build(scheme='https', host='example.com', path='/foo')) == 'https://example.com/foo'
+# Round-tripping `.path` (which always starts with `/`) must be stable:
+url = HttpUrl.build(scheme='https', host='example.com', path='foo')
+assert HttpUrl.build(scheme='https', host='example.com', path=url.path) == url
+# A deliberately doubled slash is preserved:
+assert str(HttpUrl.build(scheme='https', host='example.com', path='//foo')) == 'https://example.com//foo'
+# A bare `/` is the same as no path:
+assert str(HttpUrl.build(scheme='https', host='example.com', path='/')) == 'https://example.com/'
