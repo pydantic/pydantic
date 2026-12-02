@@ -551,6 +551,12 @@ decorator.
 
     Overriding a model validator in a subclass will override the base class' validator, and thus only the subclass' version of said validator will be called.
 
+    When a base class and a subclass define *different* model validators, they all run. The order depends on the mode:
+
+    * *Before* validators run subclass first, then base class.
+    * *Wrap* validators wrap in the same order: the subclass validator is the outermost, so the code it runs before `handler(...)` executes first, and the code it runs after `handler(...)` executes last.
+    * *After* validators run base class first, then subclass.
+
 ## Raising validation errors
 
 To raise a validation error, three types of exceptions can be used:
