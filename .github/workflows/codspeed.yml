@@ -25,14 +25,14 @@ jobs:
       matrix:
         suite: [benchmarks, mcp, openai, anthropic, google-genai]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@v10.2.0
 
       # Using this action is still necessary for CodSpeed to work:
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@v7.0.0
         with:
           python-version: ${{ env.UV_PYTHON }}
 
@@ -41,13 +41,13 @@ jobs:
 
       - name: install rust stable
         # no release versioning, see https://github.com/dtolnay/rust-toolchain/issues/180
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        uses: dtolnay/rust-toolchain@master
         with:
           components: llvm-tools
           toolchain: stable
 
       - name: cache rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: pydantic-core
 
@@ -61,7 +61,7 @@ jobs:
           CARGO_PROFILE_RELEASE_STRIP: 'false'
 
       - name: Run CodSpeed benchmarks
-        uses: CodSpeedHQ/action@b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c # v5.8.0
+        uses: CodSpeedHQ/action@v5.8.0
         with:
           mode: simulation
           run: |

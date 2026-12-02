@@ -5,13 +5,32 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    groups:
+      github-actions:
+        patterns:
+          - '*'
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      pre-commit-hooks:
+        patterns:
+          - '*'
     cooldown:
       default-days: 7
 
   - package-ecosystem: npm # zizmor: ignore[dependabot-cooldown]
-    directory: /.github/backport/
+    directory: /ci/backport/
     schedule:
       interval: monthly
+    groups:
+      backport-deps:
+        patterns:
+          - '*'
 
   - package-ecosystem: cargo
     directory: /pydantic-core/
