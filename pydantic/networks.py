@@ -326,6 +326,11 @@ class _BaseUrl:
         Returns:
             An instance of URL
         """
+        if path is not None:
+            # `_CoreUrl.build` prepends a `/` to the path, so a leading slash
+            # would produce `//`. Strip a single one so that round-tripping
+            # `url.path` (which always starts with `/`) works.
+            path = path.removeprefix('/')
         return cls(
             _CoreUrl.build(
                 scheme=scheme,
@@ -543,6 +548,11 @@ class _BaseMultiHostUrl:
         Returns:
             An instance of `MultiHostUrl`
         """
+        if path is not None:
+            # `_CoreMultiHostUrl.build` prepends a `/` to the path, so a
+            # leading slash would produce `//`. Strip a single one so that
+            # round-tripping `url.path` (which always starts with `/`) works.
+            path = path.removeprefix('/')
         return cls(
             _CoreMultiHostUrl.build(  # pyright: ignore[reportCallIssue]
                 scheme=scheme,
