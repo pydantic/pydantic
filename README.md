@@ -68,3 +68,7 @@ contribution to Pydantic, see
 ## Reporting a Security Vulnerability
 
 See our [security policy](https://github.com/pydantic/pydantic/security/policy).
+
+# Svend
+
+some edition 3 Dec 2026
