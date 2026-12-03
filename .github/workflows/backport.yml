@@ -154,7 +154,7 @@ jobs:
 
       - name: Install uv
         if: steps.cherry-pick.outputs.has_conflicts == 'true'
-        uses: astral-sh/setup-uv@v10.2.0
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: false
           python-version: '3.15'
