@@ -1375,7 +1375,7 @@ def test_multi_url_build_hosts_with_none_values() -> None:
 def test_url_build_path_leading_slash() -> None:
     """https://github.com/pydantic/pydantic/issues/9176"""
 
-# `path` without a leading slash:
+    # `path` without a leading slash:
     assert str(HttpUrl.build(scheme='https', host='example.com', path='foo')) == 'https://example.com/foo'
     # `path` with a leading slash must not produce a double slash:
     assert str(HttpUrl.build(scheme='https', host='example.com', path='/foo')) == 'https://example.com/foo'
@@ -1385,5 +1385,4 @@ def test_url_build_path_leading_slash() -> None:
     # A deliberately doubled slash is preserved:
     assert str(HttpUrl.build(scheme='https', host='example.com', path='//foo')) == 'https://example.com//foo'
     # A bare `/` is the same as no path:
-    assert str(HttpUrl.build(scheme='https', host='example.com', path='/')) == 'https://example.com/'
-    
+    assert str(HttpUrl.build(scheme='https', host='example.com', path='/')) == 'https://example.com/
