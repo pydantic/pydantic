@@ -104,7 +104,7 @@ from ._fields import (
     update_field_from_config,
 )
 from ._forward_ref import PydanticRecursiveRef
-from ._generics import get_model_typevars_map, get_standard_typevars_map, replace_types
+from ._generics import get_default_typevars_map, get_model_typevars_map, get_standard_typevars_map, replace_types
 from ._import_utils import import_cached_base_model, import_cached_field_info
 from ._mock_val_ser import MockCoreSchema
 from ._namespace_utils import NamespacesTuple, NsResolver
@@ -1379,6 +1379,10 @@ class GenerateSchema:
 
             origin: TypeAliasType = get_origin(obj) or obj
             typevars_map = get_standard_typevars_map(obj)
+            if typevars_map is None and origin is obj:
+                params = getattr(origin, '__type_params__', ()) or getattr(origin, '__parameters__', ())
+                if params:
+                    typevars_map = get_default_typevars_map(params)
 
             with self._ns_resolver.push(origin):
                 try:

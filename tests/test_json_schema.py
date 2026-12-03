@@ -7952,3 +7952,22 @@ def test_nested_model_deduplication() -> None:
     assert 'Level1' in definitions
     assert 'Level1-Input' not in definitions
     assert 'Level1-Output' not in definitions
+
+
+def test_bare_generic_type_alias_nested_def_names() -> None:
+    """https://github.com/pydantic/pydantic/issues/14425"""
+    from typing_extensions import TypeAliasType, TypeVar
+
+    TInt = TypeVar('TInt', default=int)
+    TStr = TypeVar('TStr', default=str)
+    B = TypeAliasType('B', list[TInt], type_params=(TInt,))
+    N = TypeAliasType('N', list[B[TInt]], type_params=(TInt,))
+    M = TypeAliasType('M', list[B[TStr]], type_params=(TStr,))
+
+    class X(BaseModel):
+        a: N
+        b: M
+
+    defs = X.model_json_schema()['$defs']
+    assert sorted(defs) == ['B_int_', 'B_str_', 'M', 'N']
+    assert TypeAdapter(N).json_schema() == TypeAdapter(N[int]).json_schema()
