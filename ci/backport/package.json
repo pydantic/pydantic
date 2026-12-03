@@ -3,6 +3,6 @@
   "private": true,
   "description": "Dependencies of `.github/workflows/backport.yml`.",
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.331"
+    "@anthropic-ai/claude-code": "2.1.332"
   }
 }
