@@ -1385,4 +1385,5 @@ def test_url_build_path_leading_slash() -> None:
     # A deliberately doubled slash is preserved:
     assert str(HttpUrl.build(scheme='https', host='example.com', path='//foo')) == 'https://example.com//foo'
     # A bare `/` is the same as no path:
-    assert str(HttpUrl.build(scheme='https', host='example.com', path='/')) == 'https://example.com/
+    assert str(HttpUrl.build(scheme='https', host='example.com', path='/')) == 'https://example.com/'
+    
