@@ -180,7 +180,7 @@ class NsResolver:
                 class Model(BaseModel):
                     f: 'SomeType'
 
-                # when collecting fields, an namespace resolver instance will be created
+                # when collecting fields, a namespace resolver instance will be created
                 # this way:
                 # ns_resolver = NsResolver(parent_namespace={'SomeType': SomeType})
             ```
