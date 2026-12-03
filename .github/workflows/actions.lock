@@ -9,7 +9,7 @@ workflows:
         - 'actions/download-artifact@v8.0.2'
         - 'actions/github-script@v9.0.0'
         - 'actions/upload-artifact@v7.0.2'
-        - 'astral-sh/setup-uv@v10.2.0'
+        - 'astral-sh/setup-uv@v10.4.0'
         - 'dtolnay/rust-toolchain@master'
         - 'pydantic/logfire-auth-action@v1.2.0'
     '.github/workflows/ci.yml':
@@ -17,9 +17,9 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'
         - 'actions/download-artifact@v8.0.2'
-        - 'actions/setup-python@v7.0.0'
+        - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
-        - 'astral-sh/setup-uv@v10.2.0'
+        - 'astral-sh/setup-uv@v10.4.0'
         - 'dtolnay/rust-toolchain@master'
         - 'emscripten-core/setup-emsdk@v16'
         - 'pre-commit/action@v3.0.1'
@@ -29,11 +29,11 @@ workflows:
         - 're-actors/alls-green@v1.3.0'
         - 'samuelcolvin/check-python-version@v5.1'
         - 'swatinem/rust-cache@v2.9.3'
-        - 'uraimo/run-on-arch-action@v3.2.1'
+        - 'uraimo/run-on-arch-action@v3.3'
     '.github/workflows/codspeed.yml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/setup-python@v7.0.0'
-        - 'astral-sh/setup-uv@v10.2.0'
+        - 'actions/setup-python@v7.1.0'
+        - 'astral-sh/setup-uv@v10.4.0'
         - 'codspeedhq/action@v5.8.0'
         - 'dtolnay/rust-toolchain@master'
         - 'swatinem/rust-cache@v2.9.3'
@@ -45,12 +45,12 @@ workflows:
         - 'actions/github-script@v9.0.0'
     '.github/workflows/integration.yml':
         - 'actions/checkout@v7.0.1'
-        - 'astral-sh/setup-uv@v10.2.0'
+        - 'astral-sh/setup-uv@v10.4.0'
     '.github/workflows/third-party.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.1.0'
-        - 'actions/setup-python@v7.0.0'
-        - 'astral-sh/setup-uv@v10.2.0'
+        - 'actions/setup-python@v7.1.0'
+        - 'astral-sh/setup-uv@v10.4.0'
         - 'pdm-project/setup-pdm@v4.6'
         - 'pnpm/action-setup@v6.1.1'
         - 'supercharge/mongodb-github-action@1.12.1'
@@ -59,7 +59,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57'
     '.github/workflows/upload-previews.yml':
-        - 'actions/setup-python@v7.0.0'
+        - 'actions/setup-python@v7.1.0'
         - 'dawidd6/action-download-artifact@v28'
 dependencies:
     'actions/attest@v4.2.2':
@@ -117,9 +117,9 @@ dependencies:
         commit: 'sha1-a309ff8b426b58ec0e2a45f0f869d46889d02405'
         owner_id: 44036562
         repo_id: 192625525
-    'actions/setup-python@v7.0.0':
-        ref: 'v7.0.0'
-        commit: 'sha1-5fda3b95a4ea91299a34e894583c3862153e4b97'
+    'actions/setup-python@v7.1.0':
+        ref: 'v7.1.0'
+        commit: 'sha1-6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
         owner_id: 44036562
         repo_id: 192625525
     'actions/upload-artifact@v7.0.2':
@@ -137,9 +137,9 @@ dependencies:
         commit: 'sha1-cec208311dfd045dd5311c1add060b2062131d57'
         owner_id: 115962839
         repo_id: 846733598
-    'astral-sh/setup-uv@v10.2.0':
-        ref: 'v10.2.0'
-        commit: 'sha1-c18668ad3cf93ea998bef934396af7bb5c839dc7'
+    'astral-sh/setup-uv@v10.4.0':
+        ref: 'v10.4.0'
+        commit: 'sha1-1db35dd8eee11c5894872e0b383ae6c406cf738d'
         owner_id: 115962839
         repo_id: 846733598
     'codspeedhq/action@v5.8.0':
@@ -226,8 +226,8 @@ dependencies:
         commit: 'sha1-d1527c8f67ef9af357290475d4af4b0fab8f12e0'
         owner_id: 580492
         repo_id: 298565987
-    'uraimo/run-on-arch-action@v3.2.1':
-        ref: 'v3.2.1'
-        commit: 'sha1-fa1f3e7de95534497266c7265950b5188355fbfb'
+    'uraimo/run-on-arch-action@v3.3':
+        ref: 'v3.3'
+        commit: 'sha1-9893a0f995e5148dcc313ba661820f3992cffcc1'
         owner_id: 181436
         repo_id: 211340922
