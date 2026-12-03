@@ -1386,3 +1386,40 @@ def test_url_build_path_leading_slash() -> None:
     assert str(HttpUrl.build(scheme='https', host='example.com', path='//foo')) == 'https://example.com//foo'
     # A bare `/` is the same as no path:
     assert str(HttpUrl.build(scheme='https', host='example.com', path='/')) == 'https://example.com/'
+    # An empty path is the same as `/`:
+    assert str(HttpUrl.build(scheme='https', host='example.com', path='')) == 'https://example.com/'
+
+
+def test_multihost_url_build_path_leading_slash() -> None:
+    """https://github.com/pydantic/pydantic/issues/9176"""
+
+    # `path` without a leading slash:
+    assert (
+        str(PostgresDsn.build(scheme='postgres', username='user', password='pass', host='example.com', path='foo'))
+        == 'postgres://user:pass@example.com/foo'
+    )
+    # `path` with a leading slash must not produce a double slash:
+    assert (
+        str(PostgresDsn.build(scheme='postgres', username='user', password='pass', host='example.com', path='/foo'))
+        == 'postgres://user:pass@example.com/foo'
+    )
+    # Round-tripping `.path` (which always starts with `/`) must be stable:
+    url = PostgresDsn.build(scheme='postgres', username='user', password='pass', host='example.com', path='foo')
+    assert (
+        PostgresDsn.build(scheme='postgres', username='user', password='pass', host='example.com', path=url.path) == url
+    )
+    # A deliberately doubled slash is preserved:
+    assert (
+        str(PostgresDsn.build(scheme='postgres', username='user', password='pass', host='example.com', path='//foo'))
+        == 'postgres://user:pass@example.com//foo'
+    )
+    # A bare `/` is the same as no path:
+    assert (
+        str(PostgresDsn.build(scheme='postgres', username='user', password='pass', host='example.com', path='/'))
+        == 'postgres://user:pass@example.com/'
+    )
+    # An empty path is the same as `/`:
+    assert (
+        str(PostgresDsn.build(scheme='postgres', username='user', password='pass', host='example.com', path=''))
+        == 'postgres://user:pass@example.com/'
+    )
