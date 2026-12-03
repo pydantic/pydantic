@@ -177,7 +177,7 @@ fn include_url_env(py: Python) -> bool {
 
 static URL_PREFIX: PyOnceLock<String> = PyOnceLock::new();
 
-fn get_formated_url(py: Python) -> &'static str {
+fn get_formatted_url(py: Python) -> &'static str {
     let pydantic_version = match get_pydantic_version(py) {
         // include major and minor version only
         Some(value) => value.split('.').collect::<Vec<&str>>()[..2].join("."),
@@ -187,7 +187,7 @@ fn get_formated_url(py: Python) -> &'static str {
 }
 
 fn get_url_prefix(py: Python<'_>, include_url: bool) -> Option<&str> {
-    if include_url { Some(get_formated_url(py)) } else { None }
+    if include_url { Some(get_formatted_url(py)) } else { None }
 }
 
 // used to convert a validation error back to ValError for wrap functions
