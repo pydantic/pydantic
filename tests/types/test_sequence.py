@@ -238,3 +238,20 @@ def test_sequence_named_tuple_nested_type() -> None:
     assert ta.dump_json(pair, exclude={'__all__': {'b'}}) == b'[{"a":1},{"a":3}]'
     assert ta.dump_python(pair, exclude={0}) == ({'a': 3, 'b': 4},)
     assert ta.dump_json(pair, exclude={0}) == b'[{"a":3,"b":4}]'
+
+
+def test_sequence_negative_index_include_exclude() -> None:
+    """https://github.com/pydantic/pydantic/issues/14304"""
+
+    class Item(BaseModel):
+        a: int = 1
+        b: int = 2
+
+    class Model(BaseModel):
+        items: Sequence[Item] = [Item(), Item(), Item()]
+
+    model = Model()
+
+    assert model.model_dump(exclude={'items': {-1}}) == {'items': [{'a': 1, 'b': 2}, {'a': 1, 'b': 2}]}
+    assert model.model_dump(include={'items': {-1}}) == {'items': [{'a': 1, 'b': 2}]}
+    assert model.model_dump(exclude={'items': {-1: {'a'}}}) == {'items': [{'a': 1, 'b': 2}, {'a': 1, 'b': 2}, {'b': 2}]}
