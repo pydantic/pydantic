@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from ._internal._dataclasses import PydanticDataclass
     from ._internal._schema_generation_shared import GetJsonSchemaFunction
     from .main import BaseModel
+    from .type_adapter import TypeAdapter
 
 
 CoreSchemaOrFieldType = Literal[core_schema.CoreSchemaType, core_schema.CoreSchemaFieldType]
@@ -307,6 +308,11 @@ class GenerateJsonSchema:
         #  the reference) so instead of failing altogether if we can't build a definition we
         # store the error raised and re-throw it if we end up needing that def
         self._core_defs_invalid_for_json_schema: dict[DefsRef, PydanticInvalidForJsonSchema] = {}
+
+        # Cache of `TypeAdapter`s used to encode default values (see `encode_default`).
+        # Building a fresh adapter for every default is needlessly expensive for
+        # models with many fields (#14412).
+        self._encode_default_adapters: dict[Any, TypeAdapter[Any]] = {}
 
         # This changes to True after generating a schema, to prevent issues caused by accidental reuse
         # of a single instance of a schema generator
@@ -2569,6 +2575,11 @@ class GenerateJsonSchema:
         """
         from .type_adapter import TypeAdapter, _type_has_config
 
+        # Exact `str`, `int`, `bool` and `None` values serialize to themselves,
+        # so there's no need to build a `TypeAdapter` for them (#14412):
+        if type(dft) in (str, int, bool, type(None)):
+            return dft
+
         config = self._config.config_dict
         if self.mode == 'validation' and ('ser_json_temporal' in config or 'ser_json_timedelta' in config):
             # Temporal serialization formats aren't applied to validation JSON Schemas (see `_common_temporal_schema()`),
@@ -2580,9 +2591,14 @@ class GenerateJsonSchema:
         try:
             # Types with their own config (e.g. models) can't be used with a config, so we serialize "as Any",
             # which will serialize using their own serializer.
-            return TypeAdapter(Any if _type_has_config(type(dft)) else type(dft), config=config).dump_python(
-                dft, by_alias=self.by_alias, mode='json'
-            )
+            # The adapter only depends on the type and the (per-instance) config, so cache it
+            # instead of building a new one for every default (#14412):
+            adapter_type = Any if _type_has_config(type(dft)) else type(dft)
+            adapter = self._encode_default_adapters.get(adapter_type)
+            if adapter is None:
+                adapter = TypeAdapter(adapter_type, config=config)
+                self._encode_default_adapters[adapter_type] = adapter
+            return adapter.dump_python(dft, by_alias=self.by_alias, mode='json')
         except Exception as e:
             raise pydantic_core.PydanticSerializationError(f'Unable to encode default value {dft}') from e
 

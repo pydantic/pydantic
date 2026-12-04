@@ -1884,6 +1884,41 @@ def test_list_default():
     }
 
 
+def test_encode_default_reuses_type_adapter(monkeypatch):
+    """`GenerateJsonSchema.encode_default` should not build a fresh `TypeAdapter`
+    for every default (#14412): exact primitives need none at all, and other
+    types share one adapter per type within a single schema generation."""
+    import pydantic.type_adapter as type_adapter_module
+
+    constructions: list[type] = []
+    OriginalTypeAdapter = type_adapter_module.TypeAdapter
+
+    class CountingTypeAdapter(OriginalTypeAdapter):
+        def __init__(self, *args, **kwargs):
+            constructions.append(args[0])
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(type_adapter_module, 'TypeAdapter', CountingTypeAdapter)
+
+    class Model(BaseModel):
+        a: int = 1
+        b: int = 2
+        c: str = 'x'
+        d: bool = True
+        e: Decimal = Decimal('1.5')
+        f: Decimal = Decimal('2.5')
+
+    schema = Model.model_json_schema()
+    assert schema['properties']['a']['default'] == 1
+    assert schema['properties']['b']['default'] == 2
+    assert schema['properties']['c']['default'] == 'x'
+    assert schema['properties']['d']['default'] is True
+    assert schema['properties']['e']['default'] == '1.5'
+    assert schema['properties']['f']['default'] == '2.5'
+    # No adapter for the exact primitives, a single shared one for Decimal:
+    assert constructions == [Decimal]
+
+
 def test_enum_str_default():
     class MyEnum(StrEnum):
         FOO = 'foo'
