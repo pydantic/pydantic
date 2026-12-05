@@ -7952,3 +7952,78 @@ def test_nested_model_deduplication() -> None:
     assert 'Level1' in definitions
     assert 'Level1-Input' not in definitions
     assert 'Level1-Output' not in definitions
+
+
+def test_serialization_discriminator_with_serialization_alias() -> None:
+    """https://github.com/pydantic/pydantic/issues/14284"""
+
+    class Cat(BaseModel):
+        pet_type: Literal['cat'] = Field(serialization_alias='petType')
+        meows: int
+
+    class Dog(BaseModel):
+        pet_type: Literal['dog'] = Field(serialization_alias='petType')
+        barks: float
+
+    class Household(BaseModel):
+        pet: Annotated[Cat | Dog, Field(discriminator='pet_type')]
+
+    assert Household.model_json_schema(mode='validation')['properties']['pet']['discriminator'] == {
+        'propertyName': 'pet_type',
+        'mapping': {'cat': '#/$defs/Cat', 'dog': '#/$defs/Dog'},
+    }
+    assert Household.model_json_schema(mode='serialization')['properties']['pet']['discriminator'] == {
+        'propertyName': 'petType',
+        'mapping': {'cat': '#/$defs/Cat', 'dog': '#/$defs/Dog'},
+    }
+    assert Household.model_json_schema(mode='serialization', by_alias=False)['properties']['pet']['discriminator'] == {
+        'propertyName': 'pet_type',
+        'mapping': {'cat': '#/$defs/Cat', 'dog': '#/$defs/Dog'},
+    }
+
+    class Circle(BaseModel):
+        shape_type: Literal['circle'] = Field(validation_alias='in_shape', serialization_alias='out_shape')
+        radius: float
+
+    class Square(BaseModel):
+        shape_type: Literal['square'] = Field(validation_alias='in_shape', serialization_alias='out_shape')
+        side: float
+
+    class Canvas(BaseModel):
+        shape: Annotated[Circle | Square, Field(discriminator='shape_type')]
+
+    assert Canvas.model_json_schema(mode='validation')['properties']['shape']['discriminator'] == {
+        'propertyName': 'in_shape',
+        'mapping': {'circle': '#/$defs/Circle', 'square': '#/$defs/Square'},
+    }
+    assert Canvas.model_json_schema(mode='serialization')['properties']['shape']['discriminator'] == {
+        'propertyName': 'out_shape',
+        'mapping': {'circle': '#/$defs/Circle', 'square': '#/$defs/Square'},
+    }
+    assert Canvas.model_json_schema(mode='serialization', by_alias=False)['properties']['shape']['discriminator'] == {
+        'propertyName': 'shape_type',
+        'mapping': {'circle': '#/$defs/Circle', 'square': '#/$defs/Square'},
+    }
+
+    class TypedCat(TypedDict):
+        pet_type: Annotated[Literal['cat'], Field(serialization_alias='petType')]
+
+    class TypedDog(TypedDict):
+        pet_type: Annotated[Literal['dog'], Field(serialization_alias='petType')]
+
+    class TypedHousehold(BaseModel):
+        pet: Annotated[TypedCat | TypedDog, Field(discriminator='pet_type')]
+
+    assert TypedHousehold.model_json_schema(mode='serialization')['properties']['pet']['discriminator'] == {
+        'propertyName': 'petType',
+        'mapping': {'cat': '#/$defs/TypedCat', 'dog': '#/$defs/TypedDog'},
+    }
+
+    class MismatchedDog(BaseModel):
+        pet_type: Literal['dog']
+        barks: float
+
+    class MixedHousehold(BaseModel):
+        pet: Annotated[Cat | MismatchedDog, Field(discriminator='pet_type')]
+
+    assert 'discriminator' not in MixedHousehold.model_json_schema(mode='serialization')['properties']['pet']

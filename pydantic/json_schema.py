@@ -286,6 +286,7 @@ class GenerateJsonSchema:
         self.json_to_defs_refs: dict[JsonRef, DefsRef] = {}
 
         self.definitions: dict[DefsRef, JsonSchemaValue] = {}
+        self._core_definitions: dict[CoreRef, CoreSchema] = {}
         self._config_wrapper_stack = _config.ConfigWrapperStack(_config.ConfigWrapper({}))
 
         self._mode: JsonSchemaMode = 'validation'
@@ -1495,45 +1496,117 @@ class GenerateJsonSchema:
     ) -> str | None:
         """Extract a compatible OpenAPI discriminator from the schema and one_of choices that end up in the final
         schema."""
-        openapi_discriminator: str | None = None
+        discriminator = schema['discriminator']
 
-        if isinstance(schema['discriminator'], str):
-            return schema['discriminator']
+        if self.mode == 'serialization':
+            candidates = self._get_serialization_discriminator_candidates(schema, discriminator)
+            return self._first_present_discriminator(candidates, one_of_choices)
 
-        if isinstance(schema['discriminator'], list):
+        if isinstance(discriminator, str):
+            return discriminator
+
+        if isinstance(discriminator, list):
             # If the discriminator is a single item list containing a string, that is equivalent to the string case
-            if len(schema['discriminator']) == 1 and isinstance(schema['discriminator'][0], str):
-                return schema['discriminator'][0]
+            if len(discriminator) == 1 and isinstance(discriminator[0], str):
+                return discriminator[0]
             # When an alias is used that is different from the field name, the discriminator will be a list of single
             # str lists, one for the attribute and one for the actual alias. The logic here will work even if there is
             # more than one possible attribute, and looks for whether a single alias choice is present as a documented
             # property on all choices. If so, that property will be used as the OpenAPI discriminator.
-            for alias_path in schema['discriminator']:
+            candidates: list[str] = []
+            for alias_path in discriminator:
                 if not isinstance(alias_path, list):
                     break  # this means that the discriminator is not a list of alias paths
-                if len(alias_path) != 1:
-                    continue  # this means that the "alias" does not represent a single field
-                alias = alias_path[0]
-                if not isinstance(alias, str):
-                    continue  # this means that the "alias" does not represent a field
-                alias_is_present_on_all_choices = True
-                for choice in one_of_choices:
-                    try:
-                        choice = self.resolve_ref_schema(choice)
-                    except RuntimeError as exc:
-                        # TODO: fixme - this is a workaround for the fact that we can't always resolve refs
-                        # for tagged union choices at this point in the schema gen process, we might need to do
-                        # another pass at the end like we do for core schemas
-                        self.emit_warning('skipped-discriminator', str(exc))
-                        choice = {}
-                    properties = choice.get('properties', {})
-                    if not isinstance(properties, dict) or alias not in properties:
-                        alias_is_present_on_all_choices = False
-                        break
-                if alias_is_present_on_all_choices:
-                    openapi_discriminator = alias
+                if len(alias_path) == 1 and isinstance(alias_path[0], str):
+                    candidates.append(alias_path[0])
+            return self._first_present_discriminator(candidates, one_of_choices)
+        return None
+
+    def _first_present_discriminator(self, candidates: list[str], one_of_choices: list[JsonDict]) -> str | None:
+        for alias in candidates:
+            alias_is_present_on_all_choices = True
+            for choice in one_of_choices:
+                try:
+                    choice = self.resolve_ref_schema(choice)
+                except RuntimeError as exc:
+                    # TODO: fixme - this is a workaround for the fact that we can't always resolve refs
+                    # for tagged union choices at this point in the schema gen process, we might need to do
+                    # another pass at the end like we do for core schemas
+                    self.emit_warning('skipped-discriminator', str(exc))
+                    choice = {}
+                properties = choice.get('properties', {})
+                if not isinstance(properties, dict) or alias not in properties:
+                    alias_is_present_on_all_choices = False
                     break
-        return openapi_discriminator
+            if alias_is_present_on_all_choices:
+                return alias
+        return None
+
+    def _get_serialization_discriminator_candidates(
+        self, schema: core_schema.TaggedUnionSchema, discriminator: Any
+    ) -> list[str]:
+        if isinstance(discriminator, str):
+            field_names = [discriminator]
+        elif isinstance(discriminator, list):
+            if len(discriminator) == 1 and isinstance(discriminator[0], str):
+                field_names = [discriminator[0]]
+            else:
+                field_names = [
+                    path[0]
+                    for path in discriminator
+                    if isinstance(path, list) and len(path) == 1 and isinstance(path[0], str)
+                ]
+        else:
+            return []
+
+        if not self.by_alias:
+            return field_names
+
+        candidates: list[str] = []
+        for field_name in field_names:
+            for choice in schema['choices'].values():
+                if not isinstance(choice, (str, int)):
+                    candidates.extend(self._extract_choice_serialization_aliases(choice, field_name))
+            candidates.append(field_name)
+        return list(dict.fromkeys(candidates))
+
+    def _extract_choice_serialization_aliases(self, choice: core_schema.CoreSchema, field_name: str) -> list[str]:
+        schema_type = choice['type']
+        if schema_type == 'definition-ref':
+            target = self._core_definitions.get(CoreRef(choice['schema_ref']))
+            return self._extract_choice_serialization_aliases(target, field_name) if target is not None else []
+        if schema_type in ('definitions', 'model', 'dataclass', 'nullable', 'default'):
+            return self._extract_choice_serialization_aliases(choice['schema'], field_name)  # type: ignore[arg-type]
+        if schema_type == 'missing-sentinel' and (inner := choice.get('schema')) is not None:
+            return self._extract_choice_serialization_aliases(inner, field_name)
+        if _core_utils.is_function_with_inner_schema(choice):
+            return self._extract_choice_serialization_aliases(choice['schema'], field_name)
+        if schema_type == 'lax-or-strict':
+            return self._extract_choice_serialization_aliases(choice['lax_schema'], field_name) + (
+                self._extract_choice_serialization_aliases(choice['strict_schema'], field_name)
+            )
+        if schema_type == 'tagged-union':
+            aliases: list[str] = []
+            for subchoice in choice['choices'].values():
+                if not isinstance(subchoice, (str, int)):
+                    aliases.extend(self._extract_choice_serialization_aliases(subchoice, field_name))
+            return aliases
+        if schema_type == 'union':
+            aliases = []
+            for subchoice in choice['choices']:
+                sub_schema = subchoice[0] if isinstance(subchoice, tuple) else subchoice
+                aliases.extend(self._extract_choice_serialization_aliases(sub_schema, field_name))
+            return aliases
+        if schema_type in ('model-fields', 'typed-dict', 'dataclass-args'):
+            aliases = []
+            field = choice['fields'].get(field_name)  # type: ignore[typeddict-item]
+            if field is not None:
+                aliases.append(self._get_alias_name(field, field_name))
+            for computed_field in choice.get('computed_fields', ()):  # type: ignore[typeddict-item]
+                if computed_field['property_name'] == field_name:
+                    aliases.append(self._get_alias_name(computed_field, field_name))
+            return aliases
+        return []
 
     def chain_schema(self, schema: core_schema.ChainSchema) -> JsonSchemaValue:
         """Generates a JSON schema that matches a core_schema.ChainSchema.
@@ -2319,6 +2392,8 @@ class GenerateJsonSchema:
             The generated JSON schema.
         """
         for definition in schema['definitions']:
+            if 'ref' in definition:
+                self._core_definitions[CoreRef(definition['ref'])] = definition  # type: ignore[typeddict-item]
             try:
                 self.generate_inner(definition)
             except PydanticInvalidForJsonSchema as e:  # noqa: PERF203
