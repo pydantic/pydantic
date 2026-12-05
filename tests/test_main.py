@@ -629,6 +629,48 @@ def test_frozen_model_cached_property():
     assert m.test == 3
 
 
+def test_model_equality_with_cached_property_equal_to_array():
+    """https://github.com/pydantic/pydantic/issues/14068"""
+    np = pytest.importorskip('numpy')
+
+    class Model(BaseModel):
+        model_config = ConfigDict(frozen=True)
+
+        value: int
+
+        @cached_property
+        def derived(self) -> np.ndarray:
+            return np.array([self.value, self.value])
+
+    a = Model(value=1)
+    b = Model(value=1)
+    assert a == b
+
+    assert a.derived.tolist() == [1, 1]
+    assert b.derived.tolist() == [1, 1]
+    assert a == b
+    # `a` and `b` hash equal, so dict/set lookups must not raise either:
+    assert {a: 'found'}[b] == 'found'
+
+
+def test_model_equality_with_cached_property_unequal_fields():
+    """https://github.com/pydantic/pydantic/issues/14068"""
+    np = pytest.importorskip('numpy')
+
+    class Model(BaseModel):
+        value: int
+
+        @cached_property
+        def derived(self) -> np.ndarray:
+            return np.array([self.value, self.value])
+
+    a = Model(value=1)
+    b = Model(value=2)
+    assert a.derived.tolist() == [1, 1]
+    assert b.derived.tolist() == [2, 2]
+    assert a != b
+
+
 def test_frozen_field():
     class FrozenModel(BaseModel):
         a: int = Field(10, frozen=True)
