@@ -104,7 +104,7 @@ from ._fields import (
     update_field_from_config,
 )
 from ._forward_ref import PydanticRecursiveRef
-from ._generics import get_model_typevars_map, get_standard_typevars_map, replace_types
+from ._generics import get_model_typevars_map, get_standard_typevars_map, get_typevar_defaults_map, replace_types
 from ._import_utils import import_cached_base_model, import_cached_field_info
 from ._mock_val_ser import MockCoreSchema
 from ._namespace_utils import NamespacesTuple, NsResolver
@@ -900,10 +900,19 @@ class GenerateSchema:
 
                 model_validators = decorators.model_validators.values()
 
+                generic_metadata = getattr(cls, '__pydantic_generic_metadata__', {})
+                generic_origin: type[BaseModel] | None = generic_metadata.get('origin')
+                default_typevars_map = get_typevar_defaults_map(generic_metadata.get('parameters', ()))
+
                 extras_schema = None
                 extras_keys_schema = None
                 if core_config.get('extra_fields_behavior') == 'allow' and extra_info is not None:
-                    tp = get_origin(extra_info.annotation)
+                    extra_annotation = extra_info.annotation
+                    if default_typevars_map:
+                        extra_annotation = replace_types(
+                            extra_annotation, default_typevars_map, replace_bare_models=False
+                        )
+                    tp = get_origin(extra_annotation)
                     if tp is not dict:
                         raise PydanticSchemaGenerationError(
                             'The type annotation for `__pydantic_extra__` must be `dict[str, ...]`'
@@ -911,7 +920,7 @@ class GenerateSchema:
                     # See the comments in `_get_args_resolving_forward_refs()` for why we need
                     # to re-evaluate the annotation:
                     extra_keys_type, extra_items_type = self._get_args_resolving_forward_refs(
-                        extra_info.annotation,
+                        extra_annotation,
                         required=True,
                     )
                     if extra_keys_type is not str:
@@ -919,7 +928,14 @@ class GenerateSchema:
                     if not typing_objects.is_any(extra_items_type):
                         extras_schema = self.generate_schema(extra_items_type)
 
-                generic_origin: type[BaseModel] | None = getattr(cls, '__pydantic_generic_metadata__', {}).get('origin')
+                if default_typevars_map:
+                    # Copy the field info instances to avoid mutating `cls.__pydantic_fields__`
+                    # on the generic origin model:
+                    fields = {k: copy(v) for k, v in fields.items()}
+                    for field in fields.values():
+                        field.apply_typevars_map(
+                            default_typevars_map, *self._types_namespace, replace_bare_models=False
+                        )
 
                 if cls.__pydantic_root_model__:
                     inner_schema, metadata = self._common_field_schema('root', fields['root'], decorators)
@@ -949,7 +965,7 @@ class GenerateSchema:
                     fields_schema: core_schema.CoreSchema = core_schema.model_fields_schema(
                         {k: self._generate_md_field_schema(k, v, decorators) for k, v in fields.items()},
                         computed_fields=[
-                            self._computed_field_schema(d, decorators.field_serializers)
+                            self._computed_field_schema(d, decorators.field_serializers, default_typevars_map)
                             for d in computed_fields.values()
                         ],
                         extras_schema=extras_schema,
@@ -1379,13 +1395,17 @@ class GenerateSchema:
 
             origin: TypeAliasType = get_origin(obj) or obj
             typevars_map = get_standard_typevars_map(obj)
+            replace_bare_models = True
+            if typevars_map is None and hasattr(origin, '__parameters__'):
+                typevars_map = get_typevar_defaults_map(origin.__parameters__) or None
+                replace_bare_models = False
 
             with self._ns_resolver.push(origin):
                 try:
                     annotation = _typing_extra.eval_type(origin.__value__, *self._types_namespace)
                 except NameError as e:
                     raise PydanticUndefinedAnnotation.from_name_error(e) from e
-                annotation = replace_types(annotation, typevars_map)
+                annotation = replace_types(annotation, typevars_map, replace_bare_models=replace_bare_models)
                 schema = self.generate_schema(annotation)
                 assert schema['type'] != 'definitions'
                 schema['ref'] = ref  # type: ignore
@@ -1425,8 +1445,12 @@ class GenerateSchema:
                 return maybe_schema
 
             typevars_map = get_standard_typevars_map(typed_dict_cls)
+            replace_bare_models = True
             if origin is not None:
                 typed_dict_cls = origin
+            elif hasattr(typed_dict_cls, '__parameters__'):
+                typevars_map = get_typevar_defaults_map(typed_dict_cls.__parameters__) or None
+                replace_bare_models = False
 
             if not _SUPPORTS_TYPEDDICT and type(typed_dict_cls).__module__ == 'typing':
                 raise PydanticUserError(
@@ -1465,7 +1489,9 @@ class GenerateSchema:
 
                 for field_name, annotation in annotations.items():
                     field_info = FieldInfo.from_annotation(annotation, _source=AnnotationSource.TYPED_DICT)
-                    field_info.annotation = replace_types(field_info.annotation, typevars_map)
+                    field_info.annotation = replace_types(
+                        field_info.annotation, typevars_map, replace_bare_models=replace_bare_models
+                    )
 
                     required = (
                         field_name in required_keys or 'required' in field_info._qualifiers
@@ -1504,7 +1530,9 @@ class GenerateSchema:
                     extras_schema = None
                 elif not typing_objects.is_noextraitems(extra_items):
                     extra_behavior = 'allow'
-                    extras_schema = self.generate_schema(replace_types(extra_items, typevars_map))
+                    extras_schema = self.generate_schema(
+                        replace_types(extra_items, typevars_map, replace_bare_models=replace_bare_models)
+                    )
 
                 if extra_items_readonly:
                     warnings.warn(
@@ -1533,7 +1561,11 @@ class GenerateSchema:
                     fields,
                     cls=typed_dict_cls,
                     computed_fields=[
-                        self._computed_field_schema(d, decorators.field_serializers)
+                        self._computed_field_schema(
+                            d,
+                            decorators.field_serializers,
+                            typevars_map if not replace_bare_models else None,
+                        )
                         for d in decorators.computed_fields.values()
                     ],
                     extra_behavior=extra_behavior,
@@ -1556,8 +1588,12 @@ class GenerateSchema:
             if maybe_schema is not None:
                 return maybe_schema
             typevars_map = get_standard_typevars_map(namedtuple_cls)
+            replace_bare_models = True
             if origin is not None:
                 namedtuple_cls = origin
+            elif hasattr(namedtuple_cls, '__parameters__'):
+                typevars_map = get_typevar_defaults_map(namedtuple_cls.__parameters__) or None
+                replace_bare_models = False
 
             try:
                 annotations = _typing_extra.get_cls_type_hints(namedtuple_cls, ns_resolver=self._ns_resolver)
@@ -1571,7 +1607,7 @@ class GenerateSchema:
 
             if typevars_map:
                 annotations = {
-                    field_name: replace_types(annotation, typevars_map)
+                    field_name: replace_types(annotation, typevars_map, replace_bare_models=replace_bare_models)
                     for field_name, annotation in annotations.items()
                 }
 
@@ -1898,8 +1934,11 @@ class GenerateSchema:
                     return schema
 
             typevars_map = get_standard_typevars_map(dataclass)
+            default_typevars_map: dict[TypeVar, Any] | None = None
             if origin is not None:
                 dataclass = origin
+            elif hasattr(dataclass, '__parameters__'):
+                default_typevars_map = get_typevar_defaults_map(dataclass.__parameters__) or None
 
             # if (plain) dataclass doesn't have config, we use the parent's config, hence a default of `None`
             # (Pydantic dataclasses have an empty dict config by default).
@@ -1938,6 +1977,13 @@ class GenerateSchema:
                         config_wrapper=self._config_wrapper,
                     )
 
+                if default_typevars_map:
+                    fields = {k: copy(v) for k, v in fields.items()}
+                    for field in fields.values():
+                        field.apply_typevars_map(
+                            default_typevars_map, *self._types_namespace, replace_bare_models=False
+                        )
+
                 if self._config_wrapper.extra == 'allow':
                     # disallow combination of init=False on a dataclass field and extra='allow' on a dataclass
                     for field_name, field in fields.items():
@@ -1965,7 +2011,7 @@ class GenerateSchema:
                     dataclass.__name__,
                     args,
                     computed_fields=[
-                        self._computed_field_schema(d, decorators.field_serializers)
+                        self._computed_field_schema(d, decorators.field_serializers, default_typevars_map)
                         for d in decorators.computed_fields.values()
                     ],
                     collect_init_only=has_post_init,
@@ -2197,6 +2243,7 @@ class GenerateSchema:
         self,
         d: Decorator[ComputedFieldInfo],
         field_serializers: dict[str, Decorator[FieldSerializerDecoratorInfo]],
+        default_typevars_map: Mapping[TypeVar, Any] | None = None,
     ) -> core_schema.ComputedField:
         if d.info.return_type is not PydanticUndefined:
             return_type = d.info.return_type
@@ -2219,7 +2266,12 @@ class GenerateSchema:
         # Create a new ComputedFieldInfo so that different type parametrizations of the same
         # generic model's computed field can have different return types.
         d.info = dataclasses.replace(d.info, return_type=return_type)
-        return_type_schema = self.generate_schema(return_type)
+        schema_return_type = (
+            replace_types(return_type, default_typevars_map, replace_bare_models=False)
+            if default_typevars_map
+            else return_type
+        )
+        return_type_schema = self.generate_schema(schema_return_type)
         # Apply serializers to computed field if there exist
         return_type_schema = self._apply_field_serializers(
             return_type_schema,

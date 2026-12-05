@@ -896,6 +896,8 @@ class FieldInfo(_repr.Representation):
         typevars_map: Mapping[TypeVar, Any] | None,
         globalns: GlobalsNamespace | None = None,
         localns: MappingNamespace | None = None,
+        *,
+        replace_bare_models: bool = True,
     ) -> None:
         """Apply a `typevars_map` to the annotation.
 
@@ -907,12 +909,13 @@ class FieldInfo(_repr.Representation):
             typevars_map: A dictionary mapping type variables to their concrete types.
             globalns: The globals namespace to use during type annotation evaluation.
             localns: The locals namespace to use during type annotation evaluation.
+            replace_bare_models: Whether to specialize unparametrized generic `BaseModel` subclasses.
 
         See Also:
             pydantic._internal._generics.replace_types is used for replacing the typevars with
                 their concrete types.
         """
-        annotation = _generics.replace_types(self.annotation, typevars_map)
+        annotation = _generics.replace_types(self.annotation, typevars_map, replace_bare_models=replace_bare_models)
         annotation, evaluated = _typing_extra.try_eval_type(annotation, globalns, localns)
         self.annotation = annotation
         if not evaluated:

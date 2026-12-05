@@ -1,14 +1,24 @@
 import datetime
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Annotated, Generic, Literal, TypeVar, Union
+from typing import Annotated, Generic, Literal, NamedTuple, Optional, TypeVar, Union
 
 import pytest
 import typing_extensions
 from annotated_types import MaxLen
 from typing_extensions import TypeAliasType
 
-from pydantic import BaseModel, PlainSerializer, PydanticUserError, TypeAdapter, ValidationError, WithJsonSchema
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    PlainSerializer,
+    PydanticUserError,
+    TypeAdapter,
+    ValidationError,
+    WithJsonSchema,
+    computed_field,
+)
+from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 T = TypeVar('T')
 
@@ -506,3 +516,144 @@ def test_generic_type_alias_type_param_defaults() -> None:
     with pytest.raises(ValidationError):
         # `C` defaults to `A`, which is parameterized with `str`:
         TypeAdapter(Alias[str]).validate_python(('a', 1, 1))
+
+
+def test_bare_generic_type_alias_and_model_json_schema_defaults() -> None:
+    """https://github.com/pydantic/pydantic/issues/14425"""
+
+    T_b = typing_extensions.TypeVar('T_b', default=int)
+    T_n = typing_extensions.TypeVar('T_n', default=int)
+    T_m = typing_extensions.TypeVar('T_m', default=str)
+
+    B = TypeAliasType('B', list[T_b], type_params=(T_b,))
+    N = TypeAliasType('N', list[B[T_n]], type_params=(T_n,))
+    M = TypeAliasType('M', list[B[T_m]], type_params=(T_m,))
+
+    class X(BaseModel):
+        a: N
+        b: M
+
+    schema = X.model_json_schema()
+    assert set(schema['$defs']) == {'B_int_', 'B_str_', 'M', 'N'}
+    assert X.model_validate({'a': [[1]], 'b': [['x']]}).model_dump() == {'a': [[1]], 'b': [['x']]}
+    assert TypeAdapter(N).json_schema() == TypeAdapter(N[int]).json_schema()
+    assert set(TypeAdapter(N).json_schema()['$defs']) == {'B_int_'}
+
+    class G(BaseModel, Generic[T_n]):
+        x: B[T_n]
+
+    assert set(G.model_json_schema()['$defs']) == {'B_int_'}
+    assert set(G[int].model_json_schema()['$defs']) == {'B_int_'}
+    assert set(G[str].model_json_schema()['$defs']) == {'B_str_'}
+    assert G.model_fields['x'].annotation == B[T_n]
+
+
+def test_bare_generic_chained_and_mixed_typevar_defaults_json_schema() -> None:
+    """Verify chained and mixed TypeVar defaults on bare aliases, TypedDict, NamedTuple, and dataclasses."""
+
+    A = typing_extensions.TypeVar('A', default=int)
+    C = typing_extensions.TypeVar('C', default=A)
+    U = typing_extensions.TypeVar('U')
+
+    B = TypeAliasType('B', list[A], type_params=(A,))
+    Chained = TypeAliasType('Chained', tuple[B[A], B[C]], type_params=(A, C))
+    Mixed = TypeAliasType('Mixed', tuple[U, B[A]], type_params=(U, A))
+
+    assert set(TypeAdapter(Chained).json_schema()['$defs']) == {'B_int_'}
+    assert set(TypeAdapter(Mixed).json_schema()['$defs']) == {'B_int_'}
+
+    class TD(typing_extensions.TypedDict, Generic[A]):
+        x: B[A]
+
+    assert set(TypeAdapter(TD).json_schema()['$defs']) == {'B_int_'}
+    assert set(TypeAdapter(TD[str]).json_schema()['$defs']) == {'B_str_'}
+
+    class NT(NamedTuple, Generic[A]):
+        x: B[A]
+
+    assert set(TypeAdapter(NT).json_schema()['$defs']) == {'B_int_'}
+    assert set(TypeAdapter(NT[str]).json_schema()['$defs']) == {'B_str_'}
+
+    @dataclass
+    class StdDC(Generic[A]):
+        x: B[A]
+
+    assert set(TypeAdapter(StdDC).json_schema()['$defs']) == {'B_int_'}
+    assert set(TypeAdapter(StdDC[str]).json_schema()['$defs']) == {'B_str_'}
+
+    @pydantic_dataclass
+    class PydDC(Generic[A]):
+        x: B[A]
+
+    assert set(TypeAdapter(PydDC).json_schema()['$defs']) == {'B_int_'}
+    assert set(TypeAdapter(PydDC[str]).json_schema()['$defs']) == {'B_str_'}
+    assert PydDC.__pydantic_fields__['x'].annotation == B[A]
+
+    # Incomplete `@pydantic.dataclass` (forward ref) must not mutate complete fields on rebuild:
+    @pydantic_dataclass
+    class DeferredPydDC(Generic[A]):
+        x: B[A]
+        other: 'DeferredTarget | None' = None
+
+    class DeferredTarget(BaseModel):
+        y: int
+
+    assert set(TypeAdapter(DeferredPydDC).json_schema()['$defs']) == {'B_int_', 'DeferredTarget'}
+    assert DeferredPydDC.__pydantic_fields__['x'].annotation == B[A]
+
+
+def test_bare_generic_model_edge_cases_with_typevar_defaults() -> None:
+    """Verify self-referential, shared-TypeVar, partial, extra, computed_field, and TypeVarTuple bare generics."""
+
+    T = typing_extensions.TypeVar('T', default=int)
+    U = typing_extensions.TypeVar('U', default=str)
+    B = TypeAliasType('B', list[T], type_params=(T,))
+
+    # Self-referential bare generic model must keep `Node` identity (not promote to `Node[int]`):
+    class Node(BaseModel, Generic[T]):
+        value: T
+        child: Optional['Node'] = None
+
+    Node.model_rebuild()
+    node = Node(value=1, child=Node(value=2))
+    assert node.value == 1 and node.child is not None and node.child.value == 2
+    assert set(Node.model_json_schema().get('$defs', {})) == {'Node'}
+
+    # Shared TypeVar across bare generic models must preserve `Inner` identity:
+    class Inner(BaseModel, Generic[T]):
+        x: T
+
+    class Outer(BaseModel, Generic[T]):
+        inner: Inner
+
+    outer = Outer(inner=Inner(x=1))
+    assert isinstance(outer.inner, Inner) and type(outer.inner) is Inner
+
+    # Partially parameterized generic model with remaining defaulted TypeVar:
+    class Pair(BaseModel, Generic[T, U]):
+        first: T
+        second: B[U]
+
+    Partial = Pair[float, U]
+    assert set(Partial.model_json_schema()['$defs']) == {'B_str_'}
+    assert set(Partial[bool].model_json_schema()['$defs']) == {'B_bool_'}
+
+    # `extra='allow'` with typed `__pydantic_extra__` and `@computed_field`:
+    class WithExtraAndComputed(BaseModel, Generic[T]):
+        model_config = ConfigDict(extra='allow')
+        __pydantic_extra__: dict[str, B[T]]  # type: ignore[assignment]
+        x: T
+
+        @computed_field
+        @property
+        def items(self) -> B[T]:
+            return [self.x]
+
+    assert set(WithExtraAndComputed.model_json_schema()['$defs']) == {'B_int_'}
+    assert set(WithExtraAndComputed.model_json_schema(mode='serialization')['$defs']) == {'B_int_'}
+    assert set(WithExtraAndComputed[str].model_json_schema(mode='serialization')['$defs']) == {'B_str_'}
+
+    # `TypeVarTuple` with default is ignored by `get_typevar_defaults_map` (does not crash):
+    Ts = typing_extensions.TypeVarTuple('Ts', default=typing_extensions.Unpack[tuple[int, str]])
+    AliasWithTs = TypeAliasType('AliasWithTs', list[B[T]], type_params=(T, Ts))
+    assert set(TypeAdapter(AliasWithTs).json_schema()['$defs']) == {'B_int_'}

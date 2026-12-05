@@ -222,6 +222,14 @@ def get_origin(v: Any) -> Any:
     return typing_extensions.get_origin(v)
 
 
+def _has_type_param_default(param: Any) -> bool:
+    try:
+        return bool(param.has_default())  # pyright: ignore[reportAttributeAccessIssue]
+    except AttributeError:
+        # Happens if using `typing.TypeVar` (and not `typing_extensions`) on Python < 3.13.
+        return False
+
+
 def _map_type_parameters(target: Any, parameters: tuple[Any, ...], args: tuple[Any, ...]) -> dict[TypeVar, Any]:
     """Return a mapping between the type parameters of `target` and the provided arguments.
 
@@ -243,22 +251,31 @@ def _map_type_parameters(target: Any, parameters: tuple[Any, ...], args: tuple[A
 
         if argument is _MISSING:
             param = cast(TypeVar, parameter)
-            try:
-                has_default = param.has_default()  # pyright: ignore[reportAttributeAccessIssue]
-            except AttributeError:
-                # Happens if using `typing.TypeVar` (and not `typing_extensions`) on Python < 3.13.
-                has_default = False
-            if has_default:
+            if _has_type_param_default(param):
                 # The default might refer to other type parameters. For an example, see:
                 # https://typing.python.org/en/latest/spec/generics.html#type-parameters-as-parameters-to-generics
                 typevars_map[param] = replace_types(param.__default__, typevars_map)  # pyright: ignore[reportAttributeAccessIssue]
             else:
-                expected_len -= sum(hasattr(p, 'has_default') and p.has_default() for p in parameters)  # pyright: ignore[reportAttributeAccessIssue]
+                expected_len -= sum(_has_type_param_default(p) for p in parameters)
                 raise TypeError(f'Too few arguments for {target}; actual {len(args)}, expected at least {expected_len}')
         else:
             param = cast(TypeVar, parameter)
             typevars_map[param] = argument
 
+    return typevars_map
+
+
+def get_typevar_defaults_map(parameters: tuple[Any, ...]) -> dict[TypeVar, Any]:
+    """Return a mapping of `TypeVar` parameters with defaults to their resolved default types."""
+    typevars_map: dict[TypeVar, Any] = {}
+    for parameter in parameters:
+        if isinstance(parameter, TypeVar) and _has_type_param_default(parameter):
+            # The default might refer to earlier type parameters.
+            typevars_map[parameter] = replace_types(
+                parameter.__default__,  # pyright: ignore[reportAttributeAccessIssue]
+                typevars_map,
+                replace_bare_models=False,
+            )
     return typevars_map
 
 
@@ -299,12 +316,20 @@ def get_model_typevars_map(cls: type[BaseModel]) -> dict[TypeVar, Any]:
     return dict(zip(iter_contained_typevars(origin), args, strict=True))
 
 
-def replace_types(type_: Any, type_map: Mapping[TypeVar, Any] | None) -> Any:
+def replace_types(
+    type_: Any,
+    type_map: Mapping[TypeVar, Any] | None,
+    *,
+    replace_bare_models: bool = True,
+) -> Any:
     """Return type with all occurrences of `type_map` keys recursively replaced with their values.
 
     Args:
         type_: The class or generic alias.
         type_map: Mapping from `TypeVar` instance to concrete types.
+        replace_bare_models: Whether to specialize unparametrized generic `BaseModel` subclasses
+            whose parameters intersect `type_map`. Set to `False` when applying `TypeVar` defaults
+            to an unparametrized generic so bare model references keep their original class identity.
 
     Returns:
         A new type representing the basic structure of `type_` with all
@@ -326,13 +351,15 @@ def replace_types(type_: Any, type_map: Mapping[TypeVar, Any] | None) -> Any:
 
     if typing_objects.is_annotated(origin_type):
         annotated_type, *annotations = type_args
-        annotated_type = replace_types(annotated_type, type_map)
+        annotated_type = replace_types(annotated_type, type_map, replace_bare_models=replace_bare_models)
         return Annotated[annotated_type, *annotations]
 
     # Having type args is a good indicator that this is a typing special form
     # instance or a generic alias of some sort.
     if type_args:
-        resolved_type_args = tuple(replace_types(arg, type_map) for arg in type_args)
+        resolved_type_args = tuple(
+            replace_types(arg, type_map, replace_bare_models=replace_bare_models) for arg in type_args
+        )
         if all_identical(type_args, resolved_type_args):
             # If all arguments are the same, there is no need to modify the
             # type or create a new object at all
@@ -373,7 +400,7 @@ def replace_types(type_: Any, type_map: Mapping[TypeVar, Any] | None) -> Any:
     # We handle pydantic generic models separately as they don't have the same
     # semantics as "typing" classes or generic aliases
 
-    if not origin_type and is_model_class(type_):
+    if replace_bare_models and not origin_type and is_model_class(type_):
         parameters = type_.__pydantic_generic_metadata__['parameters']
         if not parameters:
             return type_
@@ -385,7 +412,7 @@ def replace_types(type_: Any, type_map: Mapping[TypeVar, Any] | None) -> Any:
     # Handle special case for typehints that can have lists as arguments.
     # `typing.Callable[[int, str], int]` is an example for this.
     if isinstance(type_, list):
-        resolved_list = [replace_types(element, type_map) for element in type_]
+        resolved_list = [replace_types(element, type_map, replace_bare_models=replace_bare_models) for element in type_]
         if all_identical(type_, resolved_list):
             return type_
         return resolved_list
