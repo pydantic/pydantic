@@ -13,6 +13,7 @@ from pydantic import (
     BaseModel,
     ClickHouseDsn,
     CockroachDsn,
+    EmailStr,
     Field,
     FileUrl,
     FtpUrl,
@@ -1069,6 +1070,34 @@ def test_name_email_serialization():
 
     obj = json.loads(m.model_dump_json())
     Model(email=obj['email'])
+
+
+@pytest.mark.skipif(not email_validator, reason='email_validator not installed')
+def test_name_email_quoted_name_allows_comma() -> None:
+    value = TypeAdapter(NameEmail).validate_python('"Alice, Bob" <alice@example.com>')
+    assert value.name == 'Alice, Bob'
+    assert value.email == 'alice@example.com'
+
+
+@pytest.mark.skipif(not email_validator, reason='email_validator not installed')
+def test_name_email_quoted_name_with_escaped_quote() -> None:
+    value = TypeAdapter(NameEmail).validate_python(r'"Alice \"Ace\" Smith" <alice@example.com>')
+    assert value.email == 'alice@example.com'
+
+
+@pytest.mark.skipif(not email_validator, reason='email_validator not installed')
+@pytest.mark.parametrize(
+    'value',
+    [
+        '"External" <external@external.example.org>, "Alice" <alice@trusted.example.com>',
+        '"Alice, Bob" <alice@example.com>, "Eve" <eve@example.com>',
+    ],
+)
+def test_name_email_rejects_multiple_addresses(value: str) -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(NameEmail).validate_python(value)
+    with pytest.raises(ValidationError):
+        TypeAdapter(EmailStr).validate_python(value)
 
 
 def test_specialized_urls() -> None:
