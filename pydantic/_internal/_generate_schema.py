@@ -1937,8 +1937,8 @@ class GenerateSchema:
             default_typevars_map: dict[TypeVar, Any] | None = None
             if origin is not None:
                 dataclass = origin
-            elif hasattr(dataclass, '__parameters__'):
-                default_typevars_map = get_typevar_defaults_map(dataclass.__parameters__) or None
+            elif parameters := getattr(dataclass, '__parameters__', ()):
+                default_typevars_map = get_typevar_defaults_map(parameters) or None
 
             # if (plain) dataclass doesn't have config, we use the parent's config, hence a default of `None`
             # (Pydantic dataclasses have an empty dict config by default).
