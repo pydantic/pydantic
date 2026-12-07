@@ -104,7 +104,7 @@ from ._fields import (
     update_field_from_config,
 )
 from ._forward_ref import PydanticRecursiveRef
-from ._generics import get_model_typevars_map, get_standard_typevars_map, replace_types
+from ._generics import get_model_typevars_map, get_standard_typevars_map, get_type_parameter_defaults_map, replace_types
 from ._import_utils import import_cached_base_model, import_cached_field_info
 from ._mock_val_ser import MockCoreSchema
 from ._namespace_utils import NamespacesTuple, NsResolver
@@ -919,10 +919,18 @@ class GenerateSchema:
                     if not typing_objects.is_any(extra_items_type):
                         extras_schema = self.generate_schema(extra_items_type)
 
-                generic_origin: type[BaseModel] | None = getattr(cls, '__pydantic_generic_metadata__', {}).get('origin')
+                generic_metadata: dict[str, Any] = getattr(cls, '__pydantic_generic_metadata__', {})
+                generic_origin: type[BaseModel] | None = generic_metadata.get('origin')
+                default_typevars_map = (
+                    get_type_parameter_defaults_map(generic_metadata.get('parameters', ())) or None
+                    if generic_origin is None
+                    else None
+                )
 
                 if cls.__pydantic_root_model__:
-                    inner_schema, metadata = self._common_field_schema('root', fields['root'], decorators)
+                    inner_schema, metadata = self._common_field_schema(
+                        'root', fields['root'], decorators, typevars_map=default_typevars_map
+                    )
                     if cls.__doc__ and metadata.get('pydantic_js_updates', {}).get('description'):
                         # This is a bit of a leaky abstraction, but as the model docstring takes priority
                         # over the root field's description, we need to override it here. This can't be done
@@ -947,7 +955,10 @@ class GenerateSchema:
                     )
                 else:
                     fields_schema: core_schema.CoreSchema = core_schema.model_fields_schema(
-                        {k: self._generate_md_field_schema(k, v, decorators) for k, v in fields.items()},
+                        {
+                            k: self._generate_md_field_schema(k, v, decorators, typevars_map=default_typevars_map)
+                            for k, v in fields.items()
+                        },
                         computed_fields=[
                             self._computed_field_schema(d, decorators.field_serializers)
                             for d in computed_fields.values()
@@ -1234,9 +1245,11 @@ class GenerateSchema:
         name: str,
         field_info: FieldInfo,
         decorators: DecoratorInfos,
+        *,
+        typevars_map: Mapping[TypeVar, Any] | None = None,
     ) -> core_schema.ModelField:
         """Prepare a ModelField to represent a model field."""
-        schema, metadata = self._common_field_schema(name, field_info, decorators)
+        schema, metadata = self._common_field_schema(name, field_info, decorators, typevars_map=typevars_map)
         return core_schema.model_field(
             schema,
             serialization_exclude=field_info.exclude,
@@ -1270,9 +1283,15 @@ class GenerateSchema:
         )
 
     def _common_field_schema(  # C901
-        self, name: str, field_info: FieldInfo, decorators: DecoratorInfos
+        self,
+        name: str,
+        field_info: FieldInfo,
+        decorators: DecoratorInfos,
+        *,
+        typevars_map: Mapping[TypeVar, Any] | None = None,
     ) -> tuple[CoreSchema, dict[str, Any]]:
-        source_type, annotations = field_info.annotation, field_info.metadata
+        source_type = replace_types(field_info.annotation, typevars_map) if typevars_map else field_info.annotation
+        annotations = field_info.metadata
 
         def set_discriminator(schema: CoreSchema) -> CoreSchema:
             schema = self._apply_discriminator_to_union(schema, field_info.discriminator)
@@ -1379,6 +1398,11 @@ class GenerateSchema:
 
             origin: TypeAliasType = get_origin(obj) or obj
             typevars_map = get_standard_typevars_map(obj)
+            if typevars_map is None:
+                parameters: tuple[Any, ...] = getattr(origin, '__parameters__', ()) or getattr(
+                    origin, '__type_params__', ()
+                )
+                typevars_map = get_type_parameter_defaults_map(parameters) or None
 
             with self._ns_resolver.push(origin):
                 try:

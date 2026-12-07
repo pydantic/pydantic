@@ -506,3 +506,27 @@ def test_generic_type_alias_type_param_defaults() -> None:
     with pytest.raises(ValidationError):
         # `C` defaults to `A`, which is parameterized with `str`:
         TypeAdapter(Alias[str]).validate_python(('a', 1, 1))
+
+
+def test_bare_generic_type_alias_and_model_nested_alias_def_names() -> None:
+    """https://github.com/pydantic/pydantic/issues/14425"""
+
+    T = typing_extensions.TypeVar('T', default=int)
+    T_str = typing_extensions.TypeVar('T_str', default=str)
+
+    B = TypeAliasType('B', list[T], type_params=(T,))
+    N = TypeAliasType('N', list[B[T]], type_params=(T,))
+    M = TypeAliasType('M', list[B[T_str]], type_params=(T_str,))
+
+    class X(BaseModel):
+        a: N
+        b: M
+
+    assert set(X.model_json_schema()['$defs']) == {'B_int_', 'B_str_', 'M', 'N'}
+    assert TypeAdapter(N).json_schema() == TypeAdapter(N[int]).json_schema()
+
+    class G(BaseModel, Generic[T]):
+        x: B[T]
+
+    assert set(G.model_json_schema()['$defs']) == {'B_int_'}
+    assert set(G[str].model_json_schema()['$defs']) == {'B_str_'}
