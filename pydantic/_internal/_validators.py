@@ -174,7 +174,7 @@ PatternType = TypeVar('PatternType', str, bytes)
 def compile_pattern(pattern: PatternType) -> re.Pattern[PatternType]:
     try:
         return re.compile(pattern)
-    except re.error:
+    except (re.error, RecursionError, OverflowError):
         raise PydanticCustomError('pattern_regex', 'Input should be a valid regular expression')
 
 
