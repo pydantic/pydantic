@@ -1036,6 +1036,19 @@ def test_name_email():
 
 
 @pytest.mark.skipif(not email_validator, reason='email_validator not installed')
+def test_name_email_rejects_multiple_addresses():
+    class Model(BaseModel):
+        v: NameEmail
+
+    assert Model(v='"Alice" <alice@example.com>').v == NameEmail('Alice', 'alice@example.com')
+
+    # A quoted name must not swallow an unescaped quote, which would let a second,
+    # comma-separated address be smuggled into (and accepted as part of) the first one.
+    with pytest.raises(ValidationError):
+        Model(v='"External" <external@external.example.org>, "Alice" <alice@trusted.example.com>')
+
+
+@pytest.mark.skipif(not email_validator, reason='email_validator not installed')
 @pytest.mark.parametrize(
     'value',
     [
