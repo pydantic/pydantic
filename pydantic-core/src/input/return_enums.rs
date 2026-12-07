@@ -9,9 +9,7 @@ use num_bigint::BigInt;
 
 use pyo3::exceptions::PyTypeError;
 use pyo3::ffi;
-use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::PyFunction;
 use pyo3::types::{PyBytes, PyComplex, PyFloat, PyFrozenSet, PyIterator, PyList, PyMapping, PySet, PyString};
 
 use pyo3::IntoPyObjectExt;
@@ -327,36 +325,6 @@ fn mapping_err<'py>(err: PyErr, py: Python<'py>, input: &'py (impl Input<'py> + 
 }
 
 const MAPPING_TUPLE_ERROR: &str = "Mapping items must be tuples of (key, value) pairs";
-
-/// Iterate over attributes of an object
-pub(crate) fn iterate_attributes<'a, 'py>(
-    object: &'a Bound<'py, PyAny>,
-) -> PyResult<impl Iterator<Item = ValResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> + 'a> {
-    Ok(object.dir()?.into_iter().filter_map(|attr| {
-        let name = match attr.cast_into::<PyString>() {
-            Ok(name) => name,
-            Err(e) => return Some(Err(e.into())),
-        };
-
-        // skip private attributes
-        // from benchmarks this is 14x faster than using the python `startswith` method
-        if !name.to_string_lossy().starts_with('_')
-                // getattr is most likely to fail due to an exception in a @property, skip
-                && let Ok(attr) = object.getattr(&name)
-                // we don't want bound methods to be included, is there a better way to check?
-                // ref https://stackoverflow.com/a/18955425/949890
-                && matches!(attr.hasattr(intern!(attr.py(), "__self__")), Ok(true))
-                // the PyFunction::is_type_of(attr) catches `staticmethod`, but also any other function,
-                // I think that's better than including static methods in the yielded attributes,
-                // if someone really wants fields, they can use an explicit field, or a function to modify input
-                && !attr.is_instance_of::<PyFunction>()
-        {
-            return Some(Ok((name.into_any(), attr)));
-        }
-
-        None
-    }))
-}
 
 #[derive(Debug)]
 pub enum GenericIterator<'data> {
