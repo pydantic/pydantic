@@ -659,7 +659,7 @@ def int_schema(
     serialization: SerSchema | None = None,
 ) -> IntSchema:
     """
-    Returns a schema that matches a int value, e.g.:
+    Returns a schema that matches an int value, e.g.:
 
     ```py
     from pydantic_core import SchemaValidator, core_schema
@@ -675,7 +675,7 @@ def int_schema(
         ge: The value must be greater than or equal to this number
         lt: The value must be strictly less than this number
         gt: The value must be strictly greater than this number
-        strict: Whether the value should be a int or a value that can be converted to a int
+        strict: Whether the value should be an int or a value that can be converted to an int
         ref: optional unique identifier of the schema, used to reference the schema in other places
         metadata: Any other information you want to include with the schema, not used by pydantic-core
         serialization: Custom serialization schema
