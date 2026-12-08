@@ -130,8 +130,9 @@ See also: [`ByteSize`][pydantic.types.ByteSize].
 <h3>Validation</h3>
 
 * [`bytes`][] instances are validated as is.
-* Strings and [`bytearray`][] instances are converted as bytes, following the [`val_json_bytes`][pydantic.ConfigDict.val_json_bytes] configuration value
+* Strings are converted as bytes, following the [`val_json_bytes`][pydantic.ConfigDict.val_json_bytes] configuration value
   (despite its name, it applies to both Python and JSON modes).
+* [`bytearray`][] instances are converted directly to [`bytes`][], preserving their contents.
 
 <h3>Constraints</h3>
 
