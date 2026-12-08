@@ -580,8 +580,9 @@ class ConfigDict(TypedDict, total=False):
     Can be one of:
 
     - `'iso8601'` will serialize date-like types to [ISO 8601 text format](https://en.wikipedia.org/wiki/ISO_8601#Durations).
-    - `'milliseconds'` will serialize date-like types to a floating point number of milliseconds since the epoch.
-    - `'seconds'` will serialize date-like types to a floating point number of seconds since the epoch.
+    - `'milliseconds'` and `'seconds'` serialize temporal values as floating-point numbers in the chosen unit.
+      For dates and datetimes the number is measured from the Unix epoch. For times it is measured from
+      midnight without applying a time zone offset. For timedeltas it is the total duration.
 
     Defaults to `'iso8601'`.
 
