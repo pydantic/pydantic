@@ -606,10 +606,8 @@ class ConfigDict(TypedDict, total=False):
 
     - `'seconds'` will validate date or time numeric inputs as seconds since the [epoch].
     - `'milliseconds'` will validate date or time numeric inputs as milliseconds since the [epoch].
-    - `'infer'` will infer the unit from the string numeric input on unix time as:
-
-        * seconds since the [epoch] if $-2^{10} <= v <= 2^{10}$
-        * milliseconds since the [epoch] (if $v < -2^{10}$ or $v > 2^{10}$).
+    - `'infer'` uses seconds if the absolute value is at most 20,000,000,000 and milliseconds otherwise.
+      The same rule applies to numeric strings.
 
     Defaults to `'infer'`.
 
