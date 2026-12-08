@@ -596,8 +596,8 @@ class ConfigDict(TypedDict, total=False):
     """
     The unit to assume for validating numeric input for datetime-like types ([`datetime.datetime`][] and [`datetime.date`][]). Can be one of:
 
-    - `'seconds'` interprets numeric input as seconds since the [epoch].
-    - `'milliseconds'` interprets numeric input as milliseconds since the [epoch].
+    - `'seconds'` will validate date or time numeric inputs as seconds since the [epoch].
+    - `'milliseconds'` will validate date or time numeric inputs as milliseconds since the [epoch].
     - `'infer'` uses seconds if the absolute value is at most 20,000,000,000 and milliseconds otherwise.
       The same rule applies to numeric strings.
 
