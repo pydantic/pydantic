@@ -56,6 +56,19 @@ def test_str_ensure_ascii(input: str, expected: str) -> None:
     assert v.to_json(input, ensure_ascii=True).decode('utf-8') == expected
 
 
+def test_str_ensure_ascii_lone_surrogate() -> None:
+    """https://github.com/pydantic/pydantic/issues/14245"""
+    v = SchemaSerializer(core_schema.str_schema())
+    assert v.to_json('\udcff', ensure_ascii=True) == b'"\\udcff"'
+    assert v.to_json('a\udcffb', ensure_ascii=True) == b'"a\\udcffb"'
+    assert v.to_json('\udcff', indent=2, ensure_ascii=True) == b'"\\udcff"'
+    # Lone surrogates are always escaped, as they can't be encoded as UTF-8:
+    assert v.to_json('\udcff') == b'"\\udcff"'
+    # Valid characters are unaffected:
+    assert v.to_json('💩\udcff', ensure_ascii=True) == b'"\\ud83d\\udca9\\udcff"'
+    assert v.to_json('💩\udcff') == b'"\xf0\x9f\x92\xa9\\udcff"'
+
+
 def test_huge_str():
     v = SchemaSerializer(core_schema.int_schema())
     msg = r"Expected `int` - serialized value may not be as expected \[input_value='123456789012345678901234...89012345678901234567890', input_type=str\]"

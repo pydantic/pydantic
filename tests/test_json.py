@@ -520,3 +520,20 @@ def test_json_ensure_ascii() -> None:
         f: str
 
     assert Model(f='à').model_dump_json(ensure_ascii=True) == '{"f":"\\u00e0"}'
+
+
+def test_json_ensure_ascii_lone_surrogate() -> None:
+    """https://github.com/pydantic/pydantic/issues/14245"""
+    ta = TypeAdapter(str)
+    value = '\udcff'
+
+    assert ta.dump_json(value, ensure_ascii=True) == b'"\\udcff"'
+    assert ta.dump_json(f'a{value}b', ensure_ascii=True) == b'"a\\udcffb"'
+    # Lone surrogates are always escaped, as they can't be encoded as UTF-8:
+    assert ta.dump_json(value) == b'"\\udcff"'
+
+    class Model(BaseModel):
+        f: str
+
+    assert Model(f=value).model_dump_json(ensure_ascii=True) == '{"f":"\\udcff"}'
+    assert json.loads(Model(f=value).model_dump_json(ensure_ascii=True)) == {'f': value}

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use pyo3::exceptions::PyTypeError;
 use pyo3::pybacked::PyBackedStr;
-use pyo3::types::{PyDict, PyString};
+use pyo3::types::{PyBytes, PyDict, PyString};
 use pyo3::{IntoPyObjectExt, prelude::*};
 use pyo3::{PyTraverseError, PyVisit, intern};
 
@@ -22,7 +22,7 @@ use crate::py_gc::PyGcTraverse;
 use crate::serializers::SerMode;
 use crate::serializers::errors::WrappedSerError;
 use crate::serializers::polymorphism_trampoline::PolymorphismTrampoline;
-use crate::serializers::ser::PythonSerializer;
+use crate::serializers::ser::{PythonSerializer, WTF8_STR_MARKER, Wtf8Str};
 use crate::serializers::type_serializers::any::AnySerializer;
 use crate::tools::{SchemaDict, py_err};
 
@@ -795,8 +795,18 @@ impl<S: Serializer> DoSerialize for SerializeToJson<S> {
     }
 
     fn serialize_str(self, value: &Bound<'_, PyString>) -> Result<S::Ok, WrappedSerError<S::Error>> {
-        let s = value.to_str()?;
-        self.serializer.serialize_str(s).map_err(WrappedSerError)
+        match value.to_str() {
+            Ok(s) => self.serializer.serialize_str(s).map_err(WrappedSerError),
+            Err(_) => {
+                // The string contains lone surrogates, which can't be represented as UTF-8.
+                // Encode it as WTF-8 and let the serializer escape the surrogates.
+                let encoded = value.call_method1("encode", ("utf-8", "surrogatepass"))?;
+                let bytes = encoded.cast_into::<PyBytes>().map_err(PyErr::from)?;
+                self.serializer
+                    .serialize_newtype_struct(WTF8_STR_MARKER, &Wtf8Str(bytes.as_bytes()))
+                    .map_err(WrappedSerError)
+            }
+        }
     }
 
     type Map = SerdeMapSerializer<S>;

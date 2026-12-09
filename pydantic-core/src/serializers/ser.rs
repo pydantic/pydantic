@@ -16,9 +16,13 @@ macro_rules! tri {
 
 type Result<T> = std::result::Result<T, PythonSerializerError>;
 const TOKEN: &str = "$serde_json::private::Number";
+/// Marker used internally to serialize Python strings containing lone surrogates.
+pub(crate) const WTF8_STR_MARKER: &str = "$pydantic_core::private::Wtf8Str";
 pub struct PythonSerializer<W, F = CompactFormatter> {
     writer: W,
     formatter: F,
+    /// When set, bytes written via [`Serializer::serialize_bytes`] are captured instead of being written.
+    wtf8_capture: Option<Vec<u8>>,
 }
 
 impl<W> PythonSerializer<W>
@@ -52,13 +56,90 @@ where
     /// specified.
     #[inline]
     pub fn with_formatter(writer: W, formatter: F) -> Self {
-        PythonSerializer { writer, formatter }
+        PythonSerializer {
+            writer,
+            formatter,
+            wtf8_capture: None,
+        }
     }
 
     /// Unwrap the `Writer` from the `Serializer`.
     #[inline]
     pub fn into_inner(self) -> W {
         self.writer
+    }
+
+    /// Serialize a string encoded as [WTF-8](https://simonsapin.github.io/wtf-8/), i.e. UTF-8
+    /// which may also contain surrogate code points (as produced by encoding a Python string
+    /// containing lone surrogates with the `surrogatepass` error handler).
+    ///
+    /// Surrogates are written as `\uXXXX` escapes, as they can't be encoded as UTF-8.
+    fn serialize_wtf8_str(&mut self, wtf8: &[u8]) -> Result<()> {
+        let writer = &mut self.writer;
+        let formatter = &mut self.formatter;
+        let io_err = |e: io::Error| PythonSerializerError { message: e.to_string() };
+        formatter.begin_string(writer).map_err(io_err)?;
+
+        let mut start = 0;
+        let mut i = 0;
+        while i < wtf8.len() {
+            let byte = wtf8[i];
+            if byte < 0x80 {
+                i += 1;
+                continue;
+            }
+            let len = match byte {
+                0xC2..=0xDF => 2,
+                0xE0..=0xEF => 3,
+                0xF0..=0xF4 => 4,
+                _ => return Err(invalid_wtf8(i)),
+            };
+            if i + len > wtf8.len() {
+                return Err(invalid_wtf8(i));
+            }
+            if len == 3 && byte == 0xED && (0xA0..=0xBF).contains(&wtf8[i + 1]) {
+                // a surrogate, encoded as WTF-8: flush the preceding valid UTF-8, then escape it
+                if start < i {
+                    let s = std::str::from_utf8(&wtf8[start..i]).map_err(|_| invalid_wtf8(start))?;
+                    format_escaped_str_contents(writer, formatter, s).map_err(io_err)?;
+                }
+                if !(0x80..=0xBF).contains(&wtf8[i + 2]) {
+                    return Err(invalid_wtf8(i));
+                }
+                let code = ((u16::from(byte) & 0x0F) << 12)
+                    | ((u16::from(wtf8[i + 1]) & 0x3F) << 6)
+                    | (u16::from(wtf8[i + 2]) & 0x3F);
+                formatter
+                    .write_string_fragment(writer, &format!("\\u{code:04x}"))
+                    .map_err(io_err)?;
+                i += 3;
+                start = i;
+            } else {
+                std::str::from_utf8(&wtf8[i..i + len]).map_err(|_| invalid_wtf8(i))?;
+                i += len;
+            }
+        }
+        if start < wtf8.len() {
+            let s = std::str::from_utf8(&wtf8[start..]).map_err(|_| invalid_wtf8(start))?;
+            format_escaped_str_contents(writer, formatter, s).map_err(io_err)?;
+        }
+        formatter.end_string(writer).map_err(io_err)
+    }
+}
+
+fn invalid_wtf8(index: usize) -> PythonSerializerError {
+    PythonSerializerError {
+        message: format!("invalid WTF-8 byte sequence at index {index}"),
+    }
+}
+
+/// A string encoded as WTF-8, serialized as raw bytes so that [`PythonSerializer`] can
+/// escape the surrogate code points it contains.
+pub(crate) struct Wtf8Str<'a>(pub(crate) &'a [u8]);
+
+impl Serialize for Wtf8Str<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(self.0)
     }
 }
 
@@ -199,9 +280,14 @@ where
     }
 
     fn serialize_bytes(self, value: &[u8]) -> Result<()> {
-        self.formatter
-            .write_byte_array(&mut self.writer, value)
-            .map_err(|e| PythonSerializerError { message: e.to_string() })
+        if let Some(capture) = self.wtf8_capture.as_mut() {
+            capture.extend_from_slice(value);
+            Ok(())
+        } else {
+            self.formatter
+                .write_byte_array(&mut self.writer, value)
+                .map_err(|e| PythonSerializerError { message: e.to_string() })
+        }
     }
 
     fn serialize_none(self) -> Result<Self::Ok> {
@@ -236,8 +322,16 @@ where
         self.serialize_str(variant)
     }
 
-    fn serialize_newtype_struct<T: Serialize + ?Sized>(self, _name: &'static str, value: &T) -> Result<Self::Ok> {
-        value.serialize(self)
+    fn serialize_newtype_struct<T: Serialize + ?Sized>(self, name: &'static str, value: &T) -> Result<Self::Ok> {
+        if name == WTF8_STR_MARKER {
+            debug_assert!(self.wtf8_capture.is_none());
+            self.wtf8_capture = Some(Vec::new());
+            value.serialize(&mut *self)?;
+            let wtf8 = self.wtf8_capture.take().unwrap_or_default();
+            self.serialize_wtf8_str(&wtf8)
+        } else {
+            value.serialize(self)
+        }
     }
 
     fn serialize_newtype_variant<T: Serialize + ?Sized>(
