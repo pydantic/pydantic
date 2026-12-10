@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated
 
@@ -85,3 +85,16 @@ def test_strict_datetime():
             'input': '2017-05-05T10:10:10',
         }
     ]
+
+
+def test_datetime_utc_offset_with_seconds() -> None:
+    """https://github.com/pydantic/pydantic/issues/14431"""
+    ta = TypeAdapter(datetime)
+    dt = datetime(1960, 6, 1, 12, tzinfo=timezone(-timedelta(minutes=44, seconds=30)))
+
+    assert ta.dump_python(dt, mode='json') == '1960-06-01T12:00:00-00:44:30'
+    assert ta.dump_json(dt) == b'"1960-06-01T12:00:00-00:44:30"'
+
+    for validated in (ta.validate_json(ta.dump_json(dt)), ta.validate_python(dt.isoformat())):
+        assert validated == dt
+        assert validated.utcoffset() == dt.utcoffset()
