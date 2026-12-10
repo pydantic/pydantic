@@ -332,3 +332,10 @@ def test_to_snake(value: str, result: str) -> None:
 
 def test_to_camel_from_camel() -> None:
     assert to_camel('alreadyCamel') == 'alreadyCamel'
+
+
+def test_to_camel_quadratic_regex() -> None:
+    """Regression test for https://github.com/pydantic/pydantic/issues/14520."""
+    start = time.perf_counter()
+    to_camel('a' * 40_000 + '_')
+    assert time.perf_counter() - start < 1
