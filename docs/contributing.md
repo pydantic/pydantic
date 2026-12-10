@@ -1,7 +1,7 @@
 As of November 2026, Pydantic does *not* accept contributions from external developers, apart from trivial fixes (typo, docs tweak).
 
 Any pull request opened to fix an existing issue will be closed and can result in a permanent ban from the GitHub organization.
-Similarly, issue comments asking for assignment will be deleted to avoid cluterring the issue timeline (repeated comments can also result in a permanent ban).
+Similarly, issue comments asking for assignment will be deleted to avoid cluttering the issue timeline (repeated comments can also result in a permanent ban).
 
 ## Issues
 
