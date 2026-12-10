@@ -636,9 +636,9 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "speedate"
-version = "0.18.0"
+version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da8f8c5f7f7ea2811a17f99bca4fec7f9ef0b0734713a5cbfc9baee203eba8eb"
+checksum = "ff3a59773888073dec25915e17f7474a4516723bd2433035c8e3c0b8681bf621"
 dependencies = [
  "arrayvec",
  "lexical-parse-float",

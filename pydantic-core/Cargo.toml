@@ -35,7 +35,7 @@ strum_macros = "0.28"
 serde_json = { version = "1.0.151", features = ["arbitrary_precision"] }
 enum_dispatch = "0.3.13"
 serde = { version = "1.0.229", features = ["derive"] }
-speedate = "0.18.0"
+speedate = "0.19.0"
 smallvec = "1.16.2"
 ahash = "0.8.12"
 url = "2.5.8"
