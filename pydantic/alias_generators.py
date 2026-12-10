@@ -32,7 +32,10 @@ def to_camel(snake: str) -> str:
         The converted camelCase string.
     """
     # If the string is already in camelCase and does not contain a digit followed
-    # by a lowercase letter, return it as it is
+    # by a lowercase letter, return it as it is.
+    # Note: `[a-z]` (not `[a-z]+`) for the first character avoids quadratic
+    # backtracking on long lowercase runs that don't match the pattern, since the
+    # second group already accepts lowercase letters too.
     if re.match('^[a-z][A-Za-z0-9]*$', snake) and not re.search(r'\d[a-z]', snake):
         return snake
 
