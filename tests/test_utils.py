@@ -339,3 +339,19 @@ def test_to_camel_quadratic_regex() -> None:
     start = time.perf_counter()
     to_camel('a' * 40_000 + '_')
     assert time.perf_counter() - start < 1
+
+
+@pytest.mark.parametrize(
+    'value',
+    [
+        'a',
+        'alreadyCamel',
+        'snake2Camel',
+        'a1B2C3',
+        'abc123',
+    ],
+)
+def test_to_camel_fast_path_equivalence(value: str) -> None:
+    """The fast-path regex was tightened to avoid backtracking; it must still accept
+    the exact same strings as before and return them unchanged."""
+    assert to_camel(value) == value
