@@ -46,6 +46,11 @@ workflows:
     '.github/workflows/integration.yml':
         - 'actions/checkout@v7.0.1'
         - 'astral-sh/setup-uv@v10.4.0'
+    '.github/workflows/test-windows-signing.yml':
+        - 'actions/upload-artifact@v7.0.2'
+        - 'astral-sh/setup-uv@v10.4.0'
+        - 'azure/artifact-signing-action@v2.0.0'
+        - 'azure/login@v3.1.0'
     '.github/workflows/third-party.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.1.0'
@@ -142,6 +147,18 @@ dependencies:
         commit: 'sha1-1db35dd8eee11c5894872e0b383ae6c406cf738d'
         owner_id: 115962839
         repo_id: 846733598
+    'azure/artifact-signing-action@v2.0.0':
+        ref: 'v2.0.0'
+        commit: 'sha1-c7ab2a863ab5f9a846ddb8265964877ef296ee82'
+        owner_id: 6844498
+        repo_id: 771200572
+        uses:
+            - 'actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7'
+    'azure/login@v3.1.0':
+        ref: 'v3.1.0'
+        commit: 'sha1-a641126d1b8aa4d1fa005f4f92df94a3a4c4c906'
+        owner_id: 6844498
+        repo_id: 210798615
     'codspeedhq/action@v5.8.0':
         ref: 'v5.8.0'
         commit: 'sha1-b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c'

@@ -1,0 +1,76 @@
+# One-off test of Azure Artifact Signing for the Windows wheels of `pydantic-core`
+name: test Windows signing
+
+on:
+  workflow_dispatch: {}
+
+permissions: {}
+
+env:
+  AZURE_CLIENT_ID: eed0424a-6bde-49b1-a884-c39cbf061368
+  AZURE_TENANT_ID: 6ea0ccf8-0621-44a4-99cd-f66fe69e6902
+  AZURE_SUBSCRIPTION_ID: 6c029dac-0939-4fd2-94f6-6d950b203f6e
+
+jobs:
+  sign:
+    runs-on: windows-latest
+    environment: windows-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: false
+
+      - name: Download and unpack the latest Windows wheel
+        run: |
+          uvx pip download pydantic-core --no-deps --only-binary=:all: --platform win_amd64 --python-version 3.15 --dest original
+          $wheel = Get-ChildItem original -Filter *.whl
+          uvx wheel unpack $wheel.FullName --dest unpacked
+          Get-ChildItem unpacked -Recurse -Filter *.pyd | Get-AuthenticodeSignature | Format-List Path, Status
+
+      - uses: azure/login@v3.1.0
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: azure/artifact-signing-action@v2.0.0
+        with:
+          endpoint: https://eus.codesigning.azure.net/
+          signing-account-name: Pydantic
+          certificate-profile-name: pydantic-public
+          files-folder: ${{ github.workspace }}\unpacked
+          files-folder-filter: pyd
+          files-folder-recurse: true
+          file-digest: SHA256
+          # The certificates are valid for three days, so the signature needs a timestamp
+          # to stay valid after that.
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          # Only use the session of the `azure/login` step:
+          exclude-environment-credential: true
+          exclude-azure-cli-credential: false
+
+      - name: Check the signatures
+        run: |
+          $signatures = Get-ChildItem unpacked -Recurse -Filter *.pyd | Get-AuthenticodeSignature
+          $signatures | Format-List Path, Status, StatusMessage, @{n='Signer'; e={$_.SignerCertificate.Subject}}, @{n='Timestamp'; e={$_.TimeStamperCertificate.Subject}}
+          foreach ($signature in $signatures) {
+            if ($signature.Status -ne 'Valid') { throw "$($signature.Path): signature is $($signature.Status)" }
+            if (-not $signature.TimeStamperCertificate) { throw "$($signature.Path): signature has no timestamp" }
+            if ($signature.SignerCertificate.Subject -notlike '*O=Pydantic Services Inc.*') { throw "$($signature.Path): unexpected signer" }
+          }
+
+      - name: Repack and import the signed wheel
+        run: |
+          $unpacked = Get-ChildItem unpacked -Directory
+          uvx wheel pack $unpacked.FullName --dest-dir signed
+          $wheel = Get-ChildItem signed -Filter *.whl
+          uv run --no-project --python 3.15 --with $wheel.FullName python -c "import pydantic_core; print(pydantic_core.__version__, pydantic_core.__file__)"
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: signed_windows_wheel
+          path: signed
