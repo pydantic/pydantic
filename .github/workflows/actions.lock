@@ -27,7 +27,6 @@ workflows:
         - 'pre-commit/action@v3.0.1'
         - 'py-cov-action/python-coverage-comment-action@v4.7'
         - 'pyo3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b'
-        - 'pypa/gh-action-pypi-publish@v1.14.3'
         - 're-actors/alls-green@v1.3.0'
         - 'samuelcolvin/check-python-version@v5.1'
         - 'swatinem/rust-cache@v2.9.3'
@@ -114,11 +113,6 @@ dependencies:
         commit: 'sha1-949feb2413d6458794dcd2491c4babbbce0c15c1'
         owner_id: 44036562
         repo_id: 189476904
-    'actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405':
-        ref: 'v6.2.0'
-        commit: 'sha1-a309ff8b426b58ec0e2a45f0f869d46889d02405'
-        owner_id: 44036562
-        repo_id: 192625525
     'actions/setup-python@v7.1.0':
         ref: 'v7.1.0'
         commit: 'sha1-6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
@@ -211,13 +205,6 @@ dependencies:
         commit: 'sha1-e83996d129638aa358a18fbd1dfb82f0b0fb5d3b'
         owner_id: 28156855
         repo_id: 363801746
-    'pypa/gh-action-pypi-publish@v1.14.3':
-        ref: 'v1.14.3'
-        commit: 'sha1-7245906fb61fa33a13554f9d5fb856fe61758086'
-        owner_id: 647025
-        repo_id: 178055147
-        uses:
-            - 'actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405'
     're-actors/alls-green@v1.3.0':
         ref: 'v1.3.0'
         commit: 'sha1-b5b5b37504aa4183270bd3d855c52a67f212be35'
