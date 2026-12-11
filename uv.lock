@@ -2743,6 +2743,7 @@ all = [
     { name = "time-machine", marker = "platform_python_implementation != 'PyPy'" },
     { name = "tomli" },
     { name = "twine" },
+    { name = "wheel" },
 ]
 benchmark-startup = [
     { name = "anthropic" },
@@ -2753,6 +2754,7 @@ benchmark-startup = [
 build = [
     { name = "build" },
     { name = "twine" },
+    { name = "wheel" },
 ]
 coverage = [
     { name = "coverage", extra = ["toml"] },
@@ -2875,6 +2877,7 @@ all = [
     { name = "time-machine", marker = "platform_python_implementation != 'PyPy'" },
     { name = "tomli" },
     { name = "twine" },
+    { name = "wheel" },
 ]
 benchmark-startup = [
     { name = "anthropic", specifier = "==2.3.0" },
@@ -2885,6 +2888,7 @@ benchmark-startup = [
 build = [
     { name = "build" },
     { name = "twine" },
+    { name = "wheel" },
 ]
 coverage = [{ name = "coverage", extras = ["toml"] }]
 dev = [

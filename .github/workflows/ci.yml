@@ -237,7 +237,8 @@ jobs:
 
       - uses: actions/upload-artifact@v7.0.1
         with:
-          name: pydantic_core_pypi_files_${{ matrix.os }}_${{ matrix.target }}_${{ matrix.interpreter || 'all' }}_${{ matrix.manylinux }}
+          # On a release, the Windows wheels are signed by `core-sign-windows` before they are published:
+          name: pydantic_core_${{ (matrix.os == 'windows' && startsWith(github.ref, 'refs/tags/')) && 'unsigned' || 'pypi_files' }}_${{ matrix.os }}_${{ matrix.target }}_${{ matrix.interpreter || 'all' }}_${{ matrix.manylinux }}
           path: pydantic-core/dist
 
   core-build-pgo:
@@ -303,8 +304,129 @@ jobs:
 
       - uses: actions/upload-artifact@v7.0.1
         with:
-          name: pydantic_core_pypi_files_${{ matrix.platform.os }}_${{ matrix.interpreter }}
+          # On a release, the Windows wheels are signed by `core-sign-windows` before they are published:
+          name: pydantic_core_${{ (matrix.platform.os == 'windows' && startsWith(github.ref, 'refs/tags/')) && 'unsigned' || 'pypi_files' }}_${{ matrix.platform.os }}_${{ matrix.interpreter }}
           path: pydantic-core/dist
+
+  core-sign-windows:
+    name: core / Sign Windows wheels
+    needs: [core-build, core-build-pgo]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: windows-latest
+    environment: windows-signing
+    permissions:
+      contents: read
+      # Required to authenticate to Azure, and to attest the signed wheels:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: '3.14'
+          enable-cache: false
+
+      - run: uv sync --only-group build
+
+      - name: Get unsigned Windows wheels
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: pydantic_core_unsigned_*
+          merge-multiple: true
+          path: unsigned
+
+      - name: Verify unsigned Windows wheels provenance
+        shell: bash
+        run: |
+          # Fetch the trusted root once, as `gh attestation verify` otherwise fetches it on every call:
+          gh attestation trusted-root > "$RUNNER_TEMP/trusted-root.jsonl"
+          for whl in unsigned/*.whl; do
+            gh attestation verify "$whl" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+              --source-ref "$GITHUB_REF" \
+              --source-digest "$GITHUB_SHA" \
+              --deny-self-hosted-runners \
+              --custom-trusted-root "$RUNNER_TEMP/trusted-root.jsonl"
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Unpack wheels
+        run: |
+          $wheels = @(Get-ChildItem unsigned -Filter *.whl)
+          if ($wheels.Count -eq 0) { throw 'No Windows wheel to sign' }
+          foreach ($wheel in $wheels) {
+            # Every wheel unpacks to a directory of the same name, so each one gets its own parent:
+            uv run --no-sync wheel unpack $wheel.FullName --dest (Join-Path unpacked $wheel.BaseName)
+            if ($LASTEXITCODE -ne 0) { throw "Unpacking $($wheel.Name) failed" }
+          }
+
+      - uses: azure/login@v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: azure/artifact-signing-action@v2.0.0
+        with:
+          endpoint: https://eus.codesigning.azure.net/
+          signing-account-name: Pydantic
+          certificate-profile-name: pydantic-public
+          files-folder: ${{ github.workspace }}\unpacked
+          files-folder-filter: pyd
+          files-folder-recurse: true
+          file-digest: SHA256
+          # The certificates are valid for three days, so a signature needs a timestamp to stay valid after that:
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          # Only use the session of the `azure/login` step:
+          exclude-environment-credential: true
+          exclude-azure-cli-credential: false
+
+      - name: Repack wheels
+        run: |
+          New-Item -ItemType Directory -Path signed | Out-Null
+          foreach ($wheel in Get-ChildItem unsigned -Filter *.whl) {
+            $root = Get-ChildItem (Join-Path unpacked $wheel.BaseName) -Directory
+            # `wheel pack` writes a new `RECORD`, with the hashes of the signed files:
+            uv run --no-sync wheel pack $root.FullName --dest-dir signed
+            if ($LASTEXITCODE -ne 0) { throw "Repacking $($wheel.Name) failed" }
+            if (-not (Test-Path (Join-Path signed $wheel.Name))) { throw "Repacking changed the name of $($wheel.Name)" }
+          }
+
+      # Check the wheels that will be published, not the files that were signed.
+      - name: Verify signed wheels
+        run: |
+          foreach ($wheel in Get-ChildItem signed -Filter *.whl) {
+            # `wheel unpack` checks every file against the hashes in `RECORD`:
+            uv run --no-sync wheel unpack $wheel.FullName --dest (Join-Path verify $wheel.BaseName)
+            if ($LASTEXITCODE -ne 0) { throw "$($wheel.Name) does not match its RECORD" }
+            $extensions = @(Get-ChildItem (Join-Path verify $wheel.BaseName) -Recurse -Filter *.pyd)
+            if ($extensions.Count -eq 0) { throw "$($wheel.Name) has no extension module" }
+            foreach ($signature in $extensions | Get-AuthenticodeSignature) {
+              if ($signature.Status -ne 'Valid') { throw "$($signature.Path): signature is $($signature.Status)" }
+              if (-not $signature.TimeStamperCertificate) { throw "$($signature.Path): signature has no timestamp" }
+              if ($signature.SignerCertificate.Subject -notlike '*O=Pydantic Services Inc.*') { throw "$($signature.Path): unexpected signer" }
+            }
+          }
+          if (@(Get-ChildItem signed -Filter *.whl).Count -ne @(Get-ChildItem unsigned -Filter *.whl).Count) { throw 'Some wheels were not repacked' }
+
+      - run: dir signed
+
+      - run: uv run --no-sync twine check --strict (Get-ChildItem signed -Filter *.whl).FullName
+
+      - uses: actions/attest@v4.2.2
+        with:
+          subject-path: signed/*
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: pydantic_core_pypi_files_windows_signed
+          path: signed
 
   core-build-pyemscripten:
     name: core / Build PyEmscripten (${{ matrix.python-version }})
@@ -478,7 +600,9 @@ jobs:
 
   core-test-builds-os:
     name: core / Test build on ${{ matrix.platform.os }}
-    needs: [core-build, core-build-pgo]
+    needs: [core-build, core-build-pgo, core-sign-windows]
+    # `core-sign-windows` only runs on release, where this job tests the signed Windows wheels:
+    if: ${{ !cancelled() && needs.core-build.result == 'success' && needs.core-build-pgo.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.core-sign-windows.result) }}
 
     strategy:
       fail-fast: false
@@ -1136,7 +1260,7 @@ jobs:
             -f event_type=docs-update
 
   release-pydantic-core:
-    needs: [core-test-builds-arch, core-test-builds-os, core-build-sdist, core-test-python-debug, check]
+    needs: [core-test-builds-arch, core-test-builds-os, core-build-sdist, core-sign-windows, core-test-python-debug, check]
     if: needs.check.outputs.result == 'success' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     environment: release
