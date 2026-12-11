@@ -30,6 +30,7 @@ from ._pydantic_core import (
     from_json,
     to_json,
     to_jsonable_python,
+    validate_email,
 )
 from .core_schema import CoreConfig, CoreSchema, CoreSchemaType, ErrorType
 
@@ -67,6 +68,7 @@ __all__ = [
     'from_json',
     'to_json',
     'to_jsonable_python',
+    'validate_email',
 ]
 
 

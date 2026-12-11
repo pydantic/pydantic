@@ -41,6 +41,8 @@ ahash = "0.8.12"
 url = "2.5.8"
 # idna is already required by url, added here to be explicit
 idna = "1.1.0"
+imf-parser = "0.1.0"
+unicode-normalization = "0.1.24"
 base64 = "0.23.1"
 num-bigint = "0.4.6"
 num-traits = "0.2.19"
