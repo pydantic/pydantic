@@ -436,7 +436,7 @@ class ConfigDict(TypedDict, total=False):
     """
 
     allow_inf_nan: bool
-    """Whether to allow infinity (`+inf` and `-inf`) and NaN values for [`float`][] and [`Decimal`][] types.
+    """Whether to allow infinity (`+inf` and `-inf`) and NaN values for [`float`][] and [`Decimal`][decimal.Decimal] types.
     Defaults to `True` for floats  and `False` for decimals.
     """
 
