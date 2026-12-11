@@ -2108,10 +2108,12 @@ all = [
     { name = "sqlalchemy" },
     { name = "time-machine", marker = "platform_python_implementation != 'PyPy'" },
     { name = "twine" },
+    { name = "wheel" },
 ]
 build = [
     { name = "build" },
     { name = "twine" },
+    { name = "wheel" },
 ]
 coverage = [
     { name = "coverage", extra = ["toml"] },
@@ -2232,10 +2234,12 @@ all = [
     { name = "sqlalchemy" },
     { name = "time-machine", marker = "platform_python_implementation != 'PyPy'" },
     { name = "twine" },
+    { name = "wheel" },
 ]
 build = [
     { name = "build", specifier = ">=1.6" },
     { name = "twine" },
+    { name = "wheel" },
 ]
 coverage = [{ name = "coverage", extras = ["toml"] }]
 dev = [

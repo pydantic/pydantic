@@ -20,6 +20,8 @@ workflows:
         - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'astral-sh/setup-uv@v10.4.0'
+        - 'azure/artifact-signing-action@v2.0.0'
+        - 'azure/login@v3.1.0'
         - 'dtolnay/rust-toolchain@master'
         - 'emscripten-core/setup-emsdk@v16'
         - 'pre-commit/action@v3.0.1'
@@ -46,11 +48,6 @@ workflows:
     '.github/workflows/integration.yml':
         - 'actions/checkout@v7.0.1'
         - 'astral-sh/setup-uv@v10.4.0'
-    '.github/workflows/test-windows-signing.yml':
-        - 'actions/upload-artifact@v7.0.2'
-        - 'astral-sh/setup-uv@v10.4.0'
-        - 'azure/artifact-signing-action@v2.0.0'
-        - 'azure/login@v3.1.0'
     '.github/workflows/third-party.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.1.0'
