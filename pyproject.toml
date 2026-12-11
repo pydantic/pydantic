@@ -131,6 +131,7 @@ typechecking = [
 build = [
     'build>=1.6',
     'twine',
+    'wheel',
 ]
 pyodide-build = [
     "pyodide-build",
