@@ -3425,3 +3425,42 @@ def test_bare_final_field_type_inferred_from_dataclass_field(dataclass_decorator
         check=lambda e: [err['type'] for err in e.errors()] == ['int_parsing', 'dict_type'],
     ):
         ta.validate_python({'a': 'not an int', 'b': 'not a dict'})
+
+
+@pytest.mark.parametrize('dataclass_decorator', **dataclass_decorators())
+def test_collect_dataclass_fields_safe_get_annotations_called_once_per_base(
+    dataclass_decorator: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """https://github.com/pydantic/pydantic/issues/14527"""
+    from pydantic._internal import _typing_extra
+    from pydantic._internal._config import ConfigWrapper
+    from pydantic._internal._fields import collect_dataclass_fields
+
+    class NonDataclassMixin:
+        pass
+
+    @dataclass_decorator
+    class Base(NonDataclassMixin):
+        a: int
+        b: str
+        c: float
+
+    @dataclass_decorator
+    class Child(Base):
+        d: bool
+        e: list[int]
+        f: dict[str, int]
+
+    calls: list[type[Any]] = []
+    orig_safe_get_annotations = _typing_extra.safe_get_annotations
+
+    def spy_safe_get_annotations(obj: Any) -> dict[str, Any]:
+        calls.append(obj)
+        return orig_safe_get_annotations(obj)
+
+    monkeypatch.setattr(_typing_extra, 'safe_get_annotations', spy_safe_get_annotations)
+
+    fields = collect_dataclass_fields(Child, config_wrapper=ConfigWrapper(None))
+    assert list(fields) == ['a', 'b', 'c', 'd', 'e', 'f']
+    expected_bases = [base for base in reversed(Child.__mro__) if dataclasses.is_dataclass(base)]
+    assert calls == expected_bases
