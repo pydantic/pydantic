@@ -715,7 +715,7 @@ In [JSON mode](../concepts/serialization.md#json-mode), they are serialized as s
 <h4>Strictness</h4>
 
 In [strict mode](../concepts/strict_mode.md), only [`timedelta`][datetime.timedelta] instances are accepted. In JSON mode, only strings complying to the
-[RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) format are accepted.
+duration formats listed above are accepted.
 
 <h4>Example</h4>
 
