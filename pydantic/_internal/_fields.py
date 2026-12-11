@@ -739,9 +739,8 @@ def collect_dataclass_fields(
             continue
 
         with ns_resolver.push(base):
+            base_anns = _typing_extra.safe_get_annotations(base)
             for ann_name, dataclass_field in dataclass_fields.items():
-                base_anns = _typing_extra.safe_get_annotations(base)
-
                 if ann_name not in base_anns:
                     # `__dataclass_fields__`contains every field, even the ones from base classes.
                     # Only collect the ones defined on `base`.
