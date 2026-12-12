@@ -359,6 +359,7 @@ all_errors = [
     ('date_parsing', 'Input should be a valid date in the format YYYY-MM-DD, foobar', {'error': 'foobar'}),
     ('date_from_datetime_parsing', 'Input should be a valid date or datetime, foobar', {'error': 'foobar'}),
     ('date_from_datetime_inexact', 'Datetimes provided to dates should have zero time - e.g. be exact dates', None),
+    ('date_from_datetime_offset', 'Datetimes provided to dates should be naive or have a zero UTC offset', None),
     ('date_past', 'Date should be in the past', None),
     ('date_future', 'Date should be in the future', None),
     ('time_type', 'Input should be a valid time', None),
