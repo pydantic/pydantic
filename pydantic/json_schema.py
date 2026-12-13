@@ -849,6 +849,21 @@ class GenerateJsonSchema:
         """
         json_schema = {'type': 'string', 'format': 'base64url' if self._config.ser_json_bytes == 'base64' else 'binary'}
         self.update_with_validations(json_schema, schema, self.ValidationsMapping.bytes)
+        bytes_encoding = self._config.val_json_bytes if self.mode == 'validation' else self._config.ser_json_bytes
+        if bytes_encoding == 'hex':
+            if 'minLength' in json_schema:
+                json_schema['minLength'] *= 2
+            if 'maxLength' in json_schema:
+                json_schema['maxLength'] *= 2
+        elif bytes_encoding == 'base64':
+            if 'minLength' in json_schema:
+                min_len = json_schema['minLength']
+                if self.mode == 'serialization':
+                    json_schema['minLength'] = 4 * ((min_len + 2) // 3)
+                else:
+                    json_schema['minLength'] = (4 * min_len + 2) // 3
+            if 'maxLength' in json_schema:
+                json_schema['maxLength'] = 4 * ((json_schema['maxLength'] + 2) // 3)
         return json_schema
 
     def date_schema(self, schema: core_schema.DateSchema) -> JsonSchemaValue:

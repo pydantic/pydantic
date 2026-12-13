@@ -2177,6 +2177,54 @@ def test_typeddict_default_timedelta(ser_json_timedelta: Literal['float', 'iso86
 
 
 @pytest.mark.parametrize(
+    'enc,mode,min_len,max_len,expected_min,expected_max',
+    [
+        ('utf8', 'validation', 2, 3, 2, 3),
+        ('utf8', 'serialization', 2, 3, 2, 3),
+        ('hex', 'validation', 2, 3, 4, 6),
+        ('hex', 'serialization', 2, 3, 4, 6),
+        ('base64', 'validation', 0, 0, 0, 0),
+        ('base64', 'validation', 1, 2, 2, 4),
+        ('base64', 'validation', 2, 3, 3, 4),
+        ('base64', 'serialization', 1, 2, 4, 4),
+        ('base64', 'serialization', 2, 3, 4, 4),
+        ('base64', 'serialization', 4, 4, 8, 8),
+    ],
+)
+def test_bytes_schema_encoded_lengths(
+    enc: Literal['utf8', 'base64', 'hex'],
+    mode: Literal['validation', 'serialization'],
+    min_len: int,
+    max_len: int,
+    expected_min: int,
+    expected_max: int,
+) -> None:
+    class Model(BaseModel):
+        model_config = ConfigDict(ser_json_bytes=enc, val_json_bytes=enc)
+
+        data: Annotated[bytes, Field(min_length=min_len, max_length=max_len)]
+
+    prop = Model.model_json_schema(mode=mode)['properties']['data']
+    assert prop['minLength'] == expected_min
+    assert prop['maxLength'] == expected_max
+
+
+def test_bytes_schema_distinct_val_and_ser_encodings() -> None:
+    class Model(BaseModel):
+        model_config = ConfigDict(val_json_bytes='hex', ser_json_bytes='base64')
+
+        data: Annotated[bytes, Field(min_length=2, max_length=3)]
+
+    val_prop = Model.model_json_schema(mode='validation')['properties']['data']
+    assert val_prop['minLength'] == 4
+    assert val_prop['maxLength'] == 6
+
+    ser_prop = Model.model_json_schema(mode='serialization')['properties']['data']
+    assert ser_prop['minLength'] == 4
+    assert ser_prop['maxLength'] == 4
+
+
+@pytest.mark.parametrize(
     'ser_json_bytes,properties',
     [
         ('base64', {'data': {'default': 'Zm9vYmFy', 'format': 'base64url', 'title': 'Data', 'type': 'string'}}),
@@ -2195,6 +2243,54 @@ def test_typeddict_default_bytes(ser_json_bytes: Literal['base64', 'utf8'], prop
         'title': 'MyTypedDict',
         'type': 'object',
     }
+
+
+@pytest.mark.parametrize(
+    'enc,mode,min_len,max_len,expected_min,expected_max',
+    [
+        ('utf8', 'validation', 2, 3, 2, 3),
+        ('utf8', 'serialization', 2, 3, 2, 3),
+        ('hex', 'validation', 2, 3, 4, 6),
+        ('hex', 'serialization', 2, 3, 4, 6),
+        ('base64', 'validation', 0, 0, 0, 0),
+        ('base64', 'validation', 1, 2, 2, 4),
+        ('base64', 'validation', 2, 3, 3, 4),
+        ('base64', 'serialization', 1, 2, 4, 4),
+        ('base64', 'serialization', 2, 3, 4, 4),
+        ('base64', 'serialization', 4, 4, 8, 8),
+    ],
+)
+def test_bytes_schema_encoded_lengths(
+    enc: Literal['utf8', 'base64', 'hex'],
+    mode: Literal['validation', 'serialization'],
+    min_len: int,
+    max_len: int,
+    expected_min: int,
+    expected_max: int,
+) -> None:
+    class Model(BaseModel):
+        model_config = ConfigDict(ser_json_bytes=enc, val_json_bytes=enc)
+
+        data: Annotated[bytes, Field(min_length=min_len, max_length=max_len)]
+
+    prop = Model.model_json_schema(mode=mode)['properties']['data']
+    assert prop['minLength'] == expected_min
+    assert prop['maxLength'] == expected_max
+
+
+def test_bytes_schema_distinct_val_and_ser_encodings() -> None:
+    class Model(BaseModel):
+        model_config = ConfigDict(val_json_bytes='hex', ser_json_bytes='base64')
+
+        data: Annotated[bytes, Field(min_length=2, max_length=3)]
+
+    val_prop = Model.model_json_schema(mode='validation')['properties']['data']
+    assert val_prop['minLength'] == 4
+    assert val_prop['maxLength'] == 6
+
+    ser_prop = Model.model_json_schema(mode='serialization')['properties']['data']
+    assert ser_prop['minLength'] == 4
+    assert ser_prop['maxLength'] == 4
 
 
 def test_stdlib_types_config_propagation() -> None:
