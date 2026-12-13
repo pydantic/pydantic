@@ -307,6 +307,7 @@ class GenerateJsonSchema:
         #  the reference) so instead of failing altogether if we can't build a definition we
         # store the error raised and re-throw it if we end up needing that def
         self._core_defs_invalid_for_json_schema: dict[DefsRef, PydanticInvalidForJsonSchema] = {}
+        self._core_definitions: dict[CoreRef, CoreSchema] = {}
 
         # This changes to True after generating a schema, to prevent issues caused by accidental reuse
         # of a single instance of a schema generator
@@ -1490,12 +1491,81 @@ class GenerateJsonSchema:
 
         return json_schema
 
+    def _is_discriminator_present_on_all_choices(
+        self, alias: str, one_of_choices: list[JsonDict]
+    ) -> bool:
+        for choice in one_of_choices:
+            try:
+                choice = self.resolve_ref_schema(choice)
+            except RuntimeError as exc:
+                # TODO: fixme - this is a workaround for the fact that we can't always resolve refs
+                # for tagged union choices at this point in the schema gen process, we might need to do
+                # another pass at the end like we do for core schemas
+                self.emit_warning('skipped-discriminator', str(exc))
+                choice = {}
+            properties = choice.get('properties', {})
+            if not isinstance(properties, dict) or alias not in properties:
+                return False
+        return True
+
+    def _unwrap_choice_fields(self, choice: CoreSchema) -> dict[str, Any] | None:
+        while True:
+            schema_type = choice['type']
+            if schema_type == 'definition-ref':
+                ref = CoreRef(choice['schema_ref'])
+                if ref not in self._core_definitions:
+                    return None
+                choice = self._core_definitions[ref]
+            elif schema_type in {'default', 'nullable', 'function-after', 'function-before', 'function-wrap'}:
+                choice = choice['schema']  # type: ignore[typeddict-item]
+            elif schema_type == 'model':
+                inner = choice['schema']
+                return inner['fields'] if inner['type'] == 'model-fields' else None
+            elif schema_type == 'dataclass':
+                inner = choice['schema']
+                if inner['type'] == 'dataclass-args':
+                    return {f['name']: f for f in inner['fields']}
+                return None
+            elif schema_type == 'typed-dict':
+                return choice['fields']
+            else:
+                return None
+
     def _extract_discriminator(
         self, schema: core_schema.TaggedUnionSchema, one_of_choices: list[JsonDict]
     ) -> str | None:
         """Extract a compatible OpenAPI discriminator from the schema and one_of choices that end up in the final
         schema."""
         openapi_discriminator: str | None = None
+
+        if self.mode == 'serialization' and self.by_alias:
+            if isinstance(schema['discriminator'], str):
+                candidate_fields = [schema['discriminator']]
+            elif isinstance(schema['discriminator'], list):
+                candidate_fields = [
+                    p[0]
+                    for p in schema['discriminator']
+                    if isinstance(p, list) and len(p) == 1 and isinstance(p[0], str)
+                ]
+            else:
+                candidate_fields = []
+
+            for field_name in candidate_fields:
+                ser_aliases: set[str] = set()
+                for choice in schema['choices'].values():
+                    fields = self._unwrap_choice_fields(choice)
+                    if fields is None or field_name not in fields:
+                        ser_aliases.clear()
+                        break
+                    ser_alias = fields[field_name].get('serialization_alias', field_name)
+                    if not isinstance(ser_alias, str):
+                        ser_aliases.clear()
+                        break
+                    ser_aliases.add(ser_alias)
+                if len(ser_aliases) == 1:
+                    ser_alias = next(iter(ser_aliases))
+                    if self._is_discriminator_present_on_all_choices(ser_alias, one_of_choices):
+                        return ser_alias
 
         if isinstance(schema['discriminator'], str):
             return schema['discriminator']
@@ -1516,21 +1586,7 @@ class GenerateJsonSchema:
                 alias = alias_path[0]
                 if not isinstance(alias, str):
                     continue  # this means that the "alias" does not represent a field
-                alias_is_present_on_all_choices = True
-                for choice in one_of_choices:
-                    try:
-                        choice = self.resolve_ref_schema(choice)
-                    except RuntimeError as exc:
-                        # TODO: fixme - this is a workaround for the fact that we can't always resolve refs
-                        # for tagged union choices at this point in the schema gen process, we might need to do
-                        # another pass at the end like we do for core schemas
-                        self.emit_warning('skipped-discriminator', str(exc))
-                        choice = {}
-                    properties = choice.get('properties', {})
-                    if not isinstance(properties, dict) or alias not in properties:
-                        alias_is_present_on_all_choices = False
-                        break
-                if alias_is_present_on_all_choices:
+                if self._is_discriminator_present_on_all_choices(alias, one_of_choices):
                     openapi_discriminator = alias
                     break
         return openapi_discriminator
@@ -2319,6 +2375,8 @@ class GenerateJsonSchema:
             The generated JSON schema.
         """
         for definition in schema['definitions']:
+            if 'ref' in definition:
+                self._core_definitions[CoreRef(definition['ref'])] = definition
             try:
                 self.generate_inner(definition)
             except PydanticInvalidForJsonSchema as e:  # noqa: PERF203

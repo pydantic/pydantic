@@ -4794,6 +4794,48 @@ def test_alias_same():
     }
 
 
+def test_discriminator_serialization_alias():
+    class Cat(BaseModel):
+        pet_type: Literal['cat'] = Field(serialization_alias='petType')
+        meows: int
+
+    class Dog(BaseModel):
+        pet_type: Literal['dog'] = Field(serialization_alias='petType')
+        barks: float
+
+    class Household(BaseModel):
+        pet: Union[Cat, Dog] = Field(discriminator='pet_type')
+
+    ser_schema = Household.model_json_schema(mode='serialization')
+    assert ser_schema['properties']['pet']['discriminator'] == {
+        'propertyName': 'petType',
+        'mapping': {'cat': '#/$defs/Cat', 'dog': '#/$defs/Dog'},
+    }
+    assert Household.model_json_schema(mode='serialization', by_alias=False)['properties']['pet']['discriminator'][
+        'propertyName'
+    ] == 'pet_type'
+
+    class Circle(BaseModel):
+        shape_type: Literal['circle'] = Field(validation_alias='in_shape', serialization_alias='out_shape')
+        radius: float
+
+    class Square(BaseModel):
+        shape_type: Literal['square'] = Field(validation_alias='in_shape', serialization_alias='out_shape')
+        side: float
+
+    class Canvas(BaseModel):
+        shape: Union[Circle, Square] = Field(discriminator='shape_type')
+
+    assert Canvas.model_json_schema(mode='validation')['properties']['shape']['discriminator'] == {
+        'propertyName': 'in_shape',
+        'mapping': {'circle': '#/$defs/Circle', 'square': '#/$defs/Square'},
+    }
+    assert Canvas.model_json_schema(mode='serialization')['properties']['shape']['discriminator'] == {
+        'propertyName': 'out_shape',
+        'mapping': {'circle': '#/$defs/Circle', 'square': '#/$defs/Square'},
+    }
+
+
 def test_nested_python_dataclasses():
     """
     Test schema generation for nested python dataclasses
