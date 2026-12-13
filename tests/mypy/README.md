@@ -11,13 +11,13 @@ defined in [`modules/`](./modules/), using the configuration files from [`config
 
 The Mypy output is merged with the source file and saved in the [`outputs/`](./outputs/) folder.
 
-For instance, with the following file:
+For example, with `mypy-plugin.ini`, use `extra='forbid'` so the plugin rejects the unexpected argument `b`:
 
 ```python
 from pydantic import BaseModel
 
 
-class Model(BaseModel):
+class Model(BaseModel, extra='forbid'):
     a: int
 
 
@@ -30,7 +30,7 @@ The output will look like:
 from pydantic import BaseModel
 
 
-class Model(BaseModel):
+class Model(BaseModel, extra='forbid'):
     a: int
 
 
@@ -44,8 +44,10 @@ model = Model(a=1, b=2)
 
     ```python
     # modules/new_test.py
+    from pydantic import BaseModel
 
-    class Model(BaseModel):
+
+    class Model(BaseModel, extra='forbid'):
         a: int
 
 
@@ -60,11 +62,12 @@ model = Model(a=1, b=2)
         ...,
         # One-off cases
         *[
-                ('mypy-plugin.ini', 'custom_constructor.py'),
-                ('mypy-plugin.ini', 'config_conditional_extra.py'),
-                ...,
-                ('mypy-plugin.ini', 'new_test.py'),  # <-- new test added.
-            ]
+            ('mypy-plugin.ini', 'custom_constructor.py'),
+            ('mypy-plugin.ini', 'config_conditional_extra.py'),
+            ...,
+            ('mypy-plugin.ini', 'new_test.py'),  # <-- new test added.
+        ],
+    ]
     ```
 
 3. Run `make test-mypy-update`. It should create a new output with your new file.
