@@ -332,3 +332,12 @@ def test_to_snake(value: str, result: str) -> None:
 
 def test_to_camel_from_camel() -> None:
     assert to_camel('alreadyCamel') == 'alreadyCamel'
+
+
+def test_to_camel_long_lowercase_input_is_fast() -> None:
+    # Regression test: the fast-path regex used to backtrack quadratically on
+    # long lowercase inputs ending in a non-alphanumeric character (#14520).
+    snake = 'a' * 40_000 + '_'
+    start = time.perf_counter()
+    assert to_camel(snake) == snake
+    assert time.perf_counter() - start < 1.0
