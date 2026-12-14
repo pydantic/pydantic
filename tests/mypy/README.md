@@ -11,7 +11,7 @@ defined in [`modules/`](./modules/), using the configuration files from [`config
 
 The Mypy output is merged with the source file and saved in the [`outputs/`](./outputs/) folder.
 
-For example, with `mypy-plugin.ini`, use `extra='forbid'` so the plugin rejects the unexpected argument `b`:
+For instance, with the following file:
 
 ```python
 from pydantic import BaseModel
