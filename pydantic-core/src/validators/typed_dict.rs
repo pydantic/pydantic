@@ -362,6 +362,7 @@ impl Validator for TypedDictValidator {
                                                 }
                                             }
                                         }
+                                        Err(ValError::Omit) => {}
                                         Err(err) => return Err(err),
                                     }
                                 } else {

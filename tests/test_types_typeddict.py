@@ -17,6 +17,7 @@ from pydantic import (
     ConfigDict,
     Field,
     GetCoreSchemaHandler,
+    OnErrorOmit,
     PositiveInt,
     PydanticUserError,
     ValidationError,
@@ -1241,3 +1242,16 @@ def test_typeddict_validate_json_error_loc() -> None:
             'input': 'wrong',
         }
     ]
+
+
+def test_typeddict_extra_items_on_error_omit() -> None:
+    class TD(TypedDict, extra_items=OnErrorOmit[int]):
+        f: str
+
+    ta = TypeAdapter(TD)
+    assert ta.validate_python({'f': 'x', 'good': '1', 'bad': 'not_an_int'}) == {'f': 'x', 'good': 1}
+    assert ta.validate_json('{"f": "x", "good": "1", "bad": "not_an_int"}') == {'f': 'x', 'good': 1}
+
+    list_ta = TypeAdapter(list[TD])
+    assert list_ta.validate_python([{'f': 'x', 'good': '1', 'bad': 'not_an_int'}]) == [{'f': 'x', 'good': 1}]
+    assert list_ta.validate_json('[{"f": "x", "good": "1", "bad": "not_an_int"}]') == [{'f': 'x', 'good': 1}]
