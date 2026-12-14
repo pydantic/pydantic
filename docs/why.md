@@ -223,8 +223,7 @@ is compatible with [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html).
 By default, Pydantic is tolerant to common incorrect types and coerces data to the right type &mdash;
 e.g. a numeric string passed to an `int` field will be parsed as an `int`.
 
-Pydantic also has as [strict mode](concepts/strict_mode.md), where types are not coerced and a
-validation error is raised unless the input data exactly matches the expected schema.
+In [strict mode](concepts/strict_mode.md), passing the same numeric string to an `int` field raises a validation error.
 
 But strict mode would be pretty useless when validating JSON data since JSON doesn't have types matching
 many common Python types like [`datetime`][datetime.datetime], [`UUID`][uuid.UUID] or [`bytes`][].
@@ -264,7 +263,7 @@ implemented in Rust, it's also very performant.
         """
 
     m_json = Meeting.model_validate_json(
-        '{"when": "2020-01-01T12:00", "where": "home"}'
+        '{"when": "2020-01-01T12:00", "where": "home"}', strict=True
     )
     print(m_json)
     #> when=datetime.datetime(2020, 1, 1, 12, 0) where=b'home'
