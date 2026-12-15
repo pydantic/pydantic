@@ -72,6 +72,7 @@ from mypy.types import (
     Type,
     TypeOfAny,
     TypeType,
+    TypeVarId,
     TypeVarType,
     UnionType,
     get_proper_type,
@@ -974,12 +975,23 @@ class PydanticModelTransformer:
 
         args = args + [fields_set_argument] if is_root_model else [fields_set_argument] + args
 
+        info = self._cls.info
+        self_tvar_def = info.self_type or TypeVarType(
+            'Self',
+            f'{info.fullname}.Self',
+            id=TypeVarId(0),
+            values=[],
+            upper_bound=fill_typevars(info),
+            default=AnyType(TypeOfAny.from_omitted_generics),
+        )
         add_method(
             self._api,
             self._cls,
             'model_construct',
             args=args,
-            return_type=fill_typevars(self._cls.info),
+            return_type=self_tvar_def,
+            self_type=TypeType(self_tvar_def),
+            tvar_def=self_tvar_def,
             is_classmethod=True,
         )
 
