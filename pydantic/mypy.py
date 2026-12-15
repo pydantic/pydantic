@@ -44,6 +44,7 @@ from mypy.nodes import (
     TempNode,
     TypeAlias,
     TypeInfo,
+    TypeVarExpr,
     Var,
 )
 from mypy.options import Options
@@ -72,6 +73,7 @@ from mypy.types import (
     Type,
     TypeOfAny,
     TypeType,
+    TypeVarId,
     TypeVarType,
     UnionType,
     get_proper_type,
@@ -974,12 +976,37 @@ class PydanticModelTransformer:
 
         args = args + [fields_set_argument] if is_root_model else [fields_set_argument] + args
 
+        info = self._cls.info
+        upper_bound = fill_typevars(info)
+        # Mypy looks up this type variable during semantic analysis of the generated method.
+        # The hyphen keeps the name outside the namespace of Python identifiers.
+        self_tvar_name = '_PydanticSelf-model_construct'
+        self_tvar_fullname = f'{info.fullname}.{self_tvar_name}'
+        self_tvar_expr = TypeVarExpr(
+            self_tvar_name,
+            self_tvar_fullname,
+            [],
+            upper_bound,
+            AnyType(TypeOfAny.from_omitted_generics),
+        )
+        info.names[self_tvar_name] = SymbolTableNode(MDEF, self_tvar_expr)
+        self_tvar = TypeVarType(
+            self_tvar_name,
+            self_tvar_fullname,
+            id=TypeVarId(-1, namespace=f'{info.fullname}.model_construct'),
+            values=[],
+            upper_bound=upper_bound,
+            default=AnyType(TypeOfAny.from_omitted_generics),
+        )
+
         add_method(
             self._api,
             self._cls,
             'model_construct',
             args=args,
-            return_type=fill_typevars(self._cls.info),
+            return_type=self_tvar,
+            self_type=TypeType(self_tvar),
+            tvar_def=self_tvar,
             is_classmethod=True,
         )
 

@@ -1,7 +1,7 @@
 from dataclasses import InitVar
 from typing import Any, ClassVar, Generic, Optional, TypeVar, Union
 
-from typing_extensions import Self
+from typing_extensions import Self, assert_type
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, create_model, field_validator, model_validator
 from pydantic.dataclasses import dataclass
@@ -335,3 +335,25 @@ class Model5(BaseModel):
     my_field: str = Field(alias='my_alias')
 
 m5 = Model5(my_field='foo')
+
+
+TConstruct = TypeVar('TConstruct', bound='ConstructBase')
+
+
+class ConstructBase(BaseModel):
+    x: int = 1
+
+
+class ConstructSub(ConstructBase):
+    y: str = 'a'
+
+
+def construct_model(model_class: type[TConstruct]) -> TConstruct:
+    """https://github.com/pydantic/pydantic/issues/14556"""
+    return model_class.model_construct()
+
+
+assert_type(construct_model(ConstructBase), ConstructBase)
+assert_type(construct_model(ConstructSub), ConstructSub)
+assert_type(ConstructBase.model_construct(x=2), ConstructBase)
+assert_type(ConstructSub.model_construct(x=2, y='b'), ConstructSub)

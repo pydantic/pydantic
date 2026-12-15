@@ -82,3 +82,5 @@ class Foo(BaseModel, Generic[AnyBaseFoo]):
     pass  # intentionally empty
 
 assert_type(Foo[BaseFoo](), Foo[BaseFoo])
+assert_type(HistoryField[int].model_construct(value=1), HistoryField[int])
+assert_type(DomainType.model_construct(value=1), DomainType)
