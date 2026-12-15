@@ -308,6 +308,10 @@ class GenerateJsonSchema:
         # store the error raised and re-throw it if we end up needing that def
         self._core_defs_invalid_for_json_schema: dict[DefsRef, PydanticInvalidForJsonSchema] = {}
 
+        # Track TaggedUnionSchemas encountered in validation mode so defaulted discriminator
+        # properties can be marked required on their member schemas.
+        self._tagged_union_schemas: list[tuple[core_schema.TaggedUnionSchema, JsonSchemaValue]] = []
+
         # This changes to True after generating a schema, to prevent issues caused by accidental reuse
         # of a single instance of a schema generator
         self._used = False
@@ -381,9 +385,13 @@ class GenerateJsonSchema:
                 code='json-schema-already-used',
             )
 
+        pass1_roots: list[JsonSchemaValue] = []
         for _, mode, schema in inputs:
             self._mode = mode
-            self.generate_inner(schema)
+            pass1_roots.append(self.generate_inner(schema))
+
+        self._apply_tagged_union_discriminator_required(pass1_roots)
+        self._tagged_union_schemas.clear()
 
         definitions_remapping = self._build_definitions_remapping()
 
@@ -420,6 +428,7 @@ class GenerateJsonSchema:
             )
 
         json_schema: JsonSchemaValue = self.generate_inner(schema)
+        self._apply_tagged_union_discriminator_required([json_schema])
         json_ref_counts = self.get_json_ref_counts(json_schema)
 
         ref = cast(JsonRef, json_schema.get('$ref'))
@@ -1488,7 +1497,179 @@ class GenerateJsonSchema:
                 'mapping': {k: v.get('$ref', v) for k, v in generated.items()},
             }
 
+        if self.mode == 'validation':
+            self._tagged_union_schemas.append((schema, json_schema))
+
         return json_schema
+
+    @staticmethod
+    def _discriminator_candidate_properties(discriminator: Any) -> list[str]:
+        if isinstance(discriminator, str):
+            return [discriminator]
+        if isinstance(discriminator, list):
+            if len(discriminator) == 1 and isinstance(discriminator[0], str):
+                return [discriminator[0]]
+            return [
+                path[0]
+                for path in discriminator
+                if isinstance(path, list) and len(path) == 1 and isinstance(path[0], str)
+            ]
+        return []
+
+    @staticmethod
+    def _add_required_properties(schema: JsonSchemaValue, required_props: set[str]) -> None:
+        existing = schema.get('required', [])
+        missing = required_props - set(existing)
+        if not missing:
+            return
+        properties = schema.get('properties', {})
+        ordered = [k for k in properties if k in missing or k in existing]
+        extra = [k for k in existing if k not in properties]
+        # Append any remaining keys from missing that weren't in properties (unlikely, defensive)
+        rest = sorted(k for k in missing if k not in properties)
+        schema['required'] = ordered + extra + rest
+
+    def _apply_tagged_union_discriminator_required(self, roots: list[JsonSchemaValue]) -> None:
+        if not self._tagged_union_schemas:
+            return
+
+        total_ref_counts = self.get_json_ref_counts({'roots': roots})
+
+        # Track each leaf $ref choice slot across potentially nested unions:
+        # slot_id -> (choice_dict, json_ref, set_of_required_props, list_of_parent_union_schemas)
+        slot_props: dict[int, set[str]] = defaultdict(set)
+        slot_refs: dict[int, tuple[JsonSchemaValue, JsonRef, list[JsonSchemaValue]]] = {}
+
+        def _collect_from_choices(
+            choices: list[Any],
+            candidates: list[str],
+            union_js: JsonSchemaValue,
+            visited: set[int],
+        ) -> None:
+            for choice in choices:
+                if not isinstance(choice, dict) or id(choice) in visited:
+                    continue
+                visited.add(id(choice))
+                if '$ref' in choice:
+                    ref_str = choice['$ref']
+                    if not isinstance(ref_str, str):
+                        continue
+                    json_ref = JsonRef(ref_str)
+                    resolved = self.get_schema_from_definitions(json_ref)
+                    if resolved is None:
+                        continue
+                    properties = resolved.get('properties', {})
+                    if isinstance(properties, dict):
+                        prop = next((c for c in candidates if c in properties), None)
+                        if prop is not None:
+                            slot_id = id(choice)
+                            slot_props[slot_id].add(prop)
+                            if slot_id not in slot_refs:
+                                slot_refs[slot_id] = (choice, json_ref, [union_js])
+                            elif union_js not in slot_refs[slot_id][2]:
+                                slot_refs[slot_id][2].append(union_js)
+                else:
+                    nested_choices = []
+                    for key in ('oneOf', 'anyOf'):
+                        if isinstance(choice.get(key), list):
+                            nested_choices.extend(choice[key])
+                    if nested_choices:
+                        _collect_from_choices(nested_choices, candidates, union_js, visited)
+                    elif isinstance(choice.get('properties'), dict):
+                        prop = next((c for c in candidates if c in choice['properties']), None)
+                        if prop is not None:
+                            self._add_required_properties(choice, {prop})
+
+        for union_schema, union_js in self._tagged_union_schemas:
+            one_of = union_js.get('oneOf')
+            if not isinstance(one_of, list):
+                continue
+            candidates = self._discriminator_candidate_properties(union_schema.get('discriminator'))
+            if not candidates:
+                continue
+            _collect_from_choices(one_of, candidates, union_js, set())
+
+        # Count every {'$ref': json_ref} dict reachable from roots whose object id is NOT a union slot
+        non_union_refs: dict[JsonRef, int] = defaultdict(int)
+        visited_defs_for_count: set[DefsRef] = set()
+
+        def _count_non_union_refs(node: Any) -> None:
+            if isinstance(node, dict):
+                if '$ref' in node:
+                    ref_val = node['$ref']
+                    if not isinstance(ref_val, str):
+                        return
+                    jr = JsonRef(ref_val)
+                    if id(node) not in slot_refs:
+                        non_union_refs[jr] += 1
+                    defs_ref = self.json_to_defs_refs.get(jr)
+                    if defs_ref is not None and defs_ref not in visited_defs_for_count and defs_ref in self.definitions:
+                        visited_defs_for_count.add(defs_ref)
+                        _count_non_union_refs(self.definitions[defs_ref])
+                for k, v in node.items():
+                    if k == 'examples' and isinstance(v, list):
+                        continue
+                    _count_non_union_refs(v)
+            elif isinstance(node, list):
+                for item in node:
+                    _count_non_union_refs(item)
+
+        _count_non_union_refs(roots)
+
+        # Group slots by target JsonRef
+        ref_to_slots: dict[JsonRef, list[int]] = defaultdict(list)
+        for slot_id, (_, json_ref, _) in slot_refs.items():
+            ref_to_slots[json_ref].append(slot_id)
+
+        for json_ref, slot_ids in ref_to_slots.items():
+            defs_ref = self.json_to_defs_refs.get(json_ref)
+            if defs_ref is None or defs_ref not in self.definitions:
+                continue
+            orig_def = self.definitions[defs_ref]
+            existing_required = set(orig_def.get('required', []))
+
+            needed_groups: dict[frozenset[str], list[int]] = defaultdict(list)
+            for slot_id in slot_ids:
+                missing = frozenset(slot_props[slot_id] - existing_required)
+                if missing:
+                    needed_groups[missing].append(slot_id)
+
+            if not needed_groups:
+                continue
+
+            if len(needed_groups) == 1 and len(next(iter(needed_groups.values()))) == len(slot_ids) and non_union_refs[json_ref] == 0:
+                missing_props = next(iter(needed_groups.keys()))
+                self._add_required_properties(orig_def, set(missing_props))
+            else:
+                orig_alternatives = self._prioritized_defsref_choices.get(defs_ref, [defs_ref])
+                for missing_props, group_slot_ids in needed_groups.items():
+                    suffix = '_'.join(sorted(missing_props))
+                    variant_defs_ref = DefsRef(f'{defs_ref}-{suffix}')
+                    counter = 1
+                    while variant_defs_ref in self.definitions or variant_defs_ref in self._prioritized_defsref_choices:
+                        counter += 1
+                        variant_defs_ref = DefsRef(f'{defs_ref}-{suffix}_{counter}')
+
+                    variant_def = deepcopy(orig_def)
+                    self._add_required_properties(variant_def, set(missing_props))
+                    self.definitions[variant_defs_ref] = variant_def
+
+                    variant_json_ref = JsonRef(self.ref_template.format(model=variant_defs_ref))
+                    self.json_to_defs_refs[variant_json_ref] = variant_defs_ref
+                    self._prioritized_defsref_choices[variant_defs_ref] = [
+                        DefsRef(f'{alt}-{suffix}') if counter == 1 else DefsRef(f'{alt}-{suffix}_{counter}')
+                        for alt in orig_alternatives
+                    ]
+
+                    for slot_id in group_slot_ids:
+                        choice_dict, _, union_js_list = slot_refs[slot_id]
+                        choice_dict['$ref'] = variant_json_ref
+                        for union_js in union_js_list:
+                            disc = union_js.get('discriminator')
+                            if isinstance(disc, dict) and isinstance(disc.get('mapping'), dict):
+                                for tag_k, tag_v in disc['mapping'].items():
+                                    if tag_v == json_ref:
+                                        disc['mapping'][tag_k] = variant_json_ref
 
     def _extract_discriminator(
         self, schema: core_schema.TaggedUnionSchema, one_of_choices: list[JsonDict]

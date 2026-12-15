@@ -7952,3 +7952,78 @@ def test_nested_model_deduplication() -> None:
     assert 'Level1' in definitions
     assert 'Level1-Input' not in definitions
     assert 'Level1-Output' not in definitions
+
+
+def test_discriminated_union_defaulted_tag_required() -> None:
+    """https://github.com/pydantic/pydantic/issues/14558"""
+
+    class Cat(BaseModel):
+        pet_type: Literal['cat'] = 'cat'
+        meows: int
+
+    class Dog(BaseModel):
+        pet_type: Literal['dog'] = 'dog'
+        barks: float
+
+    class Owner(BaseModel):
+        pet: Annotated[Cat | Dog, Field(discriminator='pet_type')]
+
+    schema = Owner.model_json_schema()
+    assert schema['$defs']['Cat']['required'] == ['pet_type', 'meows']
+    assert schema['$defs']['Dog']['required'] == ['pet_type', 'barks']
+    assert 'Cat-pet_type' not in schema['$defs']
+
+    # Serialization schema does not require defaulted fields unless configured
+    ser_schema = Owner.model_json_schema(mode='serialization')
+    assert ser_schema['$defs']['Cat']['required'] == ['meows']
+    assert ser_schema['$defs']['Dog']['required'] == ['barks']
+
+    # When a union member is also used outside discriminated unions, keep its standalone definition optional
+    class MixedOwner(BaseModel):
+        pet: Annotated[Cat | Dog, Field(discriminator='pet_type')]
+        standalone_cat: Cat
+
+    mixed_schema = MixedOwner.model_json_schema()
+    assert mixed_schema['$defs']['Cat']['required'] == ['meows']
+    assert mixed_schema['$defs']['Cat-pet_type']['required'] == ['pet_type', 'meows']
+    assert mixed_schema['$defs']['Dog']['required'] == ['pet_type', 'barks']
+    assert mixed_schema['properties']['pet']['oneOf'] == [
+        {'$ref': '#/$defs/Cat-pet_type'},
+        {'$ref': '#/$defs/Dog'},
+    ]
+    assert mixed_schema['properties']['pet']['discriminator'] == {
+        'propertyName': 'pet_type',
+        'mapping': {'cat': '#/$defs/Cat-pet_type', 'dog': '#/$defs/Dog'},
+    }
+    assert mixed_schema['properties']['standalone_cat'] == {'$ref': '#/$defs/Cat'}
+
+
+def test_discriminated_union_defaulted_tag_nested_and_models_json_schema() -> None:
+    class BlackCat(BaseModel):
+        pet_type: Literal['cat'] = 'cat'
+        color: Literal['black'] = 'black'
+        meows: int
+
+    class WhiteCat(BaseModel):
+        pet_type: Literal['cat'] = 'cat'
+        color: Literal['white'] = 'white'
+        meows: int
+
+    class Dog(BaseModel):
+        pet_type: Literal['dog'] = 'dog'
+        barks: float
+
+    Cat = Annotated[BlackCat | WhiteCat, Field(discriminator='color')]
+
+    class Owner(BaseModel):
+        pet: Annotated[Cat | Dog, Field(discriminator='pet_type')]
+
+    schema = Owner.model_json_schema()
+    assert schema['$defs']['BlackCat']['required'] == ['pet_type', 'color', 'meows']
+    assert schema['$defs']['WhiteCat']['required'] == ['pet_type', 'color', 'meows']
+    assert schema['$defs']['Dog']['required'] == ['pet_type', 'barks']
+
+    schemas_map, defs = models_json_schema([(Owner, 'validation'), (Dog, 'validation')])
+    assert defs['$defs']['Dog']['required'] == ['barks']
+    assert defs['$defs']['Dog-pet_type']['required'] == ['pet_type', 'barks']
+    assert schemas_map[(Dog, 'validation')] == {'$ref': '#/$defs/Dog'}
