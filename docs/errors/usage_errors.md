@@ -797,6 +797,8 @@ except PydanticUserError as exc_info:
 Valid field serializer signatures are:
 
 ```python {test="skip" lint="skip" upgrade="skip"}
+from typing import Any
+
 from pydantic import FieldSerializationInfo, SerializerFunctionWrapHandler, field_serializer
 
 # an instance method with the default mode or `mode='plain'`
@@ -810,7 +812,7 @@ def ser_x(value: Any, info: FieldSerializationInfo): ...
 
 # equivalent to
 def ser_x(value: Any, info: FieldSerializationInfo): ...
-serializer('x')(ser_x)
+ser_x = field_serializer('x')(staticmethod(ser_x))
 
 # an instance method with `mode='wrap'`
 @field_serializer('x', mode='wrap')
@@ -823,7 +825,7 @@ def ser_x(value: Any, nxt: SerializerFunctionWrapHandler, info: FieldSerializati
 
 # equivalent to
 def ser_x(value: Any, nxt: SerializerFunctionWrapHandler, info: FieldSerializationInfo): ...
-serializer('x')(ser_x)
+ser_x = field_serializer('x', mode='wrap')(staticmethod(ser_x))
 
 # For all of these, you can also choose to omit the `info` argument, for example:
 @field_serializer('x')
