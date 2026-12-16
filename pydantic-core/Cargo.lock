@@ -283,12 +283,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "itoa"
-version = "1.0.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49f1f14873335454500d59611f1cf4a4b0f786f9ac11f4312a78e4cf2566695b"
-
-[[package]]
 name = "jiter"
 version = "0.19.0"
 source = "git+https://github.com/pydantic/jiter?rev=9a316f3a8e6708304848d65160f2bf6d52791b6a#9a316f3a8e6708304848d65160f2bf6d52791b6a"
@@ -446,7 +440,6 @@ dependencies = [
  "pyo3-build-config",
  "regex",
  "serde",
- "serde_json",
  "smallvec",
  "speedate",
  "strum",
@@ -588,19 +581,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.6",
-]
-
-[[package]]
-name = "serde_json"
-version = "1.0.154"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
-dependencies = [
- "itoa",
- "memchr",
- "serde",
- "serde_core",
- "zmij",
 ]
 
 [[package]]

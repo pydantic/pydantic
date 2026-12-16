@@ -14,8 +14,6 @@ use pyo3::{PyTraverseError, PyVisit};
 use serde::ser::{Error, SerializeMap, SerializeSeq};
 use serde::{Serialize, Serializer};
 
-use serde_json::ser::PrettyFormatter;
-
 use crate::build_tools::py_schema_error_type;
 use crate::errors::LocItem;
 use crate::get_pydantic_version;
@@ -305,31 +303,18 @@ impl ValidationError {
             None,
         );
         let mut state = SerializationState::new(config, WarningsMode::None, None, None, extra)?;
-        let mut serializer = ValidationErrorSerializer {
+        let serializer = ValidationErrorSerializer {
             py,
             line_errors: &self.line_errors,
             url_prefix: get_url_prefix(py, include_url),
             include_context,
             include_input,
-            state: &mut state,
+            state: RefCell::new(&mut state),
             input_type: &self.input_type,
         };
 
-        let writer: Vec<u8> = Vec::with_capacity(self.line_errors.len() * 200);
-        let bytes = match indent {
-            Some(indent) => {
-                let indent = vec![b' '; indent];
-                let formatter = PrettyFormatter::with_indent(&indent);
-                let mut ser = crate::serializers::ser::PythonSerializer::with_formatter(writer, formatter);
-                serializer.serialize(&mut ser).map_err(json_py_err)?;
-                ser.into_inner()
-            }
-            None => {
-                let mut ser = crate::serializers::ser::PythonSerializer::new(writer);
-                serializer.serialize(&mut ser).map_err(json_py_err)?;
-                ser.into_inner()
-            }
-        };
+        let bytes = crate::serializers::ser::to_json_vec(&serializer, indent, false, self.line_errors.len() * 200)
+            .map_err(json_py_err)?;
         let s = from_utf8(&bytes).map_err(json_py_err)?;
         Ok(PyString::new(py, s))
     }
@@ -548,15 +533,17 @@ struct ValidationErrorSerializer<'slf, 'py> {
     url_prefix: Option<&'py str>,
     include_context: bool,
     include_input: bool,
-    state: &'slf mut SerializationState<'py>,
+    /// `RefCell` as serializing takes `&self`, it is only ever borrowed once at a time.
+    state: RefCell<&'slf mut SerializationState<'py>>,
     input_type: &'py InputType,
 }
 
-impl ValidationErrorSerializer<'_, '_> {
-    fn serialize<S>(&mut self, serializer: S) -> Result<S::Ok, S::Error>
+impl Serialize for ValidationErrorSerializer<'_, '_> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
+        let mut state = self.state.borrow_mut();
         let mut seq = serializer.serialize_seq(Some(self.line_errors.len()))?;
         for line_error in self.line_errors {
             let line_s = PyLineErrorSerializer {
@@ -565,7 +552,7 @@ impl ValidationErrorSerializer<'_, '_> {
                 url_prefix: self.url_prefix,
                 include_context: self.include_context,
                 include_input: self.include_input,
-                state: RefCell::new(self.state),
+                state: RefCell::new(&mut **state),
                 input_type: self.input_type,
             };
             seq.serialize_element(&line_s)?;

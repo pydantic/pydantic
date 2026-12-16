@@ -32,7 +32,6 @@ regex = "1.13.1"
 lru = "0.19.2"
 strum = { version = "0.28", features = ["derive"] }
 strum_macros = "0.28"
-serde_json = { version = "1.0.151", features = ["arbitrary_precision"] }
 enum_dispatch = "0.3.13"
 serde = { version = "1.0.229", features = ["derive"] }
 speedate = "0.19.0"
