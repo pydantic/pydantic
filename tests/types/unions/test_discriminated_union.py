@@ -27,7 +27,7 @@ from pydantic import (
     field_validator,
 )
 from pydantic._internal._config import ConfigWrapper
-from pydantic._internal._discriminated_union import apply_discriminator
+from pydantic._internal._discriminated_union import MissingDefinitionForUnionRef, apply_discriminator
 from pydantic._internal._generate_schema import GenerateSchema
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from pydantic.errors import PydanticUserError
@@ -2600,3 +2600,105 @@ def test_union_tags_in_errors():
             'type': 'dict_type',
         },
     ]
+
+
+def test_discriminated_union_nullable_literal_field() -> None:
+    """https://github.com/pydantic/pydantic/issues/14563"""
+
+    class A(BaseModel):
+        kind: Literal['a'] | None
+
+    class B(BaseModel):
+        kind: Literal['b']
+
+    class C(BaseModel):
+        kind: Literal['c'] | Literal['c1'] | None
+
+    class D(BaseModel):
+        kind: Literal['d', None] | None
+
+    class Main(BaseModel):
+        item: A | B = Field(discriminator='kind')
+
+    assert isinstance(Main(item={'kind': 'a'}).item, A)
+    assert isinstance(Main(item={'kind': None}).item, A)
+    assert isinstance(Main(item={'kind': 'b'}).item, B)
+    assert Main.model_validate_json('{"item": {"kind": null}}').item == A(kind=None)
+
+    json_schema = Main.model_json_schema()
+    assert json_schema['properties']['item']['discriminator'] == {
+        'propertyName': 'kind',
+        'mapping': {'a': '#/$defs/A', 'null': '#/$defs/A', 'b': '#/$defs/B'},
+    }
+    assert json_schema['properties']['item']['oneOf'] == [{'$ref': '#/$defs/A'}, {'$ref': '#/$defs/B'}]
+
+    for union_cls in (C, D):
+        ta = TypeAdapter(Annotated[union_cls | B, Field(discriminator='kind')])
+        assert isinstance(ta.validate_python({'kind': None}), union_cls)
+        assert isinstance(ta.validate_python({'kind': 'b'}), B)
+
+    with pytest.raises(TypeError, match="Value None for discriminator 'kind' mapped to multiple choices"):
+        TypeAdapter(Annotated[A | C, Field(discriminator='kind')])
+
+
+def test_discriminated_union_definition_ref_field() -> None:
+    """https://github.com/pydantic/pydantic/issues/14563"""
+    TagA = TypeAliasType('TagA', Literal['a'])
+
+    class ModelA(BaseModel):
+        kind: TagA
+        other: TagA
+
+    class ModelB(BaseModel):
+        kind: Literal['b']
+
+    ta_model = TypeAdapter(Annotated[ModelA | ModelB, Field(discriminator='kind')])
+    assert isinstance(ta_model.validate_python({'kind': 'a', 'other': 'a'}), ModelA)
+    assert isinstance(ta_model.validate_python({'kind': 'b'}), ModelB)
+
+    class TDA(TypedDict):
+        kind: TagA
+
+    class TDB(TypedDict):
+        kind: Literal['b']
+
+    ta_td = TypeAdapter(Annotated[TDA | TDB, Field(discriminator='kind')])
+    assert ta_td.validate_python({'kind': 'a'}) == {'kind': 'a'}
+    assert ta_td.validate_python({'kind': 'b'}) == {'kind': 'b'}
+
+    class Action1(RootModel[Literal['action1']]):
+        pass
+
+    class Action2(RootModel[Literal['action2']]):
+        pass
+
+    class RootModelA(BaseModel):
+        action: Action1
+        other: Action1
+
+    class RootModelB(BaseModel):
+        action: Action2
+
+    ta_root = TypeAdapter(Annotated[RootModelA | RootModelB, Field(discriminator='action')])
+    assert isinstance(ta_root.validate_python({'action': 'action1', 'other': 'action1'}), RootModelA)
+    assert isinstance(ta_root.validate_python({'action': 'action2'}), RootModelB)
+
+
+def test_discriminated_union_definition_ref_field_errors() -> None:
+    td_missing = core_schema.typed_dict_schema(
+        {'kind': core_schema.typed_dict_field(core_schema.definition_reference_schema('missing-ref'))}
+    )
+    td_ok = core_schema.typed_dict_schema({'kind': core_schema.typed_dict_field(core_schema.literal_schema(['b']))})
+    with pytest.raises(MissingDefinitionForUnionRef, match="Missing definition for ref 'missing-ref'"):
+        apply_discriminator(core_schema.union_schema([td_missing, td_ok]), 'kind')
+
+    Rec = TypeAliasType('Rec', Literal['a'] | 'Rec')
+
+    class RecModel(BaseModel):
+        kind: Rec
+
+    class OtherModel(BaseModel):
+        kind: Literal['b']
+
+    with pytest.raises(PydanticUserError, match="Model 'RecModel' needs field 'kind' to be of type `Literal`"):
+        TypeAdapter(Annotated[RecModel | OtherModel, Field(discriminator='kind')])

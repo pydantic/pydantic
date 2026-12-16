@@ -450,15 +450,20 @@ class _ApplyInferredDiscriminator:
             )
         return self._infer_discriminator_values_for_inner_schema(field['schema'], source)
 
-    def _infer_discriminator_values_for_inner_schema(self, schema: core_schema.CoreSchema, source: str) -> list[Any]:
+    def _infer_discriminator_values_for_inner_schema(
+        self, schema: core_schema.CoreSchema, source: str, seen_refs: frozenset[str] = frozenset()
+    ) -> list[Any]:
         """When inferring discriminator values for a field, we typically extract the expected values from a literal
-        schema. This function does that, but also handles nested unions and defaults.
+        schema. This function does that, but also handles nested unions, nullables, definition-refs, and defaults.
         """
         match schema:
             case {'type': 'literal', 'expected': expected}:
                 return expected
             case {'type': 'none'}:
                 return [None]
+            case {'type': 'nullable', 'schema': inner_schema}:
+                values = self._infer_discriminator_values_for_inner_schema(inner_schema, source, seen_refs)
+                return values if None in values else [*values, None]
             case {'type': 'union', 'choices': choices}:
                 # Generally when multiple values are allowed they should be placed in a single `Literal`, but
                 # we add this case to handle the situation where a field is annotated as a `Union` of `Literal`s.
@@ -466,18 +471,29 @@ class _ApplyInferredDiscriminator:
                 values: list[Any] = []
                 for choice in choices:
                     choice_schema = choice[0] if isinstance(choice, tuple) else choice
-                    choice_values = self._infer_discriminator_values_for_inner_schema(choice_schema, source)
+                    choice_values = self._infer_discriminator_values_for_inner_schema(choice_schema, source, seen_refs)
                     values.extend(choice_values)
                 return values
             case {'type': 'default', 'schema': inner_schema}:
                 # This will happen if the field has a default value; we ignore it while extracting the discriminator values
-                return self._infer_discriminator_values_for_inner_schema(inner_schema, source)
+                return self._infer_discriminator_values_for_inner_schema(inner_schema, source, seen_refs)
             case {'type': 'function-after', 'schema': inner_schema}:
                 # After validators don't affect the discriminator values
-                return self._infer_discriminator_values_for_inner_schema(inner_schema, source)
+                return self._infer_discriminator_values_for_inner_schema(inner_schema, source, seen_refs)
             case {'type': 'model', 'root_model': True, 'schema': inner_schema}:
                 # Support RootModel[Literal[...]] as discriminator field type
-                return self._infer_discriminator_values_for_inner_schema(inner_schema, source)
+                return self._infer_discriminator_values_for_inner_schema(inner_schema, source, seen_refs)
+            case {'type': 'definition-ref', 'schema_ref': schema_ref}:
+                if schema_ref in seen_refs:
+                    raise PydanticUserError(
+                        f'{source} needs field {self.discriminator!r} to be of type `Literal`',
+                        code='discriminator-needs-literal',
+                    )
+                if schema_ref not in self.definitions:
+                    raise MissingDefinitionForUnionRef(schema_ref)
+                return self._infer_discriminator_values_for_inner_schema(
+                    self.definitions[schema_ref], source, seen_refs | {schema_ref}
+                )
             case {'type': 'function-before' | 'function-wrap' | 'function-plain' as schema_type}:
                 validator_type = repr(schema_type.split('-')[1])
                 raise PydanticUserError(
