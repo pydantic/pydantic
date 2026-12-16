@@ -335,3 +335,12 @@ class Model5(BaseModel):
     my_field: str = Field(alias='my_alias')
 
 m5 = Model5(my_field='foo')
+
+_TConstruct = TypeVar('_TConstruct', bound='Foo')
+
+
+def construct_from_typevar(model_class: type[_TConstruct]) -> _TConstruct:
+    return model_class.model_construct()
+
+
+construct_from_typevar(Foo)

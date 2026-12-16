@@ -345,3 +345,12 @@ class Model5(BaseModel):
 
 m5 = Model5(my_field='foo')
 # MYPY: error: Unexpected keyword argument "my_field" for "Model5"  [call-arg]
+
+_TConstruct = TypeVar('_TConstruct', bound='Foo')
+
+
+def construct_from_typevar(model_class: type[_TConstruct]) -> _TConstruct:
+    return model_class.model_construct()
+
+
+construct_from_typevar(Foo)
