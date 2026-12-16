@@ -833,7 +833,7 @@ Pydantic V1 that have changed in Pydantic V2, you can use a custom `schema_gener
 [`pydantic-settings`](https://github.com/pydantic/pydantic-settings).
 
 Also, the `parse_env_var` classmethod has been removed. So, you need to
-[customise settings sources](concepts/pydantic_settings.md#customise-settings-sources)
+[customise settings sources](concepts/pydantic_settings.md)
 to have your own parsing function.
 
 ### Color and Payment Card Numbers moved to `pydantic-extra-types`
