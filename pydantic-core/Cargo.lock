@@ -284,8 +284,9 @@ dependencies = [
 
 [[package]]
 name = "jiter"
-version = "0.19.0"
-source = "git+https://github.com/pydantic/jiter?rev=9a316f3a8e6708304848d65160f2bf6d52791b6a#9a316f3a8e6708304848d65160f2bf6d52791b6a"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "254c0926955d324b27ffe3d0633dc01f728afde877750ffa23d2b8d7c8d5cc52"
 dependencies = [
  "ahash",
  "lexical-parse-float",
