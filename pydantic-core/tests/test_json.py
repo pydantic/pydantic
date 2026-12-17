@@ -1,5 +1,5 @@
 import platform
-import sys
+import struct
 
 import pytest
 from dirty_equals import IsList
@@ -278,17 +278,18 @@ def test_json_bytes_hex_invalid():
 
 
 def test_to_json_indent_too_large():
-    # the indentation of the first item is more than can be allocated
+    # the indentation of the first item is more than can be allocated, `sys.maxsize` is less than that on GraalPy
+    indent = 2 ** (struct.calcsize('P') * 8 - 1) - 1
     with pytest.raises(MemoryError):
-        to_json([1], indent=sys.maxsize)
+        to_json([1], indent=indent)
     with pytest.raises(MemoryError):
-        to_json([1], indent=sys.maxsize, ensure_ascii=True)
+        to_json([1], indent=indent, ensure_ascii=True)
 
     s = SchemaSerializer(core_schema.any_schema())
     with pytest.raises(MemoryError):
-        s.to_json({'a': 1}, indent=sys.maxsize)
+        s.to_json({'a': 1}, indent=indent)
 
     with pytest.raises(ValidationError) as exc_info:
         SchemaValidator(core_schema.int_schema()).validate_python('x')
     with pytest.raises(MemoryError):
-        exc_info.value.json(indent=sys.maxsize)
+        exc_info.value.json(indent=indent)
