@@ -7,8 +7,6 @@ import pytest
 from dirty_equals import IsStr
 from pydantic_core import PydanticUndefined
 
-from pydantic.alias_generators import to_camel as to_camel_alias
-
 from pydantic import (
     AliasChoices,
     AliasGenerator,
@@ -20,6 +18,8 @@ from pydantic import (
     ValidationError,
     computed_field,
 )
+
+from pydantic.alias_generators import to_camel as to_camel_alias
 
 
 def test_alias_generator():
