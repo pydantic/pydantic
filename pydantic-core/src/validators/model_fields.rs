@@ -753,6 +753,7 @@ impl<'py> ModelFieldsValidationState<'_, '_, 'py> {
                             .into());
                         }
                         Ok(value) => Some(value),
+                        Err(ValError::Omit) => return Ok(()),
                         Err(ValError::LineErrors(line_errors)) => {
                             for err in line_errors {
                                 errors.push(err.with_outer_location(key_str));
@@ -767,6 +768,7 @@ impl<'py> ModelFieldsValidationState<'_, '_, 'py> {
                 let validated_value = if let Some(validator) = values_validator {
                     match validator.validate(py, value.borrow_input(), state) {
                         Ok(value) => value,
+                        Err(ValError::Omit) => return Ok(()),
                         Err(ValError::LineErrors(line_errors)) => {
                             for err in line_errors {
                                 errors.push(err.with_outer_location(key_str));
