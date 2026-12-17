@@ -21,10 +21,12 @@ from pydantic import (
     PlainSerializer,
     PlainValidator,
     RootModel,
+    SerializerFunctionWrapHandler,
     TypeAdapter,
     ValidationError,
     field_serializer,
     field_validator,
+    model_serializer,
 )
 from pydantic._internal._config import ConfigWrapper
 from pydantic._internal._discriminated_union import apply_discriminator
@@ -2640,3 +2642,107 @@ def test_discriminator_with_default_required_in_json_schema() -> None:
         'required': ['pet_type'],
     }
     assert 'required' not in ta.json_schema(mode='serialization')
+
+
+@pytest.mark.parametrize('exclude_kwarg', ['exclude_defaults', 'exclude_unset'])
+def test_discriminator_with_default_kept_when_dumping(exclude_kwarg: str) -> None:
+    """https://github.com/pydantic/pydantic/issues/6465"""
+
+    class Cat(BaseModel):
+        pet_type: Literal['cat'] = 'cat'
+        meows: int = 1
+
+    class Dog(BaseModel):
+        pet_type: Literal['dog'] = 'dog'
+        barks: float = 1.0
+
+    class Owner(BaseModel):
+        pets: list[Annotated[Cat | Dog, Field(discriminator='pet_type')]]
+        # Not part of a discriminated union:
+        cat: Cat
+
+    owner = Owner(pets=[Cat(), Dog()], cat=Cat())
+
+    dumped = owner.model_dump(**{exclude_kwarg: True})
+    assert dumped == {'pets': [{'pet_type': 'cat'}, {'pet_type': 'dog'}], 'cat': {}}
+    assert Owner.model_validate(dumped) == owner
+
+    dumped_json = owner.model_dump_json(**{exclude_kwarg: True})
+    assert dumped_json == '{"pets":[{"pet_type":"cat"},{"pet_type":"dog"}],"cat":{}}'
+    assert Owner.model_validate_json(dumped_json) == owner
+
+    # Explicitly excluding the discriminator is still possible:
+    assert owner.model_dump(exclude={'pets': {'__all__': {'pet_type'}}}, **{exclude_kwarg: True}) == {
+        'pets': [{}, {}],
+        'cat': {},
+    }
+
+
+def test_discriminator_with_default_kept_when_dumping_alias() -> None:
+    """https://github.com/pydantic/pydantic/issues/6465"""
+
+    class Inner(BaseModel):
+        pet_type: str = 'inner'
+
+    class Cat(BaseModel):
+        pet_type: Literal['cat'] = Field(default='cat', alias='petType')
+        inner: Inner = Inner()
+
+    class Dog(BaseModel):
+        pet_type: Literal['dog'] = Field(default='dog', alias='petType')
+
+    ta = TypeAdapter(Annotated[Cat | Dog, Field(discriminator='pet_type')])
+
+    assert ta.dump_python(Cat(), exclude_defaults=True, by_alias=True) == {'petType': 'cat'}
+    assert ta.dump_python(Cat(), exclude_defaults=True, by_alias=False) == {'pet_type': 'cat'}
+    # Fields of nested models with the same name as the discriminator can be excluded:
+    assert ta.dump_python(Cat(inner=Inner()), exclude_unset=True, by_alias=True) == {'petType': 'cat', 'inner': {}}
+
+
+def test_discriminator_with_default_kept_when_dumping_model_serializer() -> None:
+    """https://github.com/pydantic/pydantic/issues/6465"""
+
+    class Inner(BaseModel):
+        pet_type: str = 'inner'
+
+    class Cat(BaseModel):
+        pet_type: Literal['cat'] = 'cat'
+        inner: Inner = Inner()
+
+        @model_serializer(mode='wrap')
+        def ser_model(self, handler: SerializerFunctionWrapHandler) -> Any:
+            return {**handler(self), 'extra_inner': self.inner}
+
+    class Dog(BaseModel):
+        pet_type: Literal['dog'] = 'dog'
+        inner: Inner = Inner()
+
+        @model_serializer
+        def ser_model(self) -> Any:
+            return {'inner': self.inner}
+
+    ta = TypeAdapter(Annotated[Cat | Dog, Field(discriminator='pet_type')])
+
+    assert ta.dump_python(Cat(), exclude_defaults=True) == {'pet_type': 'cat', 'extra_inner': {}}
+    assert ta.dump_json(Cat(), exclude_defaults=True) == b'{"pet_type":"cat","extra_inner":{}}'
+    # The discriminator keys don't apply to the value returned by the serializer:
+    assert ta.dump_python(Dog(), exclude_defaults=True) == {'inner': {}}
+    assert ta.dump_json(Dog(), exclude_defaults=True) == b'{"inner":{}}'
+
+
+def test_discriminator_with_default_kept_when_dumping_dataclass() -> None:
+    """https://github.com/pydantic/pydantic/issues/6465"""
+
+    @pydantic_dataclass
+    class Cat:
+        pet_type: Literal['cat'] = 'cat'
+        meows: int = 1
+
+    @pydantic_dataclass
+    class Dog:
+        pet_type: Literal['dog'] = 'dog'
+
+    ta = TypeAdapter(Annotated[Cat | Dog, Field(discriminator='pet_type')])
+
+    assert ta.dump_python(Cat(), exclude_defaults=True) == {'pet_type': 'cat'}
+    assert TypeAdapter(Cat).dump_python(Cat(), exclude_defaults=True) == {}

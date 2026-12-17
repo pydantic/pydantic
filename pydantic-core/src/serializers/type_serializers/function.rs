@@ -217,15 +217,21 @@ macro_rules! function_type_serializer {
                 state: &mut SerializationState<'py>,
             ) -> PyResult<Py<PyAny>> {
                 let py = value.py();
+                let mut discriminator_keys = state.discriminator_keys.clone();
                 let (ret_serializer, v, include_exclude) = match self.call(value, state) {
                     // Filtering was done by the function, so drop include/exclude for the return serializer:
-                    Ok((true, v)) => (&*self.return_serializer, v, IncludeExclude::empty()),
+                    Ok((true, v)) => {
+                        // The returned value isn't the tagged union choice anymore:
+                        discriminator_keys = None;
+                        (&*self.return_serializer, v, IncludeExclude::empty())
+                    }
                     Ok((false, v)) => (self.get_fallback_serializer(), v, state.include_exclude()),
                     Err(err) => {
                         on_error(py, err, &self.function_name, state)?;
                         return infer_to_python(value, state);
                     }
                 };
+                let state = &mut state.scoped_set(|s| &mut s.discriminator_keys, discriminator_keys);
                 let state = &mut state.scoped_include_exclude(include_exclude);
                 ret_serializer.to_python(v.bind(py), state)
             }
@@ -236,15 +242,21 @@ macro_rules! function_type_serializer {
                 state: &mut SerializationState<'py>,
             ) -> PyResult<Cow<'a, str>> {
                 let py = key.py();
+                let mut discriminator_keys = state.discriminator_keys.clone();
                 let (ret_serializer, v, include_exclude) = match self.call(key, state) {
                     // Filtering was done by the function, so drop include/exclude for the return serializer:
-                    Ok((true, v)) => (&*self.return_serializer, v, IncludeExclude::empty()),
+                    Ok((true, v)) => {
+                        // The returned value isn't the tagged union choice anymore:
+                        discriminator_keys = None;
+                        (&*self.return_serializer, v, IncludeExclude::empty())
+                    }
                     Ok((false, v)) => (self.get_fallback_serializer(), v, state.include_exclude()),
                     Err(err) => {
                         on_error(py, err, &self.function_name, state)?;
                         return infer_json_key(key, state);
                     }
                 };
+                let state = &mut state.scoped_set(|s| &mut s.discriminator_keys, discriminator_keys);
                 let state = &mut state.scoped_include_exclude(include_exclude);
                 ret_serializer
                     .json_key(v.bind(py), state)
@@ -258,15 +270,21 @@ macro_rules! function_type_serializer {
                 state: &mut SerializationState<'py>,
             ) -> Result<S::Ok, S::Error> {
                 let py = value.py();
+                let mut discriminator_keys = state.discriminator_keys.clone();
                 let (ret_serializer, v, include_exclude) = match self.call(value, state) {
                     // Filtering was done by the function, so drop include/exclude for the return serializer:
-                    Ok((true, v)) => (&*self.return_serializer, v, IncludeExclude::empty()),
+                    Ok((true, v)) => {
+                        // The returned value isn't the tagged union choice anymore:
+                        discriminator_keys = None;
+                        (&*self.return_serializer, v, IncludeExclude::empty())
+                    }
                     Ok((false, v)) => (self.get_fallback_serializer(), v, state.include_exclude()),
                     Err(err) => {
                         on_error(py, err, &self.function_name, state).map_err(py_err_se_err)?;
                         return infer_serialize(value, serializer, state);
                     }
                 };
+                let state = &mut state.scoped_set(|s| &mut s.discriminator_keys, discriminator_keys);
                 let mut state = state.scoped_include_exclude(include_exclude);
                 ret_serializer.serde_serialize(v.bind(py), serializer, &mut state)
             }
