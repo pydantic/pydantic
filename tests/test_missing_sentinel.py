@@ -225,6 +225,7 @@ def test_missing_sentinel_discriminated_union() -> None:
     json_schema = Model.model_json_schema()
     tagged_union_json_schema = {
         'discriminator': {'mapping': {'cat': '#/$defs/Cat', 'dog': '#/$defs/Dog'}, 'propertyName': 'kind'},
+        'required': ['kind'],
         'oneOf': [{'$ref': '#/$defs/Cat'}, {'$ref': '#/$defs/Dog'}],
     }
     assert json_schema['properties'] == {
@@ -233,6 +234,7 @@ def test_missing_sentinel_discriminated_union() -> None:
         'pet3': {**tagged_union_json_schema, 'title': 'Pet3'},
         'pet4': {
             'discriminator': {'mapping': {'cat': '#/$defs/MissingCat', 'dog': '#/$defs/Dog'}, 'propertyName': 'kind'},
+            'required': ['kind'],
             'oneOf': [{'$ref': '#/$defs/MissingCat'}, {'$ref': '#/$defs/Dog'}],
             'title': 'Pet4',
         },
