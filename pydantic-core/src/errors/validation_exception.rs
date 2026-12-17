@@ -314,7 +314,7 @@ impl ValidationError {
         };
 
         let bytes = crate::serializers::ser::to_json_vec(&serializer, indent, false, self.line_errors.len() * 200)
-            .map_err(json_py_err)?;
+            .map_err(|error| error.memory_error().unwrap_or_else(|| json_py_err(error)))?;
         let s = from_utf8(&bytes).map_err(json_py_err)?;
         Ok(PyString::new(py, s))
     }
