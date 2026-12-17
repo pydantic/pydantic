@@ -974,12 +974,15 @@ class PydanticModelTransformer:
 
         args = args + [fields_set_argument] if is_root_model else [fields_set_argument] + args
 
+        self_tvar = self._cls.info.self_type
         add_method(
             self._api,
             self._cls,
             'model_construct',
             args=args,
-            return_type=fill_typevars(self._cls.info),
+            return_type=self_tvar or fill_typevars(self._cls.info),
+            self_type=TypeType(self_tvar) if self_tvar is not None else None,
+            tvar_def=self_tvar,
             is_classmethod=True,
         )
 

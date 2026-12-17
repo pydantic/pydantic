@@ -82,3 +82,13 @@ class Foo(BaseModel, Generic[AnyBaseFoo]):
     pass  # intentionally empty
 
 assert_type(Foo[BaseFoo](), Foo[BaseFoo])
+
+
+_ConstructT = TypeVar("_ConstructT", bound=BaseModel)
+
+
+def construct_via_typevar(model_class: type[_ConstructT]) -> _ConstructT:
+    return model_class.model_construct()
+
+
+assert_type(construct_via_typevar(Foo[BaseFoo]), Foo[BaseFoo])
