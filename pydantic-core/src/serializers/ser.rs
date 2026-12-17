@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 use std::str::from_utf8;
 
-use jiter::{CompactFormat, JsonBuffer, JsonFormat, JsonWriter, PrettyFormat};
+use jiter::{CompactFormat, JsonBuffer, JsonFormat, JsonWriter};
 use serde::ser::{Impossible, SerializeStruct as _};
 use serde::{Serialize, Serializer};
 
@@ -16,7 +16,7 @@ type Result<T> = std::result::Result<T, PythonSerializerError>;
 /// - `value`: the value to serialize
 /// - `indent`: the number of spaces each level of nesting is indented by, `None` for compact JSON
 /// - `ensure_ascii`: whether non-ASCII characters are written as `\uXXXX` escapes
-/// - `capacity`: the size to allocate for the JSON up front
+/// - `capacity`: the size the JSON is expected to be
 pub fn to_json_vec<T: Serialize + ?Sized>(
     value: &T,
     indent: Option<usize>,
@@ -27,20 +27,17 @@ pub fn to_json_vec<T: Serialize + ?Sized>(
     // a `JsonWriter` keeps this many bytes ahead of the JSON it has written
     json.try_reserve(capacity.saturating_add(<Vec<u8> as JsonBuffer>::ROOM))?;
     match indent {
-        Some(indent) => {
-            let mut ser = PythonSerializer::pretty(&mut json, indent);
-            let result = value.serialize(&mut ser);
-            ser.finish();
-            result?;
-        }
-        None => {
-            let mut ser = PythonSerializer::new(&mut json);
-            let result = value.serialize(&mut ser);
-            ser.finish();
-            result?;
-        }
+        None => serialize(value, JsonWriter::new(&mut json))?,
+        Some(indent) => serialize(value, JsonWriter::pretty(&mut json, indent))?,
     }
     if ensure_ascii { escape_non_ascii(json) } else { Ok(json) }
+}
+
+fn serialize<T: Serialize + ?Sized, F: JsonFormat>(value: &T, writer: JsonWriter<'_, F>) -> Result<()> {
+    let mut ser = PythonSerializer { writer };
+    let result = value.serialize(&mut ser);
+    ser.writer.finish();
+    result
 }
 
 /// A JSON number written as it is given, for numbers which no primitive type holds.
@@ -68,30 +65,7 @@ pub struct PythonSerializer<'a, F = CompactFormat> {
     writer: JsonWriter<'a, F>,
 }
 
-impl<'a> PythonSerializer<'a> {
-    /// Create a serializer which appends compact JSON to `buf`.
-    pub fn new(buf: &'a mut Vec<u8>) -> Self {
-        Self {
-            writer: JsonWriter::new(buf),
-        }
-    }
-}
-
-impl<'a> PythonSerializer<'a, PrettyFormat> {
-    /// Create a serializer which appends JSON indented by `indent` spaces to `buf`.
-    pub fn pretty(buf: &'a mut Vec<u8>, indent: usize) -> Self {
-        Self {
-            writer: JsonWriter::pretty(buf, indent),
-        }
-    }
-}
-
 impl<F: JsonFormat> PythonSerializer<'_, F> {
-    /// Leave the buffer holding the JSON written, this has to be called once the value is serialized.
-    pub fn finish(self) {
-        self.writer.finish();
-    }
-
     fn write_non_finite(&mut self, nan: bool, negative: bool) -> Result<()> {
         self.writer.write_raw(if nan {
             "NaN"
@@ -102,109 +76,106 @@ impl<F: JsonFormat> PythonSerializer<'_, F> {
         })?;
         Ok(())
     }
+
+    /// Start an array or object, which gets a writer of its own, see [`JsonWriter::nested`].
+    #[inline]
+    fn compound(&mut self, state: State) -> Compound<'_, F> {
+        let (writer, parent) = self.writer.split();
+        Compound {
+            parent,
+            ser: PythonSerializer { writer },
+            state,
+        }
+    }
 }
 
-impl<'a, 'b, F: JsonFormat> Serializer for &'a mut PythonSerializer<'b, F> {
+impl<'a, F: JsonFormat> Serializer for &'a mut PythonSerializer<'_, F> {
     type Ok = ();
     type Error = PythonSerializerError;
 
-    type SerializeSeq = Compound<'a, 'b, F>;
-    type SerializeTuple = Compound<'a, 'b, F>;
-    type SerializeTupleStruct = Compound<'a, 'b, F>;
-    type SerializeTupleVariant = Compound<'a, 'b, F>;
-    type SerializeMap = Compound<'a, 'b, F>;
-    type SerializeStruct = Compound<'a, 'b, F>;
-    type SerializeStructVariant = Compound<'a, 'b, F>;
+    type SerializeSeq = Compound<'a, F>;
+    type SerializeTuple = Compound<'a, F>;
+    type SerializeTupleStruct = Compound<'a, F>;
+    type SerializeTupleVariant = Compound<'a, F>;
+    type SerializeMap = Compound<'a, F>;
+    type SerializeStruct = Compound<'a, F>;
+    type SerializeStructVariant = Compound<'a, F>;
 
     #[inline]
     fn serialize_bool(self, value: bool) -> Result<()> {
-        self.writer.write_bool(value)?;
-        Ok(())
+        Ok(self.writer.write_bool(value)?)
     }
 
     #[inline]
     fn serialize_i8(self, value: i8) -> Result<()> {
-        self.writer.write_i64(value.into())?;
-        Ok(())
+        Ok(self.writer.write_i64(value.into())?)
     }
 
     #[inline]
     fn serialize_i16(self, value: i16) -> Result<()> {
-        self.writer.write_i64(value.into())?;
-        Ok(())
+        Ok(self.writer.write_i64(value.into())?)
     }
 
     #[inline]
     fn serialize_i32(self, value: i32) -> Result<()> {
-        self.writer.write_i64(value.into())?;
-        Ok(())
+        Ok(self.writer.write_i64(value.into())?)
     }
 
     #[inline]
     fn serialize_i64(self, value: i64) -> Result<()> {
-        self.writer.write_i64(value)?;
-        Ok(())
+        Ok(self.writer.write_i64(value)?)
     }
 
     #[inline]
     fn serialize_u8(self, value: u8) -> Result<()> {
-        self.writer.write_u64(value.into())?;
-        Ok(())
+        Ok(self.writer.write_u64(value.into())?)
     }
 
     #[inline]
     fn serialize_u16(self, value: u16) -> Result<()> {
-        self.writer.write_u64(value.into())?;
-        Ok(())
+        Ok(self.writer.write_u64(value.into())?)
     }
 
     #[inline]
     fn serialize_u32(self, value: u32) -> Result<()> {
-        self.writer.write_u64(value.into())?;
-        Ok(())
+        Ok(self.writer.write_u64(value.into())?)
     }
 
     #[inline]
     fn serialize_u64(self, value: u64) -> Result<()> {
-        self.writer.write_u64(value)?;
-        Ok(())
+        Ok(self.writer.write_u64(value)?)
     }
 
     fn serialize_u128(self, value: u128) -> Result<()> {
-        self.writer.write_u128(value)?;
-        Ok(())
+        Ok(self.writer.write_u128(value)?)
     }
 
     #[inline]
     fn serialize_f32(self, value: f32) -> Result<()> {
         if value.is_finite() {
-            self.writer.write_f32(value)?;
+            Ok(self.writer.write_f32(value)?)
         } else {
-            self.write_non_finite(value.is_nan(), value.is_sign_negative())?;
+            self.write_non_finite(value.is_nan(), value.is_sign_negative())
         }
-        Ok(())
     }
 
     #[inline]
     fn serialize_f64(self, value: f64) -> Result<()> {
         if value.is_finite() {
-            self.writer.write_f64(value)?;
+            Ok(self.writer.write_f64(value)?)
         } else {
-            self.write_non_finite(value.is_nan(), value.is_sign_negative())?;
+            self.write_non_finite(value.is_nan(), value.is_sign_negative())
         }
-        Ok(())
     }
 
     #[inline]
     fn serialize_char(self, value: char) -> Result<()> {
-        self.writer.write_str(value.encode_utf8(&mut [0; 4]))?;
-        Ok(())
+        Ok(self.writer.write_str(value.encode_utf8(&mut [0; 4]))?)
     }
 
     #[inline]
     fn serialize_str(self, value: &str) -> Result<()> {
-        self.writer.write_str(value)?;
-        Ok(())
+        Ok(self.writer.write_str(value)?)
     }
 
     fn serialize_bytes(self, value: &[u8]) -> Result<()> {
@@ -212,14 +183,12 @@ impl<'a, 'b, F: JsonFormat> Serializer for &'a mut PythonSerializer<'b, F> {
         for byte in value {
             self.writer.write_u64((*byte).into())?;
         }
-        self.writer.end_array()?;
-        Ok(())
+        Ok(self.writer.end_array()?)
     }
 
     #[inline]
     fn serialize_none(self) -> Result<()> {
-        self.writer.write_null()?;
-        Ok(())
+        Ok(self.writer.write_null()?)
     }
 
     #[inline]
@@ -229,20 +198,17 @@ impl<'a, 'b, F: JsonFormat> Serializer for &'a mut PythonSerializer<'b, F> {
 
     #[inline]
     fn serialize_unit(self) -> Result<()> {
-        self.writer.write_null()?;
-        Ok(())
+        Ok(self.writer.write_null()?)
     }
 
     #[inline]
     fn serialize_unit_struct(self, _name: &'static str) -> Result<()> {
-        self.writer.write_null()?;
-        Ok(())
+        Ok(self.writer.write_null()?)
     }
 
     #[inline]
     fn serialize_unit_variant(self, _name: &'static str, _variant_index: u32, variant: &'static str) -> Result<()> {
-        self.writer.write_str(variant)?;
-        Ok(())
+        Ok(self.writer.write_str(variant)?)
     }
 
     #[inline]
@@ -260,14 +226,14 @@ impl<'a, 'b, F: JsonFormat> Serializer for &'a mut PythonSerializer<'b, F> {
         self.writer.start_object()?;
         self.writer.write_key(variant)?;
         value.serialize(&mut *self)?;
-        self.writer.end_object_of(false)?;
-        Ok(())
+        Ok(self.writer.end_object_of(false)?)
     }
 
     #[inline]
     fn serialize_seq(self, _len: Option<usize>) -> Result<Self::SerializeSeq> {
-        self.writer.start_array()?;
-        Ok(Compound::Container { ser: self, empty: true })
+        let mut compound = self.compound(State::Empty);
+        compound.ser.writer.start_array()?;
+        Ok(compound)
     }
 
     #[inline]
@@ -285,23 +251,26 @@ impl<'a, 'b, F: JsonFormat> Serializer for &'a mut PythonSerializer<'b, F> {
         _name: &'static str,
         _variant_index: u32,
         variant: &'static str,
-        len: usize,
+        _len: usize,
     ) -> Result<Self::SerializeTupleVariant> {
-        self.writer.start_object()?;
-        self.writer.write_key(variant)?;
-        self.serialize_seq(Some(len))
+        let mut compound = self.compound(State::Empty);
+        compound.ser.writer.start_object()?;
+        compound.ser.writer.write_key(variant)?;
+        compound.ser.writer.start_array()?;
+        Ok(compound)
     }
 
     #[inline]
     fn serialize_map(self, _len: Option<usize>) -> Result<Self::SerializeMap> {
-        self.writer.start_object()?;
-        Ok(Compound::Container { ser: self, empty: true })
+        let mut compound = self.compound(State::Empty);
+        compound.ser.writer.start_object()?;
+        Ok(compound)
     }
 
     #[inline]
     fn serialize_struct(self, name: &'static str, len: usize) -> Result<Self::SerializeStruct> {
         match name {
-            NUMBER_TOKEN => Ok(Compound::Number { ser: self }),
+            NUMBER_TOKEN => Ok(self.compound(State::Number)),
             _ => self.serialize_map(Some(len)),
         }
     }
@@ -311,39 +280,62 @@ impl<'a, 'b, F: JsonFormat> Serializer for &'a mut PythonSerializer<'b, F> {
         _name: &'static str,
         _variant_index: u32,
         variant: &'static str,
-        len: usize,
+        _len: usize,
     ) -> Result<Self::SerializeStructVariant> {
-        self.writer.start_object()?;
-        self.writer.write_key(variant)?;
-        self.serialize_map(Some(len))
+        let mut compound = self.compound(State::Empty);
+        compound.ser.writer.start_object()?;
+        compound.ser.writer.write_key(variant)?;
+        compound.ser.writer.start_object()?;
+        Ok(compound)
     }
 }
 
-pub enum Compound<'a, 'b, F> {
-    /// An array or object being written.
-    Container {
-        ser: &'a mut PythonSerializer<'b, F>,
-        /// Whether nothing has been written in it yet.
-        empty: bool,
-    },
-    /// A [`RawNumber`].
-    Number { ser: &'a mut PythonSerializer<'b, F> },
+/// An array or object being written, or a [`RawNumber`].
+pub struct Compound<'a, F> {
+    /// Where the position of `ser` is put when it is done, for the serializer this came from.
+    parent: &'a mut usize,
+    ser: PythonSerializer<'a, F>,
+    state: State,
 }
 
-impl<F: JsonFormat> Compound<'_, '_, F> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    /// An array or object in which nothing has been written.
+    Empty,
+    /// An array or object in which something has been written.
+    Rest,
+    /// A [`RawNumber`].
+    Number,
+}
+
+impl<F: JsonFormat> Compound<'_, F> {
     #[inline]
     fn element<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<()> {
-        match self {
-            Compound::Container { ser, empty } => {
-                *empty = false;
-                value.serialize(&mut **ser)
-            }
-            Compound::Number { .. } => unreachable!(),
-        }
+        self.state = State::Rest;
+        value.serialize(&mut self.ser)
+    }
+
+    #[inline]
+    fn end_array(mut self) -> Result<()> {
+        self.ser.writer.end_array_of(self.state == State::Empty)?;
+        self.finish();
+        Ok(())
+    }
+
+    #[inline]
+    fn end_object(mut self) -> Result<()> {
+        self.ser.writer.end_object_of(self.state == State::Empty)?;
+        self.finish();
+        Ok(())
+    }
+
+    #[inline]
+    fn finish(self) {
+        *self.parent = self.ser.writer.position();
     }
 }
 
-impl<F: JsonFormat> serde::ser::SerializeSeq for Compound<'_, '_, F> {
+impl<F: JsonFormat> serde::ser::SerializeSeq for Compound<'_, F> {
     type Ok = ();
     type Error = PythonSerializerError;
 
@@ -354,17 +346,11 @@ impl<F: JsonFormat> serde::ser::SerializeSeq for Compound<'_, '_, F> {
 
     #[inline]
     fn end(self) -> Result<()> {
-        match self {
-            Compound::Container { ser, empty } => {
-                ser.writer.end_array_of(empty)?;
-                Ok(())
-            }
-            Compound::Number { .. } => unreachable!(),
-        }
+        self.end_array()
     }
 }
 
-impl<F: JsonFormat> serde::ser::SerializeTuple for Compound<'_, '_, F> {
+impl<F: JsonFormat> serde::ser::SerializeTuple for Compound<'_, F> {
     type Ok = ();
     type Error = PythonSerializerError;
 
@@ -375,11 +361,11 @@ impl<F: JsonFormat> serde::ser::SerializeTuple for Compound<'_, '_, F> {
 
     #[inline]
     fn end(self) -> Result<()> {
-        serde::ser::SerializeSeq::end(self)
+        self.end_array()
     }
 }
 
-impl<F: JsonFormat> serde::ser::SerializeTupleStruct for Compound<'_, '_, F> {
+impl<F: JsonFormat> serde::ser::SerializeTupleStruct for Compound<'_, F> {
     type Ok = ();
     type Error = PythonSerializerError;
 
@@ -390,11 +376,11 @@ impl<F: JsonFormat> serde::ser::SerializeTupleStruct for Compound<'_, '_, F> {
 
     #[inline]
     fn end(self) -> Result<()> {
-        serde::ser::SerializeSeq::end(self)
+        self.end_array()
     }
 }
 
-impl<F: JsonFormat> serde::ser::SerializeTupleVariant for Compound<'_, '_, F> {
+impl<F: JsonFormat> serde::ser::SerializeTupleVariant for Compound<'_, F> {
     type Ok = ();
     type Error = PythonSerializerError;
 
@@ -404,106 +390,82 @@ impl<F: JsonFormat> serde::ser::SerializeTupleVariant for Compound<'_, '_, F> {
     }
 
     #[inline]
-    fn end(self) -> Result<()> {
-        match self {
-            Compound::Container { ser, empty } => {
-                ser.writer.end_array_of(empty)?;
-                ser.writer.end_object_of(false)?;
-                Ok(())
-            }
-            Compound::Number { .. } => unreachable!(),
-        }
+    fn end(mut self) -> Result<()> {
+        self.ser.writer.end_array_of(self.state == State::Empty)?;
+        self.ser.writer.end_object_of(false)?;
+        self.finish();
+        Ok(())
     }
 }
 
-impl<F: JsonFormat> serde::ser::SerializeMap for Compound<'_, '_, F> {
+impl<F: JsonFormat> serde::ser::SerializeMap for Compound<'_, F> {
     type Ok = ();
     type Error = PythonSerializerError;
 
     #[inline]
     fn serialize_key<T: Serialize + ?Sized>(&mut self, key: &T) -> Result<()> {
-        match self {
-            Compound::Container { ser, empty } => {
-                *empty = false;
-                key.serialize(MapKeySerializer { ser })
-            }
-            Compound::Number { .. } => unreachable!(),
-        }
+        self.state = State::Rest;
+        key.serialize(MapKeySerializer { ser: &mut self.ser })
     }
 
     #[inline]
     fn serialize_value<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<()> {
-        match self {
-            Compound::Container { ser, .. } => value.serialize(&mut **ser),
-            Compound::Number { .. } => unreachable!(),
-        }
+        value.serialize(&mut self.ser)
     }
 
     #[inline]
     fn end(self) -> Result<()> {
-        match self {
-            Compound::Container { ser, empty } => {
-                ser.writer.end_object_of(empty)?;
-                Ok(())
-            }
-            Compound::Number { .. } => unreachable!(),
-        }
+        self.end_object()
     }
 }
 
-impl<F: JsonFormat> serde::ser::SerializeStruct for Compound<'_, '_, F> {
+impl<F: JsonFormat> serde::ser::SerializeStruct for Compound<'_, F> {
     type Ok = ();
     type Error = PythonSerializerError;
 
     #[inline]
     fn serialize_field<T: Serialize + ?Sized>(&mut self, key: &'static str, value: &T) -> Result<()> {
-        match self {
-            Compound::Container { ser, empty } => {
-                *empty = false;
-                ser.writer.write_key(key)?;
-                value.serialize(&mut **ser)
+        if self.state == State::Number {
+            if key == NUMBER_TOKEN {
+                value.serialize(NumberStrEmitter(&mut self.ser))
+            } else {
+                Err(invalid_number())
             }
-            Compound::Number { ser } => {
-                if key == NUMBER_TOKEN {
-                    value.serialize(NumberStrEmitter(ser))
-                } else {
-                    Err(invalid_number())
-                }
-            }
+        } else {
+            self.state = State::Rest;
+            self.ser.writer.write_key(key)?;
+            value.serialize(&mut self.ser)
         }
     }
 
     #[inline]
     fn end(self) -> Result<()> {
-        match self {
-            Compound::Container { .. } => serde::ser::SerializeMap::end(self),
-            Compound::Number { .. } => Ok(()),
+        if self.state == State::Number {
+            self.finish();
+            Ok(())
+        } else {
+            self.end_object()
         }
     }
 }
 
-impl<F: JsonFormat> serde::ser::SerializeStructVariant for Compound<'_, '_, F> {
+impl<F: JsonFormat> serde::ser::SerializeStructVariant for Compound<'_, F> {
     type Ok = ();
     type Error = PythonSerializerError;
 
     #[inline]
     fn serialize_field<T: Serialize + ?Sized>(&mut self, key: &'static str, value: &T) -> Result<()> {
-        match self {
-            Compound::Container { .. } => serde::ser::SerializeStruct::serialize_field(self, key, value),
-            Compound::Number { .. } => unreachable!(),
-        }
+        self.state = State::Rest;
+        self.ser.writer.write_key(key)?;
+        value.serialize(&mut self.ser)
     }
 
     #[inline]
-    fn end(self) -> Result<()> {
-        match self {
-            Compound::Container { ser, empty } => {
-                ser.writer.end_object_of(empty)?;
-                ser.writer.end_object_of(false)?;
-                Ok(())
-            }
-            Compound::Number { .. } => unreachable!(),
-        }
+    fn end(mut self) -> Result<()> {
+        self.ser.writer.end_object_of(self.state == State::Empty)?;
+        self.ser.writer.end_object_of(false)?;
+        self.finish();
+        Ok(())
     }
 }
 
