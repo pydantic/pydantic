@@ -1,7 +1,4 @@
-use std::fmt::Write as _;
-use std::str::from_utf8;
-
-use jiter::{CompactFormat, JsonBuffer, JsonFormat, JsonWriter};
+use jiter::{CompactFormat, CustomFormat, JsonBuffer, JsonFormat, JsonWriter};
 use serde::ser::{Impossible, SerializeStruct as _};
 use serde::{Serialize, Serializer};
 
@@ -26,11 +23,25 @@ pub fn to_json_vec<T: Serialize + ?Sized>(
     let mut json = Vec::new();
     // a `JsonWriter` keeps this many bytes ahead of the JSON it has written
     json.try_reserve(capacity.saturating_add(<Vec<u8> as JsonBuffer>::ROOM))?;
-    match indent {
-        None => serialize(value, JsonWriter::new(&mut json))?,
-        Some(indent) => serialize(value, JsonWriter::pretty(&mut json, indent))?,
+    match (indent, ensure_ascii) {
+        (None, false) => serialize(value, JsonWriter::new(&mut json))?,
+        (Some(indent), false) => serialize(value, JsonWriter::pretty(&mut json, indent))?,
+        (None, true) => {
+            let format = CustomFormat::new().ensure_ascii(true);
+            serialize(value, JsonWriter::with_format(&mut json, format))?;
+        }
+        (Some(indent), true) => {
+            let mut spaces = String::new();
+            spaces.try_reserve_exact(indent)?;
+            spaces.extend(std::iter::repeat_n(' ', indent));
+            let format = CustomFormat::new()
+                .separators(",", ": ")
+                .indent(&spaces)
+                .ensure_ascii(true);
+            serialize(value, JsonWriter::with_format(&mut json, format))?;
+        }
     }
-    if ensure_ascii { escape_non_ascii(json) } else { Ok(json) }
+    Ok(json)
 }
 
 fn serialize<T: Serialize + ?Sized, F: JsonFormat>(value: &T, writer: JsonWriter<'_, F>) -> Result<()> {
@@ -467,33 +478,6 @@ impl<F: JsonFormat> serde::ser::SerializeStructVariant for Compound<'_, F> {
         self.finish();
         Ok(())
     }
-}
-
-/// Write every non-ASCII character of `json` as `\uXXXX` escapes, a pair of them for a character
-/// outside the basic multilingual plane.
-///
-/// The only place JSON has such characters is inside its strings, so this is the same as escaping
-/// them as each string is written.
-fn escape_non_ascii(json: Vec<u8>) -> Result<Vec<u8>> {
-    if json.is_ascii() {
-        return Ok(json);
-    }
-    let mut rest = from_utf8(&json).map_err(|e| PythonSerializerError { message: e.to_string() })?;
-    let mut escaped = String::with_capacity(json.len() + json.len() / 2);
-    while let Some(index) = rest.bytes().position(|byte| !byte.is_ascii()) {
-        let (ascii, tail) = rest.split_at(index);
-        escaped.push_str(ascii);
-        let mut chars = tail.chars();
-        if let Some(c) = chars.next() {
-            for unit in c.encode_utf16(&mut [0; 2]) {
-                // writing to a `String` does not fail
-                let _ = write!(escaped, "\\u{unit:04x}");
-            }
-        }
-        rest = chars.as_str();
-    }
-    escaped.push_str(rest);
-    Ok(escaped.into_bytes())
 }
 
 fn key_must_be_a_string() -> PythonSerializerError {
