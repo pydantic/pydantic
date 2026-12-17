@@ -3,6 +3,7 @@ use std::ffi::CString;
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 use std::string::ToString;
+use std::sync::Arc;
 
 use pyo3::exceptions::{PyTypeError, PyUserWarning, PyValueError};
 use pyo3::prelude::*;
@@ -31,6 +32,10 @@ pub(crate) struct SerializationState<'py> {
     /// Inside unions, checks are applied to attempt to select a preferred branch
     pub check: SerCheck,
     include_exclude: IncludeExclude<'py>,
+    /// The discriminator keys of each union member, set in the context of a tagged union serialization.
+    /// Used to know when to bypass exclude runtime settings (e.g. `exclude_unset` or `exclude_defaults`)
+    /// to make sure it round-trips properly.
+    pub discriminator_keys: Option<Arc<[String]>>,
     /// Global settings for the serialization process
     pub extra: Extra<'py>,
 }
@@ -73,6 +78,7 @@ impl<'py> SerializationState<'py> {
             field_name: None,
             check: SerCheck::None,
             include_exclude: IncludeExclude { include, exclude },
+            discriminator_keys: None,
             extra,
         })
     }
@@ -154,6 +160,13 @@ impl<'py> SerializationState<'py> {
         next_include_exclude: IncludeExclude<'py>,
     ) -> ScopedIncludeExcludeState<'scope, 'py> {
         self.scoped_set(Self::include_exclude_mut, next_include_exclude)
+    }
+
+    /// Whether `key` is a discriminator key of the tagged union choice currently being serialized.
+    pub fn is_discriminator_key(&self, key: &str) -> bool {
+        self.discriminator_keys
+            .as_ref()
+            .is_some_and(|keys| keys.iter().any(|k| k == key))
     }
 
     pub fn field_name(&self) -> Option<&Bound<'py, PyString>> {
@@ -286,6 +299,7 @@ pub(crate) struct ExtraOwned {
     pub context: Option<Py<PyAny>>,
     include: Option<Py<PyAny>>,
     exclude: Option<Py<PyAny>>,
+    discriminator_keys: Option<Arc<[String]>>,
 }
 
 impl_py_gc_traverse!(ExtraOwned {
@@ -320,6 +334,7 @@ impl ExtraOwned {
             polymorphic_serialization: extra.polymorphic_serialization,
             include: state.include().map(|m| m.clone().into()),
             exclude: state.exclude().map(|m| m.clone().into()),
+            discriminator_keys: state.discriminator_keys.clone(),
         }
     }
 
@@ -355,6 +370,7 @@ impl ExtraOwned {
                 include: self.include.as_ref().map(|m| m.bind(py).clone()),
                 exclude: self.exclude.as_ref().map(|m| m.bind(py).clone()),
             },
+            discriminator_keys: self.discriminator_keys.clone(),
             extra,
         }
     }

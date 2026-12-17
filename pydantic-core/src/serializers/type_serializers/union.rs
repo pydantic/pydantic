@@ -116,6 +116,7 @@ impl TypeSerializer for UnionSerializer {
 #[derive(Debug)]
 pub struct TaggedUnionSerializer {
     discriminator: Box<Discriminator>,
+    discriminator_keys: Option<Arc<[String]>>,
     lookup: PyHashTable<usize>,
     choices: UnionChoices,
     name: OnceLock<String>,
@@ -151,8 +152,20 @@ impl BuildSerializer for TaggedUnionSerializer {
             FromChoicesOutput::Multiple(m) => m,
         };
 
+        let discriminator_keys = match &discriminator {
+            Discriminator::LookupPaths(paths) => {
+                let keys: Vec<String> = paths
+                    .iter()
+                    .filter_map(|path| path.single_key().map(ToOwned::to_owned))
+                    .collect();
+                (!keys.is_empty()).then(|| keys.into())
+            }
+            Discriminator::Function(_) => None,
+        };
+
         Ok(CombinedSerializer::TaggedUnion(Self {
             discriminator: Box::new(discriminator),
+            discriminator_keys,
             lookup,
             choices,
             name: OnceLock::new(),
@@ -278,8 +291,12 @@ impl TaggedUnionSerializer {
             return self.choices.serialize(selector, state);
         };
 
+        // The tag must be part of the output, even if it would be excluded by `exclude_unset` or `exclude_defaults`
+        let state = &mut state.scoped_set(|s| &mut s.discriminator_keys, self.discriminator_keys.clone());
+
         // Try a first pass with the appropriate checking level
-        let err = match selector(choice, &mut scoped_check_level(state, initial_check_level(state))) {
+        let check_level = initial_check_level(state);
+        let err = match selector(choice, &mut scoped_check_level(state, check_level)) {
             Ok(v) => return Ok(Some(v)),
             Err(err) => err,
         };

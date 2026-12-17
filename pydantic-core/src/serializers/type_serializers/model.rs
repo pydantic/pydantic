@@ -5,12 +5,12 @@ use pyo3::exceptions::PyAttributeError;
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedStr;
-use pyo3::types::{PyDict, PyType};
+use pyo3::types::{PyDict, PyString, PyType};
 
 use pyo3::IntoPyObjectExt;
 
 use super::{
-    BuildSerializer, CombinedSerializer, ComputedFields, Extra, FieldsMode, GeneralFieldsSerializer, ObType, SerCheck,
+    BuildSerializer, CombinedSerializer, ComputedFields, FieldsMode, GeneralFieldsSerializer, ObType, SerCheck,
     SerField, SerFields, TypeSerializer, infer_json_key, infer_json_key_known,
 };
 use crate::build_tools::py_schema_err;
@@ -186,7 +186,7 @@ impl ModelSerializer {
             return do_serialize.serialize_fallback(self.get_name(), value, state);
         };
 
-        let inner_value = self.get_inner_value(value, dict, &state.extra)?;
+        let inner_value = self.get_inner_value(value, dict, state)?;
 
         let state = &mut state.scoped_set(|s| &mut s.model, Some(value.clone()));
         do_serialize.serialize_no_infer(&self.serializer, &inner_value, state)
@@ -231,7 +231,7 @@ impl ModelSerializer {
         &self,
         model: &Bound<'py, PyAny>,
         dict: Bound<'py, PyAny>,
-        extra: &Extra,
+        state: &SerializationState<'py>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let py: Python<'_> = model.py();
         let mut attrs = dict.cast_into::<PyDict>()?;
@@ -240,7 +240,7 @@ impl ModelSerializer {
         // missing sentinel so that the fields serializer will exclude them from the output.
         // The `GeneralFieldsSerializer` makes sure to exclude the value, so any user-defined
         // serializer won't be called.
-        if extra.exclude_unset {
+        if state.extra.exclude_unset {
             let fields_set: FieldsSet<'_> = model.getattr(intern!(py, "__pydantic_fields_set__"))?.extract()?;
 
             // if nothing actually unset, avoid copying the dict
@@ -248,7 +248,11 @@ impl ModelSerializer {
             let mut missing_sentinel = None;
 
             for key in attrs.keys() {
-                if !fields_set.contains(&key)? {
+                if !fields_set.contains(&key)?
+                    && !key
+                        .cast::<PyString>()
+                        .is_ok_and(|k| k.to_str().is_ok_and(|k| state.is_discriminator_key(k)))
+                {
                     let missing_sentinel = match &missing_sentinel {
                         Some(missing_sentinel) => missing_sentinel,
                         None => missing_sentinel.insert(get_missing_sentinel_object(py)?),

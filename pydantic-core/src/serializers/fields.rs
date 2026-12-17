@@ -214,6 +214,9 @@ impl GeneralFieldsSerializer {
         do_serialize: S,
     ) -> Result<S::Ok, S::Error> {
         let py = model.py();
+        // The discriminator keys only apply to the fields of this model, not to nested values
+        let discriminator_keys = state.discriminator_keys.clone();
+        let state = &mut state.scoped_set(|s| &mut s.discriminator_keys, None);
         let mut map = do_serialize.serialize_map()?;
         let mut used_req_fields: usize = 0;
         let missing_sentinel = get_missing_sentinel_object(py)?;
@@ -250,8 +253,11 @@ impl GeneralFieldsSerializer {
                     used_req_fields += 1;
                 }
 
+                let is_discriminator = discriminator_keys
+                    .as_ref()
+                    .is_some_and(|keys| keys.iter().any(|k| *k == *key_str));
                 let Some((serializer, next_include_exclude)) =
-                    self.prepare_value(&key, &value, field, state, missing_sentinel)?
+                    self.prepare_value(&key, &value, field, is_discriminator, state, missing_sentinel)?
                 else {
                     // field was excluded
                     continue;
@@ -298,6 +304,8 @@ impl GeneralFieldsSerializer {
         key: &Bound<'py, PyAny>,
         value: &Bound<'py, PyAny>,
         field: &'s SerField,
+        // whether the field is the discriminator of the tagged union this model was selected from
+        is_discriminator: bool,
         state: &SerializationState<'py>,
         missing_sentinel: &Bound<'py, PyAny>,
     ) -> PyResult<Option<(&'s Arc<CombinedSerializer>, IncludeExclude<'py>)>> {
@@ -313,7 +321,7 @@ impl GeneralFieldsSerializer {
 
         // filtering on the value
         if exclude_field_by_value(value, state, missing_sentinel, field.serialization_exclude_if.as_ref())?
-            || exclude_default(value, &state.extra, serializer)?
+            || (!is_discriminator && exclude_default(value, &state.extra, serializer)?)
         {
             return Ok(None);
         }

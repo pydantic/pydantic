@@ -56,6 +56,13 @@ pub(crate) struct LookupPath {
     rest: Vec<PathItem>,
 }
 
+impl LookupPath {
+    /// The key of the path, if the path is made of a single string key.
+    pub fn single_key(&self) -> Option<&str> {
+        self.rest.is_empty().then(|| &*self.first_item.0)
+    }
+}
+
 impl fmt::Display for LookupPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{first_key}", first_key = self.first_item)?;
