@@ -7,6 +7,8 @@ import pytest
 from dirty_equals import IsStr
 from pydantic_core import PydanticUndefined
 
+from pydantic.alias_generators import to_camel as to_camel_alias
+
 from pydantic import (
     AliasChoices,
     AliasGenerator,
@@ -905,3 +907,8 @@ def test_serialization_alias_settings(config: bool | None, runtime: bool | None,
 
     model = Model(my_field=1)
     assert model.model_dump(by_alias=runtime) == expected
+
+
+def test_to_camel_long_lowercase_string_with_trailing_underscore() -> None:
+    value = 'a' * 40_000 + '_'
+    assert to_camel_alias(value) == value
