@@ -281,6 +281,8 @@ def test_to_json_indent_too_large():
     # the indentation of the first item is more than can be allocated
     with pytest.raises(MemoryError):
         to_json([1], indent=sys.maxsize)
+    with pytest.raises(MemoryError):
+        to_json([1], indent=sys.maxsize, ensure_ascii=True)
 
     s = SchemaSerializer(core_schema.any_schema())
     with pytest.raises(MemoryError):

@@ -1,4 +1,4 @@
-use jiter::{CompactFormat, CustomFormat, JsonBuffer, JsonFormat, JsonWriter};
+use jiter::{AsciiFormat, CompactFormat, JsonBuffer, JsonFormat, JsonWriter, PrettyFormat};
 use serde::ser::{Impossible, SerializeStruct as _};
 use serde::{Serialize, Serializer};
 
@@ -27,17 +27,11 @@ pub fn to_json_vec<T: Serialize + ?Sized>(
         (None, false) => serialize(value, JsonWriter::new(&mut json))?,
         (Some(indent), false) => serialize(value, JsonWriter::pretty(&mut json, indent))?,
         (None, true) => {
-            let format = CustomFormat::new().ensure_ascii(true);
+            let format = AsciiFormat::new(CompactFormat);
             serialize(value, JsonWriter::with_format(&mut json, format))?;
         }
         (Some(indent), true) => {
-            let mut spaces = String::new();
-            spaces.try_reserve_exact(indent)?;
-            spaces.extend(std::iter::repeat_n(' ', indent));
-            let format = CustomFormat::new()
-                .separators(",", ": ")
-                .indent(&spaces)
-                .ensure_ascii(true);
+            let format = AsciiFormat::new(PrettyFormat::new(indent));
             serialize(value, JsonWriter::with_format(&mut json, format))?;
         }
     }

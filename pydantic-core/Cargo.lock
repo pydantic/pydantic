@@ -285,7 +285,7 @@ dependencies = [
 [[package]]
 name = "jiter"
 version = "0.20.1"
-source = "git+https://github.com/pydantic/jiter?branch=writer-format#d15f14afec1ae150e7486c68c8822a51a58e157d"
+source = "git+https://github.com/pydantic/jiter?rev=81c21a7bcb8f007d521eec43460832f13761d73e#81c21a7bcb8f007d521eec43460832f13761d73e"
 dependencies = [
  "ahash",
  "lexical-parse-float",
