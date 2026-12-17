@@ -1,4 +1,5 @@
 import platform
+import sys
 
 import pytest
 from dirty_equals import IsList
@@ -274,3 +275,18 @@ def test_json_bytes_hex_invalid():
             'input': wrong_input,
         }
     ]
+
+
+def test_to_json_indent_too_large():
+    # the indentation of the first item is more than can be allocated
+    with pytest.raises(MemoryError):
+        to_json([1], indent=sys.maxsize)
+
+    s = SchemaSerializer(core_schema.any_schema())
+    with pytest.raises(MemoryError):
+        s.to_json({'a': 1}, indent=sys.maxsize)
+
+    with pytest.raises(ValidationError) as exc_info:
+        SchemaValidator(core_schema.int_schema()).validate_python('x')
+    with pytest.raises(MemoryError):
+        exc_info.value.json(indent=sys.maxsize)
