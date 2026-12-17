@@ -11,6 +11,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    OnErrorOmit,
     SerializationInfo,
     TypeAdapter,
     ValidationError,
@@ -459,3 +460,17 @@ def test_duplicate_parent_replacement_many_nested_paths(replace_root) -> None:
     expected = Model.model_validate(json.loads(json_input))
     assert actual == expected
     assert actual.model_fields_set == ({'f69'} if replace_root else set())
+
+
+def test_extra_on_error_omit() -> None:
+    """https://github.com/pydantic/pydantic/issues/14548"""
+
+    class Model(BaseModel, extra='allow'):
+        __pydantic_extra__: dict[OnErrorOmit[Annotated[str, Field(max_length=7)]], OnErrorOmit[int]]
+
+        a: str
+
+    m = Model.model_validate({'a': 'value', 'valid': 123, 'invalid': 'abc', 'too_long': 456})
+
+    assert m.model_extra == {'valid': 123}
+    assert m.model_fields_set == {'a', 'valid'}
