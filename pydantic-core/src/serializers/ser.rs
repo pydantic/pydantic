@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 use std::str::from_utf8;
 
-use jiter::{CompactFormat, JsonFormat, JsonWriter, PrettyFormat};
+use jiter::{CompactFormat, JsonBuffer, JsonFormat, JsonWriter, PrettyFormat};
 use serde::ser::{Impossible, SerializeStruct as _};
 use serde::{Serialize, Serializer};
 
@@ -23,10 +23,9 @@ pub fn to_json_vec<T: Serialize + ?Sized>(
     ensure_ascii: bool,
     capacity: usize,
 ) -> Result<Vec<u8>> {
-    // `JsonWriter` makes the buffer at least this long before it writes, a smaller allocation
-    // would be made again
     let mut json = Vec::new();
-    json.try_reserve(capacity.max(MIN_CAPACITY))?;
+    // a `JsonWriter` keeps this many bytes ahead of the JSON it has written
+    json.try_reserve(capacity.saturating_add(<Vec<u8> as JsonBuffer>::ROOM))?;
     match indent {
         Some(indent) => {
             let mut ser = PythonSerializer::pretty(&mut json, indent);
@@ -59,8 +58,6 @@ impl Serialize for RawNumber<'_> {
 }
 
 const NUMBER_TOKEN: &str = "$serde_json::private::Number";
-
-const MIN_CAPACITY: usize = 1024;
 
 /// A `serde` serializer which writes JSON with a [`JsonWriter`].
 ///
