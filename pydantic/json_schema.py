@@ -1487,6 +1487,9 @@ class GenerateJsonSchema:
                 'propertyName': openapi_discriminator,
                 'mapping': {k: v.get('$ref', v) for k, v in generated.items()},
             }
+            # The discriminator must be provided for the union to select a choice,
+            # even if it has a default value on the choices:
+            json_schema['required'] = [openapi_discriminator]
 
         return json_schema
 

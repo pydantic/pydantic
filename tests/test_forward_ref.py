@@ -536,6 +536,7 @@ def test_discriminated_union_forward_ref(create_module):
             'pet': {
                 'title': 'Pet',
                 'discriminator': {'mapping': {'cat': '#/$defs/Cat', 'dog': '#/$defs/Dog'}, 'propertyName': 'type'},
+                'required': ['type'],
                 'oneOf': [{'$ref': '#/$defs/Cat'}, {'$ref': '#/$defs/Dog'}],
             }
         },

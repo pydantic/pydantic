@@ -4193,6 +4193,7 @@ def test_discriminated_union():
                     },
                     'propertyName': 'pet_type',
                 },
+                'required': ['pet_type'],
                 'oneOf': [{'$ref': '#/$defs/Cat'}, {'$ref': '#/$defs/Dog'}, {'$ref': '#/$defs/Lizard'}],
                 'title': 'Pet',
             }
@@ -4249,6 +4250,7 @@ def test_discriminated_annotated_union():
                     },
                     'propertyName': 'pet_type',
                 },
+                'required': ['pet_type'],
                 'oneOf': [{'$ref': '#/$defs/Cat'}, {'$ref': '#/$defs/Dog'}, {'$ref': '#/$defs/Lizard'}],
                 'title': 'Pet',
             }
@@ -4367,18 +4369,21 @@ def test_nested_discriminated_union():
                                 },
                                 'propertyName': 'info',
                             },
+                            'required': ['info'],
                             'oneOf': [{'$ref': '#/$defs/BlackCatWithHeight'}, {'$ref': '#/$defs/BlackCatWithWeight'}],
                         },
                         'white': '#/$defs/WhiteCat',
                     },
                     'propertyName': 'color',
                 },
+                'required': ['color'],
                 'oneOf': [
                     {
                         'discriminator': {
                             'mapping': {'height': '#/$defs/BlackCatWithHeight', 'weight': '#/$defs/BlackCatWithWeight'},
                             'propertyName': 'info',
                         },
+                        'required': ['info'],
                         'oneOf': [{'$ref': '#/$defs/BlackCatWithHeight'}, {'$ref': '#/$defs/BlackCatWithWeight'}],
                     },
                     {'$ref': '#/$defs/WhiteCat'},
@@ -4485,6 +4490,7 @@ def test_deeper_nested_discriminated_annotated_union():
                                             },
                                             'propertyName': 'info',
                                         },
+                                        'required': ['info'],
                                         'oneOf': [
                                             {'$ref': '#/$defs/BlackCatWithHeight'},
                                             {'$ref': '#/$defs/BlackCatWithWeight'},
@@ -4494,6 +4500,7 @@ def test_deeper_nested_discriminated_annotated_union():
                                 },
                                 'propertyName': 'color',
                             },
+                            'required': ['color'],
                             'oneOf': [
                                 {
                                     'discriminator': {
@@ -4503,6 +4510,7 @@ def test_deeper_nested_discriminated_annotated_union():
                                         },
                                         'propertyName': 'info',
                                     },
+                                    'required': ['info'],
                                     'oneOf': [
                                         {'$ref': '#/$defs/BlackCatWithHeight'},
                                         {'$ref': '#/$defs/BlackCatWithWeight'},
@@ -4515,6 +4523,7 @@ def test_deeper_nested_discriminated_annotated_union():
                     },
                     'propertyName': 'pet_type',
                 },
+                'required': ['pet_type'],
                 'oneOf': [
                     {
                         'discriminator': {
@@ -4527,6 +4536,7 @@ def test_deeper_nested_discriminated_annotated_union():
                                         },
                                         'propertyName': 'info',
                                     },
+                                    'required': ['info'],
                                     'oneOf': [
                                         {'$ref': '#/$defs/BlackCatWithHeight'},
                                         {'$ref': '#/$defs/BlackCatWithWeight'},
@@ -4536,6 +4546,7 @@ def test_deeper_nested_discriminated_annotated_union():
                             },
                             'propertyName': 'color',
                         },
+                        'required': ['color'],
                         'oneOf': [
                             {
                                 'discriminator': {
@@ -4545,6 +4556,7 @@ def test_deeper_nested_discriminated_annotated_union():
                                     },
                                     'propertyName': 'info',
                                 },
+                                'required': ['info'],
                                 'oneOf': [
                                     {'$ref': '#/$defs/BlackCatWithHeight'},
                                     {'$ref': '#/$defs/BlackCatWithWeight'},
@@ -4669,6 +4681,7 @@ def test_discriminated_annotated_union_literal_enum():
                                             },
                                             'propertyName': 'info',
                                         },
+                                        'required': ['info'],
                                         'oneOf': [
                                             {'$ref': '#/$defs/BlackCatWithHeight'},
                                             {'$ref': '#/$defs/BlackCatWithWeight'},
@@ -4678,6 +4691,7 @@ def test_discriminated_annotated_union_literal_enum():
                                 },
                                 'propertyName': 'color',
                             },
+                            'required': ['color'],
                             'oneOf': [
                                 {
                                     'discriminator': {
@@ -4687,6 +4701,7 @@ def test_discriminated_annotated_union_literal_enum():
                                         },
                                         'propertyName': 'info',
                                     },
+                                    'required': ['info'],
                                     'oneOf': [
                                         {'$ref': '#/$defs/BlackCatWithHeight'},
                                         {'$ref': '#/$defs/BlackCatWithWeight'},
@@ -4699,6 +4714,7 @@ def test_discriminated_annotated_union_literal_enum():
                     },
                     'propertyName': 'pet_type',
                 },
+                'required': ['pet_type'],
                 'oneOf': [
                     {
                         'discriminator': {
@@ -4711,6 +4727,7 @@ def test_discriminated_annotated_union_literal_enum():
                                         },
                                         'propertyName': 'info',
                                     },
+                                    'required': ['info'],
                                     'oneOf': [
                                         {'$ref': '#/$defs/BlackCatWithHeight'},
                                         {'$ref': '#/$defs/BlackCatWithWeight'},
@@ -4720,12 +4737,14 @@ def test_discriminated_annotated_union_literal_enum():
                             },
                             'propertyName': 'color',
                         },
+                        'required': ['color'],
                         'oneOf': [
                             {
                                 'discriminator': {
                                     'mapping': {'0': '#/$defs/BlackCatWithHeight', '1': '#/$defs/BlackCatWithWeight'},
                                     'propertyName': 'info',
                                 },
+                                'required': ['info'],
                                 'oneOf': [
                                     {'$ref': '#/$defs/BlackCatWithHeight'},
                                     {'$ref': '#/$defs/BlackCatWithWeight'},
@@ -4786,6 +4805,7 @@ def test_alias_same():
                 'oneOf': [{'$ref': '#/$defs/Cat'}, {'$ref': '#/$defs/Dog'}],
                 'title': 'Pet',
                 'discriminator': {'mapping': {'cat': '#/$defs/Cat', 'dog': '#/$defs/Dog'}, 'propertyName': 'typeOfPet'},
+                'required': ['typeOfPet'],
             },
         },
         'required': ['pet', 'number'],
@@ -4918,18 +4938,21 @@ def test_discriminated_union_in_list():
                                 'mapping': {'black': '#/$defs/BlackCat', 'white': '#/$defs/WhiteCat'},
                                 'propertyName': 'color',
                             },
+                            'required': ['color'],
                             'oneOf': [{'$ref': '#/$defs/BlackCat'}, {'$ref': '#/$defs/WhiteCat'}],
                         },
                         'dog': '#/$defs/Dog',
                     },
                     'propertyName': 'pet_type',
                 },
+                'required': ['pet_type'],
                 'oneOf': [
                     {
                         'discriminator': {
                             'mapping': {'black': '#/$defs/BlackCat', 'white': '#/$defs/WhiteCat'},
                             'propertyName': 'color',
                         },
+                        'required': ['color'],
                         'oneOf': [{'$ref': '#/$defs/BlackCat'}, {'$ref': '#/$defs/WhiteCat'}],
                     },
                     {'$ref': '#/$defs/Dog'},
