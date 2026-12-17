@@ -2600,3 +2600,65 @@ def test_union_tags_in_errors():
             'type': 'dict_type',
         },
     ]
+
+
+def test_nullable_literal_discriminator() -> None:
+    class A(BaseModel):
+        kind: Union[Literal['a'], None]
+
+    class B(BaseModel):
+        kind: Literal['b']
+
+    class Model(BaseModel):
+        item: Annotated[Union[A, B], Field(discriminator='kind')]
+
+    assert isinstance(Model.model_validate({'item': {'kind': 'a'}}).item, A)
+    assert isinstance(Model.model_validate({'item': {'kind': None}}).item, A)
+    assert isinstance(Model.model_validate({'item': {'kind': 'b'}}).item, B)
+    with pytest.raises(ValidationError):
+        Model.model_validate({'item': {'kind': 'c'}})
+
+
+def test_definition_ref_discriminator() -> None:
+    TagA = TypeAliasType('TagA', Literal['a'])
+
+    class C(BaseModel):
+        kind: TagA
+        other: TagA
+
+    class D(BaseModel):
+        kind: Literal['d']
+
+    class ModelTypeAlias(BaseModel):
+        item: Annotated[Union[C, D], Field(discriminator='kind')]
+
+    assert isinstance(ModelTypeAlias.model_validate({'item': {'kind': 'a', 'other': 'a'}}).item, C)
+    assert isinstance(ModelTypeAlias.model_validate({'item': {'kind': 'd'}}).item, D)
+
+    TagT = TypeAliasType('TagT', Literal['t'])
+
+    class TD1(TypedDict):
+        kind: TagT
+
+    class TD2(TypedDict):
+        kind: Literal['u']
+
+    td_adapter = TypeAdapter(Annotated[Union[TD1, TD2], Field(discriminator='kind')])
+    assert td_adapter.validate_python({'kind': 't'}) == {'kind': 't'}
+    assert td_adapter.validate_python({'kind': 'u'}) == {'kind': 'u'}
+
+    class TagRoot(RootModel[Literal['r']]):
+        pass
+
+    class R1(BaseModel):
+        kind: TagRoot
+        other: TagRoot
+
+    class R2(BaseModel):
+        kind: Literal['s']
+
+    class ModelRootRef(BaseModel):
+        item: Annotated[Union[R1, R2], Field(discriminator='kind')]
+
+    assert isinstance(ModelRootRef.model_validate({'item': {'kind': 'r', 'other': 'r'}}).item, R1)
+    assert isinstance(ModelRootRef.model_validate({'item': {'kind': 's'}}).item, R2)
