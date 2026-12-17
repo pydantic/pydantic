@@ -44,6 +44,7 @@ from mypy.nodes import (
     TempNode,
     TypeAlias,
     TypeInfo,
+    TypeVarExpr,
     Var,
 )
 from mypy.options import Options
@@ -72,6 +73,7 @@ from mypy.types import (
     Type,
     TypeOfAny,
     TypeType,
+    TypeVarId,
     TypeVarType,
     UnionType,
     get_proper_type,
@@ -106,6 +108,7 @@ IMPLICIT_CLASSMETHOD_DECORATOR_FULLNAMES = DECORATOR_FULLNAMES - {'pydantic.func
 
 MYPY_VERSION_TUPLE = parse_mypy_version(mypy_version)
 BUILTINS_NAME = 'builtins'
+SELF_TVAR_NAME = '_PydanticSelf'
 
 # Increment version if plugin changes and mypy caches should be invalidated
 __version__ = 2
@@ -974,12 +977,32 @@ class PydanticModelTransformer:
 
         args = args + [fields_set_argument] if is_root_model else [fields_set_argument] + args
 
+        # Use a type variable for the `cls` argument and the return type (as mypy does for `Self`):
+        info = self._cls.info
+        self_tvar_fullname = f'{info.fullname}.{SELF_TVAR_NAME}'
+        upper_bound = fill_typevars(info)
+        default = AnyType(TypeOfAny.from_omitted_generics)
+        self_tvar = TypeVarType(
+            SELF_TVAR_NAME,
+            self_tvar_fullname,
+            id=TypeVarId(-1, namespace=f'{info.fullname}.model_construct'),
+            values=[],
+            upper_bound=upper_bound,
+            default=default,
+        )
+        # The type variable must be defined in the class namespace, as mypy looks it up
+        # when analyzing the generated method:
+        info.names[SELF_TVAR_NAME] = SymbolTableNode(
+            MDEF, TypeVarExpr(SELF_TVAR_NAME, self_tvar_fullname, [], upper_bound, default)
+        )
         add_method(
             self._api,
             self._cls,
             'model_construct',
             args=args,
-            return_type=fill_typevars(self._cls.info),
+            return_type=self_tvar,
+            self_type=TypeType(self_tvar),
+            tvar_def=self_tvar,
             is_classmethod=True,
         )
 
@@ -1373,6 +1396,8 @@ def add_method(
         v.info = info
         v._fullname = func._fullname
         v.is_classmethod = True
+        # Required for `cls` to be bound when the method is called on an instance:
+        v.is_initialized_in_class = True
         dec = Decorator(func, [NameExpr('classmethod')], v)
         dec.line = info.line
         sym = SymbolTableNode(MDEF, dec)
