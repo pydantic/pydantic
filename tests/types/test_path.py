@@ -285,6 +285,17 @@ def test_new_path_validation_parent_does_not_exist(value):
     ]
 
 
+def test_new_path_validation_parent_is_a_file(tmp_path: Path) -> None:
+    """https://github.com/pydantic/pydantic/issues/14573"""
+    parent = tmp_path / 'file.txt'
+    parent.touch()
+
+    ta = TypeAdapter(NewPath)
+
+    with pytest.raises(ValidationError, check=lambda e: e.errors()[0]['type'] == 'parent_does_not_exist'):
+        ta.validate_python(parent / 'child.txt')
+
+
 @pytest.mark.parametrize(
     'value,result', (('tests/foo.py', Path('tests/foo.py')), (Path('tests/foo.py'), Path('tests/foo.py')))
 )
