@@ -2639,3 +2639,4 @@ def test_discriminator_with_default_required_in_json_schema() -> None:
         # The discriminator is required at the union level only:
         'required': ['pet_type'],
     }
+    assert 'required' not in ta.json_schema(mode='serialization')
