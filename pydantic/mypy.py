@@ -1029,7 +1029,7 @@ class PydanticModelTransformer:
             else:
                 var = field.to_var(info, api, use_alias=False)
                 var.info = info
-                var.is_property = frozen
+                var.is_property = frozen or field.is_frozen
                 var._fullname = info.fullname + '.' + var.name
                 info.names[var.name] = SymbolTableNode(MDEF, var)
 
