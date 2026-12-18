@@ -790,6 +790,36 @@ def test_nested():
     ]
 
 
+def test_nested_generic_with_different_typevar_identity() -> None:
+    """https://github.com/pydantic/pydantic/issues/14568"""
+    T = TypeVar('T', bound=int)
+    U = TypeVar('U', bound=int)
+    T2 = TypeVar('T2')
+
+    class Box(BaseModel, Generic[T], extra='forbid'):
+        value: T
+
+    class LabeledBox(Box[int]):
+        label: str
+
+    class Shared(BaseModel, Generic[T]):
+        box: Box[T]
+
+    class Separate(BaseModel, Generic[U]):
+        box: Box[U]
+
+    class SeparateUnconstrained(BaseModel, Generic[T2]):
+        box: Box[T2]
+
+    box = LabeledBox(value=1, label='one')
+
+    assert Shared(box=box).box is box
+    assert Shared[int](box=box).box is box
+    assert Separate[int](box=box).box is box
+    assert Separate(box=box).box is box
+    assert SeparateUnconstrained(box=box).box is box
+
+
 def test_partial_specification():
     AT = TypeVar('AT')
     BT = TypeVar('BT')

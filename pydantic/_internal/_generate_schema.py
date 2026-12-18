@@ -110,7 +110,7 @@ from ._mock_val_ser import MockCoreSchema
 from ._namespace_utils import NamespacesTuple, NsResolver
 from ._schema_gather import MissingDefinitionError, gather_schemas_for_cleaning
 from ._schema_generation_shared import CallbackGetCoreSchemaHandler
-from ._utils import lenient_issubclass, smart_deepcopy
+from ._utils import all_identical, lenient_issubclass, smart_deepcopy
 
 if TYPE_CHECKING:
     from ..fields import ComputedFieldInfo, FieldInfo
@@ -834,8 +834,15 @@ class GenerateSchema:
 
         return schema
 
-    def _model_schema(self, cls: type[BaseModel]) -> core_schema.CoreSchema:
-        """Generate schema for a Pydantic model."""
+    def _model_schema(
+        self, cls: type[BaseModel], *, schema_cls: type[BaseModel] | None = None
+    ) -> core_schema.CoreSchema:
+        """Generate schema for a Pydantic model.
+
+        Args:
+            cls: The model class to generate the schema for.
+            schema_cls: The model class to use in the generated core schema. Defaults to `cls`.
+        """
         BaseModel_ = import_cached_base_model()
 
         model_ref = _type_refs.model_type_ref(cls)
@@ -844,7 +851,7 @@ class GenerateSchema:
                 return maybe_schema
 
             schema = cls.__dict__.get('__pydantic_core_schema__')
-            if schema is not None and not isinstance(schema, MockCoreSchema):
+            if schema_cls is None and schema is not None and not isinstance(schema, MockCoreSchema):
                 if schema['type'] == 'definitions':
                     schema = self.defs.unpack_definitions(schema)
                 ref = get_ref(schema)
@@ -935,7 +942,7 @@ class GenerateSchema:
 
                     inner_schema = apply_model_validators(inner_schema, model_validators, 'inner')
                     model_schema = core_schema.model_schema(
-                        cls,
+                        schema_cls or cls,
                         inner_schema,
                         generic_origin=generic_origin,
                         custom_init=getattr(cls, '__pydantic_custom_init__', None),
@@ -959,7 +966,7 @@ class GenerateSchema:
                     inner_schema = apply_model_validators(fields_schema, model_validators, 'inner')
 
                     model_schema = core_schema.model_schema(
-                        cls,
+                        schema_cls or cls,
                         inner_schema,
                         generic_origin=generic_origin,
                         custom_init=getattr(cls, '__pydantic_custom_init__', None),
@@ -1103,8 +1110,20 @@ class GenerateSchema:
         BaseModel = import_cached_base_model()
 
         if lenient_issubclass(obj, BaseModel):
+            schema_cls = None
+            if self.model_type_stack.get() is not None and (
+                generic_metadata := getattr(obj, '__pydantic_generic_metadata__', None)
+            ):
+                origin = generic_metadata['origin']
+                args = generic_metadata['args']
+                if origin is not None and args and all_identical(args, generic_metadata['parameters']):
+                    # A parameterized generic model whose arguments are its remaining type parameters,
+                    # e.g. `Model[U]` where `U` is a type variable of an enclosing model. When nested in
+                    # another model, validate it as its origin so that instances of other parameterizations
+                    # of the origin are accepted without being revalidated and losing subclass fields.
+                    schema_cls = origin
             with self.model_type_stack.push(obj):
-                return self._model_schema(obj)
+                return self._model_schema(obj, schema_cls=schema_cls)
 
         if isinstance(obj, PydanticRecursiveRef):
             return core_schema.definition_reference_schema(schema_ref=obj.type_ref)
