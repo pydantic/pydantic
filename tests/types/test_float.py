@@ -242,6 +242,15 @@ def test_number_multiple_of_float_invalid(value):
     ]
 
 
+@pytest.mark.parametrize('value', [math.nan, math.inf, -math.inf])
+def test_number_multiple_of_float_rejects_nonfinite(value: float) -> None:
+    """https://github.com/pydantic/pydantic/issues/14591"""
+    ta = TypeAdapter(Annotated[float, annotated_types.MultipleOf(2.0)])
+
+    with pytest.raises(ValidationError, check=lambda err: err.errors()[0]['type'] == 'multiple_of'):
+        ta.validate_python(value)
+
+
 @pytest.mark.parametrize('multiple_of', [0.0, -0.0, -0.1, math.nan, math.inf, -math.inf])
 def test_number_multiple_of_float_invalid_constraint(multiple_of: float) -> None:
     """https://github.com/pydantic/pydantic/issues/13860"""
