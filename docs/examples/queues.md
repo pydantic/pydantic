@@ -8,6 +8,12 @@ Redis is a popular in-memory data structure store.
 In order to run this example locally, you'll first need to [install Redis](https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/)
 and start your server up locally.
 
+Install the Python dependencies, including Pydantic's `email` extra for `EmailStr`:
+
+```bash
+pip install 'pydantic[email]' redis
+```
+
 Here's a simple example of how you can use Pydantic to:
 
 1. Serialize data to push to the queue
@@ -70,6 +76,12 @@ pop_from_queue()
 RabbitMQ is a popular message broker that implements the AMQP protocol.
 
 In order to run this example locally, you'll first need to [install RabbitMQ](https://www.rabbitmq.com/download.html) and start your server.
+
+Install the Python dependencies, including Pydantic's `email` extra for `EmailStr`:
+
+```bash
+pip install 'pydantic[email]' pika
+```
 
 Here's a simple example of how you can use Pydantic to:
 
@@ -183,6 +195,12 @@ ARQ is a fast Redis-based job queue for Python.
 It's built on top of Redis and provides a simple way to handle background tasks.
 
 In order to run this example locally, you’ll need to [Install Redis](https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/) and start your server.
+
+Install the Python dependencies, including Pydantic's `email` extra for `EmailStr`:
+
+```bash
+pip install 'pydantic[email]' arq
+```
 
 Here's a simple example of how you can use Pydantic with ARQ to:
 
