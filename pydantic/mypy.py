@@ -111,7 +111,7 @@ BUILTINS_NAME = 'builtins'
 SELF_TVAR_NAME = '_PydanticSelf'
 
 # Increment version if plugin changes and mypy caches should be invalidated
-__version__ = 2
+__version__ = 3
 
 
 def plugin(version: str) -> type[Plugin]:
@@ -529,8 +529,8 @@ class PydanticModelTransformer:
         self.adjust_decorator_signatures()
 
         info.metadata[METADATA_KEY] = {
-            'fields': {field.name: field.serialize() for field in fields},
-            'class_vars': {class_var.name: class_var.serialize() for class_var in class_vars},
+            'fields': [field.serialize() for field in fields],
+            'class_vars': [class_var.serialize() for class_var in class_vars],
             'config': config.get_values_dict(),
         }
 
@@ -657,7 +657,9 @@ class PydanticModelTransformer:
             # Each class depends on the set of attributes in its dataclass ancestors.
             self._api.add_plugin_dependency(make_wildcard_trigger(info.fullname))
 
-            for name, data in info.metadata[METADATA_KEY]['fields'].items():
+            for data in info.metadata[METADATA_KEY]['fields']:
+                name: str = data['name']
+
                 field = PydanticModelField.deserialize(info, data, self._api)
                 # (The following comment comes directly from the dataclasses plugin)
                 # TODO: We shouldn't be performing type operations during the main
@@ -673,8 +675,8 @@ class PydanticModelTransformer:
                         sym_node.node,
                     )
             # Collect ClassVars
-            for name, data in info.metadata[METADATA_KEY]['class_vars'].items():
-                found_class_vars[name] = PydanticModelClassVar.deserialize(data)
+            for data in info.metadata[METADATA_KEY]['class_vars']:
+                found_class_vars[data['name']] = PydanticModelClassVar.deserialize(data)
 
         # Second, collect fields and ClassVars belonging to the current class.
         current_field_names: set[str] = set()
