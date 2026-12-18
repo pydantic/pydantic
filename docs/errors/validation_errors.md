@@ -340,6 +340,32 @@ except ValidationError as exc:
     #> 'date_from_datetime_inexact'
 ```
 
+## `date_from_datetime_offset`
+
+This error is raised when the input [`datetime`][datetime.datetime] value provided for a [`date`][datetime.date] field
+has a nonzero [UTC offset][datetime.datetime.utcoffset]. For a datetime to parse into a field of type [`date`][datetime.date],
+it must be naive or have a zero UTC offset:
+
+```python
+from datetime import UTC, date, datetime, timedelta, timezone
+
+from pydantic import BaseModel, ValidationError
+
+
+class Model(BaseModel):
+    x: date
+
+
+Model(x=datetime(2023, 1, 1))  # OK
+Model(x=datetime(2023, 1, 1, tzinfo=UTC))  # OK
+
+try:
+    Model(x=datetime(2023, 1, 1, tzinfo=timezone(timedelta(hours=1))))
+except ValidationError as exc:
+    print(repr(exc.errors()[0]['type']))
+    #> 'date_from_datetime_offset'
+```
+
 ## `date_from_datetime_parsing`
 
 This error is raised when the input value is a string that cannot be parsed for a `date` field:
