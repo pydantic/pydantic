@@ -1206,6 +1206,35 @@ def test_any_url_comparison() -> None:
     assert second_url >= first_url
 
 
+@pytest.mark.parametrize(
+    ('url_type', 'first', 'second'),
+    [
+        (PostgresDsn, 'postgres://host1:5432/db', 'postgres://host2:5432/db'),
+        (MongoDsn, 'mongodb://host1:27017,host2:27017/db', 'mongodb://host3:27017/db'),
+        (NatsDsn, 'nats://host1:4222,host2:4222', 'nats://host3:4222'),
+    ],
+)
+def test_multi_host_url_comparison(url_type: Any, first: str, second: str) -> None:
+    first_url = url_type(first)
+    second_url = url_type(second)
+
+    assert first_url < second_url
+    assert second_url > first_url
+    assert first_url <= second_url
+    assert second_url >= first_url
+    assert sorted([second_url, first_url]) == [first_url, second_url]
+
+
+def test_multi_host_url_ordering_not_implemented() -> None:
+    """Ordering against a different URL type is unsupported, rather than silently returning False."""
+    url = PostgresDsn('postgres://host1:5432/db')
+    other = MongoDsn('mongodb://host1:27017/db')
+
+    for op in (operator.lt, operator.gt, operator.le, operator.ge):
+        with pytest.raises(TypeError):
+            op(url, other)
+
+
 @pytest.mark.parametrize('other', ['https://a.com', 5, None, HttpUrl('https://a.com')])
 def test_any_url_ordering_not_implemented(other: Any) -> None:
     """Ordering against a different type is unsupported, rather than silently `False`."""

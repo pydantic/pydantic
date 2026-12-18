@@ -474,6 +474,26 @@ class _BaseMultiHostUrl:
             return NotImplemented
         return self._url == other._url
 
+    def __lt__(self, other: Any) -> bool:
+        if self.__class__ is not other.__class__:
+            return NotImplemented
+        return self._url < other._url
+
+    def __gt__(self, other: Any) -> bool:
+        if self.__class__ is not other.__class__:
+            return NotImplemented
+        return self._url > other._url
+
+    def __le__(self, other: Any) -> bool:
+        if self.__class__ is not other.__class__:
+            return NotImplemented
+        return self._url <= other._url
+
+    def __ge__(self, other: Any) -> bool:
+        if self.__class__ is not other.__class__:
+            return NotImplemented
+        return self._url >= other._url
+
     def __hash__(self) -> int:
         return hash(self._url)
 
