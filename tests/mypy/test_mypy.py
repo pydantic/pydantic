@@ -216,6 +216,46 @@ def test_unknown_ini_config_key(capsys: pytest.CaptureFixture[str]) -> None:
     assert '[pydantic-mypy]: Unrecognized option: warn_untyped_fields = True' in captured.err
 
 
+def test_inherited_fields_order_with_cached_base_models(tmp_path: Path) -> None:
+    """https://github.com/pydantic/pydantic/issues/14592"""
+    config = tmp_path / 'mypy.ini'
+    config.write_text('[mypy]\nplugins = pydantic.mypy\n')
+    base = tmp_path / 'base.py'
+    base.write_text(
+        'from pydantic import BaseModel\n\n\n'
+        'class Base(BaseModel):\n    name: str\n    title: str\n    description: str\n'
+    )
+    child = tmp_path / 'child.py'
+    child.write_text('from base import Base\n\n\nclass Child(Base):\n    zeta: int\n    alpha: int\n')
+    grand_child = tmp_path / 'grand_child.py'
+    grand_child.write_text(
+        'from child import Child\n\n\nclass GrandChild(Child):\n    mid: int\n\n\nreveal_type(GrandChild.__init__)\n'
+    )
+    command = [
+        str(base),
+        str(child),
+        str(grand_child),
+        '--config-file',
+        str(config),
+        '--cache-dir',
+        str(tmp_path / 'cache'),
+    ]
+    first_out, _, _ = mypy_api.run(command)
+    assert 'name: Any, title: Any, description: Any, zeta: Any, alpha: Any, mid: Any' in first_out
+
+    # Only `grand_child.py` changes, so `base.py` and `child.py` are loaded from the cache:
+    with grand_child.open('a') as f:
+        f.write('# changed\n')
+    second_out, _, _ = mypy_api.run(command)
+    assert second_out == first_out
+
+    # Only `child.py` changes, so `base.py` is loaded from the cache:
+    with child.open('a') as f:
+        f.write('# changed\n')
+    third_out, _, _ = mypy_api.run(command)
+    assert third_out == first_out
+
+
 @pytest.mark.parametrize('module', ['dataclass_no_any', 'plugin_success', 'plugin_success_baseConfig'])
 def test_success_cases_run(module: str) -> None:
     """
