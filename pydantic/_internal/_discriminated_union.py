@@ -261,6 +261,10 @@ class _ApplyInferredDiscriminator:
         if choice['type'] == 'definition-ref':
             if choice['schema_ref'] not in self.definitions:
                 raise MissingDefinitionForUnionRef(choice['schema_ref'])
+            resolved = self.definitions[choice['schema_ref']]
+            if resolved['type'] in ('none', 'missing-sentinel', 'nullable'):
+                self._handle_choice(resolved)
+                return
 
         if choice['type'] == 'none':
             self._should_be_nullable = True

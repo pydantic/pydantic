@@ -2640,3 +2640,28 @@ def test_discriminator_with_default_required_in_json_schema() -> None:
         'required': ['pet_type'],
     }
     assert 'required' not in ta.json_schema(mode='serialization')
+
+
+def test_discriminated_union_with_none_and_missing_type_aliases() -> None:
+    """https://github.com/pydantic/pydantic/issues/13781"""
+    from pydantic.experimental.missing_sentinel import MISSING
+
+    class Cat(BaseModel):
+        kind: Literal['cat']
+
+    class Dog(BaseModel):
+        kind: Literal['dog']
+
+    NoneAlias = TypeAliasType('NoneAlias', None)
+    MissingAlias = TypeAliasType('MissingAlias', MISSING)
+
+    class ModelNone(BaseModel):
+        pet: Annotated[NoneAlias | Cat | Dog, Field(discriminator='kind')] = None
+
+    class ModelMissing(BaseModel):
+        pet: Annotated[MissingAlias | Cat | Dog, Field(discriminator='kind')] = MISSING
+
+    assert ModelNone().pet is None
+    assert ModelNone(pet={'kind': 'cat'}).pet == Cat(kind='cat')
+    assert ModelMissing().pet is MISSING
+    assert ModelMissing(pet={'kind': 'dog'}).pet == Dog(kind='dog')
