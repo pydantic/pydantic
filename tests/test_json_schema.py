@@ -8022,3 +8022,12 @@ def test_nested_model_deduplication() -> None:
     assert 'Level1' in definitions
     assert 'Level1-Input' not in definitions
     assert 'Level1-Output' not in definitions
+
+
+def test_multi_level_ref_unpacking() -> None:
+    from typing_extensions import TypeAliasType
+
+    Inner = TypeAliasType('Inner', int)
+    Outer = TypeAliasType('Outer', Inner)
+
+    assert TypeAdapter(Outer).json_schema() == {'type': 'integer'}

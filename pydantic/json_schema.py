@@ -430,7 +430,8 @@ class GenerateJsonSchema:
                 json_schema = ref_json_schema.copy()  # copy to prevent recursive dict reference
                 json_ref_counts[ref] -= 1
                 ref = cast(JsonRef, json_schema.get('$ref'))
-            ref = None
+            else:
+                ref = None
 
         self._garbage_collect_definitions(json_schema)
         definitions_remapping = self._build_definitions_remapping()
