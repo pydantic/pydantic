@@ -791,9 +791,11 @@ class GenerateJsonSchema:
         mode:
 
         - In `'validation'` mode, the pattern accepts the string syntax understood by the [`Decimal`][decimal.Decimal]
-          constructor. The `max_digits` and `decimal_places` constraints are only reflected for strings
-          *without* an exponent: strings using an exponent are accepted as long as they are syntactically valid,
-          as the constraints can't be expressed with a regular expression in this case.
+          constructor, including leading and trailing whitespace, with two exceptions: only ASCII digits are
+          accepted, and underscores used as digit separators are not. The `max_digits` and `decimal_places`
+          constraints are only reflected for strings *without* an exponent: strings using an exponent are accepted
+          as long as they are syntactically valid, as the constraints can't be expressed with a regular expression
+          in this case.
         - In `'serialization'` mode, the pattern exactly describes the strings produced by pydantic
           (i.e. by `str(decimal)`) for decimals satisfying the constraints,
           including the ones using scientific notation (e.g. `'1E-7'`, `'1.5E+3'`).
@@ -2910,7 +2912,7 @@ def _decimal_validation_pattern(max_digits: int | None, decimal_places: int | No
     # aren't supported by all regular expression engines:
     non_finite = r'|[iI][nN][fF](?:[iI][nN][iI][tT][yY])?|[sS]?[nN][aA][nN][0-9]*' if allow_inf_nan else ''
     if max_digits is None and decimal_places is None:
-        return rf'^[+-]?(?:{number}(?:{exponent})?{non_finite})$'
+        return rf'^\s*[+-]?(?:{number}(?:{exponent})?{non_finite})\s*$'
 
     alts: list[str] = []
     if max_digits is not None and decimal_places is not None:
@@ -2943,7 +2945,7 @@ def _decimal_validation_pattern(max_digits: int | None, decimal_places: int | No
         alts += [f'[0-9]+(?:{opt_frac_part})?', f'[0-9]*{frac_part}']
 
     alts.append(f'{number}{exponent}')
-    return rf'^[+-]?(?:{"|".join(alts)}{non_finite})$'
+    return rf'^\s*[+-]?(?:{"|".join(alts)}{non_finite})\s*$'
 
 
 def _decimal_serialization_pattern(max_digits: int | None, decimal_places: int | None, allow_inf_nan: bool) -> str:
