@@ -8022,3 +8022,55 @@ def test_nested_model_deduplication() -> None:
     assert 'Level1' in definitions
     assert 'Level1-Input' not in definitions
     assert 'Level1-Output' not in definitions
+
+
+@pytest.mark.parametrize('default_val', [float('inf'), float('-inf'), float('nan')])
+@pytest.mark.parametrize('mode', ['validation', 'serialization'])
+def test_non_finite_float_default_omitted_from_json_schema(default_val: float, mode: JsonSchemaMode) -> None:
+    class Model(BaseModel):
+        x: float = default_val
+
+    with pytest.warns(
+        PydanticJsonSchemaWarning,
+        match=(
+            r'Default value .* is not JSON serializable; excluding default from JSON schema '
+            r'\[non-serializable-default\]'
+        ),
+    ):
+        schema = Model.model_json_schema(mode=mode)
+
+    assert schema['properties']['x'] == {'title': 'X', 'type': 'number'}
+    assert 'default' not in schema['properties']['x']
+
+
+@pytest.mark.parametrize(
+    'annotation,default_val',
+    [
+        (list[float], [1.0, float('inf')]),
+        (dict[str, float], {'a': float('nan')}),
+    ],
+)
+def test_nested_non_finite_float_default_omitted_from_json_schema(annotation: Any, default_val: Any) -> None:
+    class Model(BaseModel):
+        x: annotation = default_val  # type: ignore[valid-type]
+
+    with pytest.warns(
+        PydanticJsonSchemaWarning,
+        match=(
+            r'Default value .* is not JSON serializable; excluding default from JSON schema '
+            r'\[non-serializable-default\]'
+        ),
+    ):
+        schema = Model.model_json_schema()
+
+    assert 'default' not in schema['properties']['x']
+
+
+def test_finite_float_default_preserved_in_json_schema() -> None:
+    class Model(BaseModel):
+        x: float = 1.5
+        y: float | None = None
+
+    schema = Model.model_json_schema()
+    assert schema['properties']['x']['default'] == 1.5
+    assert schema['properties']['y']['default'] is None

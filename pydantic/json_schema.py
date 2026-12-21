@@ -2573,6 +2573,9 @@ class GenerateJsonSchema:
         Returns:
             The encoded default value.
         """
+        if _contains_non_finite_float(dft):
+            raise pydantic_core.PydanticSerializationError(f'Unable to encode non-finite float default value {dft}')
+
         from .type_adapter import TypeAdapter, _type_has_config
 
         config = self._config.config_dict
@@ -3292,3 +3295,14 @@ def _is_nullable_schema(schema: CoreSchemaOrField) -> bool:
     if schema['type'] == 'json-or-python':
         return _is_nullable_schema(schema['json_schema'])
     return schema['type'] == 'nullable'
+
+
+def _contains_non_finite_float(value: Any) -> bool:
+    """Return True if value is or contains a non-finite float (inf, -inf, or nan)."""
+    if isinstance(value, float):
+        return not math.isfinite(value)
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_contains_non_finite_float(item) for item in value)
+    if isinstance(value, dict):
+        return any(_contains_non_finite_float(k) or _contains_non_finite_float(v) for k, v in value.items())
+    return False
