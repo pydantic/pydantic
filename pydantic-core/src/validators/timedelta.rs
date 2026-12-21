@@ -11,13 +11,14 @@ use crate::errors::{ErrorType, ValError, ValResult};
 use crate::input::{Input, duration_as_pytimedelta};
 
 use super::datetime::extract_microseconds_precision;
-use super::{BuildValidator, CombinedValidator, DefinitionsBuilder, ValidationState, Validator};
+use super::{BuildValidator, CombinedValidator, DefinitionsBuilder, TemporalUnitMode, ValidationState, Validator};
 
 #[derive(Debug, Clone)]
 pub struct TimeDeltaValidator {
     strict: bool,
     constraints: Option<TimedeltaConstraints>,
     microseconds_precision: speedate::MicrosecondsPrecisionOverflowBehavior,
+    val_temporal_unit: TemporalUnitMode,
 }
 
 #[derive(Debug, Clone)]
@@ -31,7 +32,12 @@ struct TimedeltaConstraints {
 
 fn get_constraint(schema: &Bound<'_, PyDict>, key: &Bound<'_, PyString>) -> PyResult<Option<Duration>> {
     match schema.get_item(key)? {
-        Some(value) => match value.validate_timedelta(false, MicrosecondsPrecisionOverflowBehavior::default()) {
+        Some(value) => match value.validate_timedelta(
+            false,
+            MicrosecondsPrecisionOverflowBehavior::default(),
+            // Constraint bounds are real timedeltas, not durations in the configured numeric unit.
+            TemporalUnitMode::Seconds,
+        ) {
             Ok(v) => Ok(Some(v.into_inner().to_duration()?)),
             Err(_) => Err(PyValueError::new_err(format!(
                 "'{key}' must be coercible to a timedelta instance"
@@ -77,6 +83,7 @@ impl BuildValidator for TimeDeltaValidator {
                 || constraints.gt.is_some())
             .then_some(constraints),
             microseconds_precision: extract_microseconds_precision(schema, config)?,
+            val_temporal_unit: TemporalUnitMode::from_config(config)?,
         })
         .into())
     }
@@ -92,7 +99,11 @@ impl Validator for TimeDeltaValidator {
         state: &mut ValidationState<'_, 'py>,
     ) -> ValResult<Py<PyAny>> {
         let timedelta = input
-            .validate_timedelta(state.strict_or(self.strict), self.microseconds_precision)?
+            .validate_timedelta(
+                state.strict_or(self.strict),
+                self.microseconds_precision,
+                self.val_temporal_unit,
+            )?
             .unpack(state);
         let py_timedelta = timedelta.clone().into_pyobject(py)?;
         if let Some(constraints) = &self.constraints {

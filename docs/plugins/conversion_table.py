@@ -494,20 +494,29 @@ table_rows: list[Row] = [
         int,
         python_input=True,
         json_input=True,
-        condition='Interpreted as seconds, range `0 - 86399`.',
+        condition=(
+            'Interpreted as seconds since midnight, or milliseconds when `val_temporal_unit` is '
+            '`milliseconds`. Range `0 - 86399` seconds. The result is a naive time.'
+        ),
     ),
     Row(
         time,
         float,
         python_input=True,
         json_input=True,
-        condition='Interpreted as seconds, range `0 - 86399.9*`.',
+        condition=(
+            'Interpreted as seconds since midnight, or milliseconds when `val_temporal_unit` is '
+            '`milliseconds`. Range `0 - 86399.9*` seconds. The result is a naive time.'
+        ),
     ),
     Row(
         time,
         Decimal,
         python_input=True,
-        condition='Interpreted as seconds, range `0 - 86399.9*`.',
+        condition=(
+            'Interpreted as seconds since midnight, or milliseconds when `val_temporal_unit` is '
+            '`milliseconds`. Range `0 - 86399.9*` seconds. The result is a naive time.'
+        ),
     ),
     Row(
         time,
@@ -543,20 +552,20 @@ table_rows: list[Row] = [
         int,
         python_input=True,
         json_input=True,
-        condition='Interpreted as seconds.',
+        condition=('Interpreted as seconds, or as milliseconds when `val_temporal_unit` is `milliseconds`.'),
     ),
     Row(
         timedelta,
         float,
         python_input=True,
         json_input=True,
-        condition='Interpreted as seconds.',
+        condition=('Interpreted as seconds, or as milliseconds when `val_temporal_unit` is `milliseconds`.'),
     ),
     Row(
         timedelta,
         Decimal,
         python_input=True,
-        condition='Interpreted as seconds.',
+        condition=('Interpreted as seconds, or as milliseconds when `val_temporal_unit` is `milliseconds`.'),
     ),
     Row(
         timedelta,

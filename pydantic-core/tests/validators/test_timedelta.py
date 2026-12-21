@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import timedelta
 from decimal import Decimal
@@ -274,6 +275,29 @@ def test_pytimedelta_as_timedelta(constraint, expected_duration):
     pos, day, sec, micro = m.groups()
     duration = {'positive': pos == 'true', 'day': int(day), 'second': int(sec), 'microsecond': int(micro)}
     assert duration == pytest.approx(expected_duration), constraint
+
+
+@pytest.mark.parametrize(
+    'val_temporal_unit, input_value, expected',
+    [
+        ('seconds', 90, timedelta(seconds=90)),
+        ('seconds', 90_000, timedelta(days=1, seconds=3600)),
+        ('milliseconds', 90_000, timedelta(seconds=90)),
+        ('milliseconds', 90_000.0, timedelta(seconds=90)),
+        ('milliseconds', -90_000, timedelta(seconds=-90)),
+        ('milliseconds', 1500.5, timedelta(seconds=1, microseconds=500_500)),
+        ('milliseconds', Decimal('1500.5'), timedelta(seconds=1, microseconds=500_500)),
+        ('milliseconds', 'PT1M30S', timedelta(seconds=90)),
+        ('milliseconds', timedelta(seconds=90), timedelta(seconds=90)),
+        ('infer', 90_000, timedelta(days=1, seconds=3600)),
+        ('infer', 90, timedelta(seconds=90)),
+    ],
+)
+def test_val_temporal_unit_timedelta(val_temporal_unit, input_value, expected):
+    v = SchemaValidator(core_schema.timedelta_schema(), config={'val_temporal_unit': val_temporal_unit})
+    assert v.validate_python(input_value) == expected
+    if isinstance(input_value, (int, float)):
+        assert v.validate_json(json.dumps(input_value)) == expected
 
 
 def test_large_value():

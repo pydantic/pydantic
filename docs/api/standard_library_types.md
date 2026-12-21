@@ -618,7 +618,10 @@ Standard library type: [`datetime.time`][].
 
 * [`time`][datetime.time] instances are validated as is.
 * Strings and bytes are validated according to the [RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) time format.
-* Integers and floats (or values that can be coerced to such numbers) are validated as seconds. The value should not exceed 86 399.
+* Integers and floats (or values that can be coerced to such numbers) are validated as seconds since midnight,
+  or as milliseconds when [`val_temporal_unit`][pydantic.config.ConfigDict.val_temporal_unit] is `'milliseconds'`.
+  The value should not exceed 86 399 seconds. The result is a naive [`time`][datetime.time]: the number does not
+  carry a timezone offset.
 
 <h4>Serialization</h4>
 
@@ -688,7 +691,8 @@ Standard library type: [`datetime.timedelta`][].
       `2 days` or `12:30:00`.
 
     See the [speedate](https://docs.rs/speedate/latest/speedate/struct.Duration.html) documentation for more details.
-* Integers and floats (or values that can be coerced to such numbers) are validated as seconds.
+* Integers and floats (or values that can be coerced to such numbers) are validated as seconds, or as
+  milliseconds when [`val_temporal_unit`][pydantic.config.ConfigDict.val_temporal_unit] is `'milliseconds'`.
 
 <h4>Constraints</h4>
 

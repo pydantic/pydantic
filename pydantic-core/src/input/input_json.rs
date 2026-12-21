@@ -350,13 +350,14 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
         &self,
         strict: bool,
         microseconds_overflow_behavior: MicrosecondsPrecisionOverflowBehavior,
+        mode: TemporalUnitMode,
     ) -> ValResult<ValidationMatch<EitherTime<'py>>> {
         match self {
             JsonValue::Str(v) => {
                 bytes_as_time(self, v.as_bytes(), microseconds_overflow_behavior).map(ValidationMatch::strict)
             }
-            JsonValue::Int(v) if !strict => int_as_time(self, *v, 0).map(ValidationMatch::lax),
-            JsonValue::Float(v) if !strict => float_as_time(self, *v).map(ValidationMatch::lax),
+            JsonValue::Int(v) if !strict => int_as_time(self, *v, 0, mode).map(ValidationMatch::lax),
+            JsonValue::Float(v) if !strict => float_as_time(self, *v, mode).map(ValidationMatch::lax),
             JsonValue::BigInt(_) if !strict => Err(ValError::new(
                 ErrorType::TimeParsing {
                     error: Cow::Borrowed(
@@ -392,16 +393,17 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
         &self,
         strict: bool,
         microseconds_overflow_behavior: speedate::MicrosecondsPrecisionOverflowBehavior,
+        mode: TemporalUnitMode,
     ) -> ValResult<ValidationMatch<EitherTimedelta<'py>>> {
         match self {
             JsonValue::Str(v) => {
                 bytes_as_timedelta(self, v.as_bytes(), microseconds_overflow_behavior).map(ValidationMatch::strict)
             }
             JsonValue::Int(v) if !strict => {
-                int_as_duration(self, *v).map(|duration| ValidationMatch::lax(duration.into()))
+                int_as_duration(self, *v, mode).map(|duration| ValidationMatch::lax(duration.into()))
             }
             JsonValue::Float(v) if !strict => {
-                float_as_duration(self, *v).map(|duration| ValidationMatch::lax(duration.into()))
+                float_as_duration(self, *v, mode).map(|duration| ValidationMatch::lax(duration.into()))
             }
             _ => Err(ValError::new(ErrorTypeDefaults::TimeDeltaType, self)),
         }
@@ -585,6 +587,7 @@ impl<'py> Input<'py> for str {
         &self,
         _strict: bool,
         microseconds_overflow_behavior: MicrosecondsPrecisionOverflowBehavior,
+        _mode: TemporalUnitMode,
     ) -> ValResult<ValidationMatch<EitherTime<'py>>> {
         bytes_as_time(self, self.as_bytes(), microseconds_overflow_behavior).map(ValidationMatch::lax)
     }
@@ -602,6 +605,7 @@ impl<'py> Input<'py> for str {
         &self,
         _strict: bool,
         microseconds_overflow_behavior: MicrosecondsPrecisionOverflowBehavior,
+        _mode: TemporalUnitMode,
     ) -> ValResult<ValidationMatch<EitherTimedelta<'py>>> {
         bytes_as_timedelta(self, self.as_bytes(), microseconds_overflow_behavior).map(ValidationMatch::lax)
     }

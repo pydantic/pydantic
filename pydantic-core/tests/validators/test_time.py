@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -31,14 +32,14 @@ def test_constraints_schema_validation_error(constraint: str) -> None:
         pytest.param((1,), Err('Input should be a valid time [type=time_type'), id='tuple'),
         pytest.param(date(2022, 6, 8), Err('Input should be a valid time [type=time_type'), id='date'),
         pytest.param(datetime(2022, 6, 8), Err('Input should be a valid time [type=time_type'), id='datetime'),
-        pytest.param(123, time(0, 2, 3, tzinfo=UTC), id='int'),
+        pytest.param(123, time(0, 2, 3), id='int'),
         pytest.param(float('nan'), Err('valid time format, NaN values not permitted [type=time_parsing,'), id='nan'),
         pytest.param(float('inf'), Err('valid time format, numeric times may not exceed 86,399 seconds'), id='inf'),
         pytest.param(float('-inf'), Err('valid time format, time in seconds should be positive'), id='-inf'),
-        pytest.param(Decimal(123), time(0, 2, 3, tzinfo=UTC), id='decimal'),
-        pytest.param(Decimal('123.123456'), time(0, 2, 3, 123456, tzinfo=UTC), id='decimal-6dig'),
-        pytest.param(Decimal('123.1234562'), time(0, 2, 3, 123456, tzinfo=UTC), id='decimal-7dig-up'),
-        pytest.param(Decimal('123.1234568'), time(0, 2, 3, 123457, tzinfo=UTC), id='decimal-7dig-down'),
+        pytest.param(Decimal(123), time(0, 2, 3), id='decimal'),
+        pytest.param(Decimal('123.123456'), time(0, 2, 3, 123456), id='decimal-6dig'),
+        pytest.param(Decimal('123.1234562'), time(0, 2, 3, 123456), id='decimal-7dig-up'),
+        pytest.param(Decimal('123.1234568'), time(0, 2, 3, 123457), id='decimal-7dig-down'),
     ],
 )
 def test_time(input_value, expected):
@@ -58,10 +59,10 @@ def test_time(input_value, expected):
         pytest.param('12:13:14.123', time(12, 13, 14, 123_000), id='str-micro'),
         pytest.param('12:13:14.123456', time(12, 13, 14, 123_456), id='str-micro-6dig'),
         pytest.param('12:13:14.1234561', time(12, 13, 14, 123_456), id='str-micro-7dig'),
-        pytest.param(123, time(0, 2, 3, tzinfo=UTC), id='int'),
-        pytest.param(123.4, time(0, 2, 3, 400_000, tzinfo=UTC), id='float'),
-        pytest.param(123.0, time(0, 2, 3, tzinfo=UTC), id='float.0'),
-        pytest.param(0, time(0, tzinfo=UTC), id='int-zero'),
+        pytest.param(123, time(0, 2, 3), id='int'),
+        pytest.param(123.4, time(0, 2, 3, 400_000), id='float'),
+        pytest.param(123.0, time(0, 2, 3), id='float.0'),
+        pytest.param(0, time(0), id='int-zero'),
         pytest.param(
             86400,
             Err(
@@ -294,3 +295,33 @@ def test_neg_7200():
 def test_tz_constraint_too_high():
     with pytest.raises(SchemaError, match='OverflowError: Python int too large.*'):
         SchemaValidator(core_schema.time_schema(tz_constraint=2**64))
+
+
+@pytest.mark.parametrize(
+    'val_temporal_unit, input_value, expected',
+    [
+        ('seconds', 3723, time(1, 2, 3)),
+        ('seconds', 3723.5, time(1, 2, 3, 500_000)),
+        ('milliseconds', 3_723_000, time(1, 2, 3)),
+        ('milliseconds', 3_723_000.0, time(1, 2, 3)),
+        ('milliseconds', 3_723_500, time(1, 2, 3, 500_000)),
+        ('milliseconds', 500, time(0, 0, 0, 500_000)),
+        ('milliseconds', '01:02:03', time(1, 2, 3)),
+        ('milliseconds', time(1, 2, 3), time(1, 2, 3)),
+        ('milliseconds', time(1, 2, 3, tzinfo=UTC), time(1, 2, 3, tzinfo=UTC)),
+        ('infer', 3723, time(1, 2, 3)),
+        ('infer', 3_723_000, Err('numeric times may not exceed 86,399 seconds')),
+        ('seconds', 3_723_000, Err('numeric times may not exceed 86,399 seconds')),
+        ('milliseconds', 86_400_000, Err('numeric times may not exceed 86,399 seconds')),
+        ('milliseconds', -1, Err('time in seconds should be positive')),
+    ],
+)
+def test_val_temporal_unit_time(val_temporal_unit, input_value, expected):
+    v = SchemaValidator(core_schema.time_schema(), config={'val_temporal_unit': val_temporal_unit})
+    if isinstance(expected, Err):
+        with pytest.raises(ValidationError, match=re.escape(expected.message)):
+            v.validate_python(input_value)
+    else:
+        assert v.validate_python(input_value) == expected
+        if isinstance(input_value, (int, float)):
+            assert v.validate_json(json.dumps(input_value)) == expected

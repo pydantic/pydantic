@@ -653,6 +653,7 @@ impl<'py> Input<'py> for Bound<'py, PyAny> {
         &self,
         strict: bool,
         microseconds_overflow_behavior: MicrosecondsPrecisionOverflowBehavior,
+        mode: TemporalUnitMode,
     ) -> ValResult<ValidationMatch<EitherTime<'py>>> {
         if let Ok(time) = self.cast_exact::<PyTime>() {
             return Ok(ValidationMatch::exact(time.clone().into()));
@@ -670,9 +671,9 @@ impl<'py> Input<'py> for Bound<'py, PyAny> {
                 } else if self.is_exact_instance_of::<PyBool>() {
                     Err(ValError::new(ErrorTypeDefaults::TimeType, self))
                 } else if let Ok(int) = self.extract() {
-                    int_as_time(self, int, 0)
+                    int_as_time(self, int, 0, mode)
                 } else if let Ok(float) = self.extract::<f64>() {
-                    float_as_time(self, float)
+                    float_as_time(self, float, mode)
                 } else {
                     break 'lax;
                 }
@@ -724,6 +725,7 @@ impl<'py> Input<'py> for Bound<'py, PyAny> {
         &self,
         strict: bool,
         microseconds_overflow_behavior: MicrosecondsPrecisionOverflowBehavior,
+        mode: TemporalUnitMode,
     ) -> ValResult<ValidationMatch<EitherTimedelta<'py>>> {
         if let Ok(either_dt) = EitherTimedelta::try_from(self) {
             let exactness = if matches!(either_dt, EitherTimedelta::PyExact(_)) {
@@ -742,9 +744,9 @@ impl<'py> Input<'py> for Bound<'py, PyAny> {
                 } else if let Ok(py_bytes) = self.cast::<PyBytes>() {
                     bytes_as_timedelta(self, py_bytes.as_bytes(), microseconds_overflow_behavior)
                 } else if let Ok(int) = self.extract() {
-                    Ok(int_as_duration(self, int)?.into())
+                    Ok(int_as_duration(self, int, mode)?.into())
                 } else if let Ok(float) = self.extract::<f64>() {
-                    Ok(float_as_duration(self, float)?.into())
+                    Ok(float_as_duration(self, float, mode)?.into())
                 } else {
                     break 'lax;
                 }

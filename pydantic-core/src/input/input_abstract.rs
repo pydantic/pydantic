@@ -213,6 +213,7 @@ pub(crate) trait Input<'py>: fmt::Debug {
         &self,
         strict: bool,
         microseconds_overflow_behavior: speedate::MicrosecondsPrecisionOverflowBehavior,
+        mode: TemporalUnitMode,
     ) -> ValMatch<EitherTime<'py>>;
 
     fn validate_datetime(
@@ -226,6 +227,7 @@ pub(crate) trait Input<'py>: fmt::Debug {
         &self,
         strict: bool,
         microseconds_overflow_behavior: speedate::MicrosecondsPrecisionOverflowBehavior,
+        mode: TemporalUnitMode,
     ) -> ValMatch<EitherTimedelta<'py>>;
 
     fn validate_complex(&self, strict: bool, py: Python<'py>) -> ValMatch<EitherComplex<'py>>;

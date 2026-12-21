@@ -10,6 +10,8 @@ from pydantic_core import to_jsonable_python
 from pydantic import (
     AwareDatetime,
     BaseModel,
+    ConfigDict,
+    Field,
     FutureDate,
     FutureDatetime,
     NaiveDatetime,
@@ -120,9 +122,9 @@ def time_model_fixture():
         ('10:20:30.400', time(10, 20, 30, 400_000)),
         (b'10:20:30.400', time(10, 20, 30, 400_000)),
         (time(4, 8, 16), time(4, 8, 16)),
-        (3610, time(1, 0, 10, tzinfo=UTC)),
-        (3600.5, time(1, 0, 0, 500000, tzinfo=UTC)),
-        (86400 - 1, time(23, 59, 59, tzinfo=UTC)),
+        (3610, time(1, 0, 10)),
+        (3600.5, time(1, 0, 0, 500000)),
+        (86400 - 1, time(23, 59, 59)),
         # Invalid inputs
         ('4:8:16', Err('Input should be in a valid time format, invalid character in hour [type=time_parsing,')),
         (86400, Err('Input should be in a valid time format, numeric times may not exceed 86,399 seconds')),
@@ -834,6 +836,135 @@ def test_config_time(t: date, expected_to_json, mode):
 
     assert instance == t
     assert ta.dump_json(instance) == expected_to_json
+
+
+def test_ser_json_temporal_milliseconds_time_timedelta_round_trip() -> None:
+    """https://github.com/pydantic/pydantic/issues/14612"""
+
+    class Job(BaseModel):
+        model_config = ConfigDict(ser_json_temporal='milliseconds', val_temporal_unit='milliseconds')
+        duration: timedelta
+
+    duration = timedelta(seconds=90)
+    data = Job(duration=duration).model_dump_json()
+    assert json.loads(data) == {'duration': 90000.0}
+    assert Job.model_validate_json(data).duration == duration
+    assert Job.model_validate(json.loads(data)).duration == duration
+
+    class Slot(BaseModel):
+        model_config = ConfigDict(ser_json_temporal='milliseconds', val_temporal_unit='milliseconds')
+        starts_at: time
+
+    starts_at = time(1, 2, 3)
+    data = Slot(starts_at=starts_at).model_dump_json()
+    assert json.loads(data) == {'starts_at': 3723000.0}
+    assert Slot.model_validate_json(data).starts_at == starts_at
+    assert Slot.model_validate(json.loads(data)).starts_at == starts_at
+
+    # The numeric form has no timezone offset, so an aware time is read back as naive.
+    aware = time(1, 2, 3, tzinfo=UTC)
+    assert Slot.model_validate_json(Slot(starts_at=aware).model_dump_json()).starts_at == starts_at
+
+
+@pytest.mark.parametrize('ser_json_temporal', ['seconds', 'milliseconds'])
+@pytest.mark.parametrize(
+    'duration, starts_at',
+    [
+        (timedelta(0), time(0)),
+        (timedelta(seconds=90), time(1, 2, 3)),
+        (timedelta(seconds=-90, microseconds=-250000), time(0, 0, 1, 500000)),
+        (timedelta(days=2, milliseconds=250), time(23, 59, 59, 999000)),
+        (timedelta(microseconds=1000), time(0, 0, 0, 1000)),
+    ],
+)
+def test_temporal_numeric_round_trip_time_and_timedelta(ser_json_temporal, duration, starts_at) -> None:
+    """https://github.com/pydantic/pydantic/issues/14612"""
+
+    class Record(BaseModel):
+        model_config = ConfigDict(ser_json_temporal=ser_json_temporal, val_temporal_unit=ser_json_temporal)
+        when: datetime
+        day: date
+        starts_at: time
+        duration: timedelta
+
+    original = Record(
+        when=datetime(2024, 1, 1, 1, 2, 3, tzinfo=UTC),
+        day=date(2024, 1, 1),
+        starts_at=starts_at,
+        duration=duration,
+    )
+    payload = original.model_dump_json()
+    assert Record.model_validate_json(payload) == original
+
+    ta_time = TypeAdapter(
+        time, config=ConfigDict(ser_json_temporal=ser_json_temporal, val_temporal_unit=ser_json_temporal)
+    )
+    assert ta_time.validate_json(ta_time.dump_json(starts_at)) == starts_at
+    ta_delta = TypeAdapter(
+        timedelta, config=ConfigDict(ser_json_temporal=ser_json_temporal, val_temporal_unit=ser_json_temporal)
+    )
+    assert ta_delta.validate_json(ta_delta.dump_json(duration)) == duration
+
+
+def test_val_temporal_unit_milliseconds_time_timedelta_inputs() -> None:
+    """https://github.com/pydantic/pydantic/issues/14612"""
+
+    class Model(BaseModel):
+        model_config = ConfigDict(val_temporal_unit='milliseconds')
+        starts_at: time
+        duration: timedelta
+
+    assert Model(starts_at=3723000, duration=90000) == Model(starts_at=time(1, 2, 3), duration=timedelta(seconds=90))
+    assert Model(starts_at=3723500.5, duration=-1500.5).starts_at == time(1, 2, 3, 500500)
+    assert Model(starts_at=3723500.5, duration=-1500.5).duration == timedelta(seconds=-1, microseconds=-500500)
+    # ISO strings and real instances are unchanged by the numeric unit.
+    assert Model(starts_at='01:02:03', duration='PT1M30S') == Model(
+        starts_at=time(1, 2, 3), duration=timedelta(seconds=90)
+    )
+    assert Model(starts_at=time(1, 2, 3, tzinfo=UTC), duration=timedelta(seconds=90)).starts_at == time(
+        1, 2, 3, tzinfo=UTC
+    )
+
+
+def test_val_temporal_unit_infer_does_not_rescale_time_or_timedelta() -> None:
+    """https://github.com/pydantic/pydantic/issues/14612"""
+
+    class Model(BaseModel):
+        model_config = ConfigDict(ser_json_temporal='milliseconds', val_temporal_unit='infer')
+        starts_at: time
+        duration: timedelta
+
+    # 90_000 is below the datetime epoch cutoff, so `infer` still means seconds.
+    assert Model(starts_at=90, duration=90000).duration == timedelta(days=1, seconds=3600)
+    assert Model(starts_at=90, duration=90000).starts_at == time(0, 1, 30)
+
+    data = Model(starts_at=time(1, 2, 3), duration=timedelta(seconds=90)).model_dump_json()
+    with pytest.raises(ValidationError, match='numeric times may not exceed 86,399 seconds'):
+        Model.model_validate_json(data)
+
+
+def test_val_temporal_unit_milliseconds_constraints_and_strict() -> None:
+    """https://github.com/pydantic/pydantic/issues/14612"""
+
+    class Bounded(BaseModel):
+        model_config = ConfigDict(val_temporal_unit='milliseconds')
+        duration: Annotated[timedelta, Field(gt=timedelta(seconds=1))]
+        starts_at: Annotated[time, Field(ge=time(1, 0))]
+
+    assert Bounded(duration=1500, starts_at=3_600_000).duration == timedelta(seconds=1, microseconds=500_000)
+    assert Bounded(duration=1500, starts_at=3_600_000).starts_at == time(1, 0)
+    with pytest.raises(ValidationError, match='greater than 1 second'):
+        Bounded(duration=1000, starts_at=3_600_000)
+    with pytest.raises(ValidationError, match='greater than or equal to 01:00:00'):
+        Bounded(duration=2000, starts_at=3_599_999)
+
+    class StrictSlot(BaseModel):
+        model_config = ConfigDict(val_temporal_unit='milliseconds', strict=True)
+        starts_at: time
+
+    with pytest.raises(ValidationError, match='valid time'):
+        StrictSlot(starts_at=3723000)
+    assert StrictSlot(starts_at=time(1, 2, 3)).starts_at == time(1, 2, 3)
 
 
 TEMPORAL_VALUES = {

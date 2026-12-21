@@ -14,13 +14,14 @@ use crate::input::Input;
 
 use super::datetime::TZConstraint;
 use super::datetime::extract_microseconds_precision;
-use super::{BuildValidator, CombinedValidator, DefinitionsBuilder, ValidationState, Validator};
+use super::{BuildValidator, CombinedValidator, DefinitionsBuilder, TemporalUnitMode, ValidationState, Validator};
 
 #[derive(Debug, Clone)]
 pub struct TimeValidator {
     strict: bool,
     constraints: Option<TimeConstraints>,
     microseconds_precision: MicrosecondsPrecisionOverflowBehavior,
+    val_temporal_unit: TemporalUnitMode,
 }
 
 impl BuildValidator for TimeValidator {
@@ -35,6 +36,7 @@ impl BuildValidator for TimeValidator {
             strict: is_strict(schema, config)?,
             constraints: TimeConstraints::from_py(schema)?,
             microseconds_precision: extract_microseconds_precision(schema, config)?,
+            val_temporal_unit: TemporalUnitMode::from_config(config)?,
         };
         Ok(Arc::new(s.into()))
     }
@@ -50,7 +52,11 @@ impl Validator for TimeValidator {
         state: &mut ValidationState<'_, 'py>,
     ) -> ValResult<Py<PyAny>> {
         let time = input
-            .validate_time(state.strict_or(self.strict), self.microseconds_precision)?
+            .validate_time(
+                state.strict_or(self.strict),
+                self.microseconds_precision,
+                self.val_temporal_unit,
+            )?
             .unpack(state);
         if let Some(constraints) = &self.constraints {
             let raw_time = time.as_raw()?;
@@ -90,7 +96,13 @@ impl Validator for TimeValidator {
 
 fn convert_pytime(schema: &Bound<'_, PyDict>, key: &Bound<'_, PyString>) -> PyResult<Option<Time>> {
     match schema.get_item(key)? {
-        Some(value) => match value.validate_time(false, MicrosecondsPrecisionOverflowBehavior::default()) {
+        Some(value) => match value.validate_time(
+            false,
+            MicrosecondsPrecisionOverflowBehavior::default(),
+            // Constraint bounds are real `time` values (or strings coercible to one), not
+            // durations in the configured numeric unit.
+            TemporalUnitMode::Seconds,
+        ) {
             Ok(v) => Ok(Some(v.into_inner().as_raw()?)),
             Err(_) => Err(PyValueError::new_err(format!(
                 "'{key}' must be coercible to a time instance",

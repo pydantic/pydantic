@@ -494,6 +494,19 @@ pub fn bytes_as_date<'py>(
     }
 }
 
+/// Convert a numeric time-of-day or duration into seconds.
+///
+/// `'milliseconds'` divides by 1000. `'seconds'` and `'infer'` leave the value unchanged.
+/// The epoch cutoff used by `'infer'` for `date` and `datetime` does not apply here: every
+/// valid time-of-day in milliseconds is below that cutoff, and applying it to durations would
+/// change the meaning of large second counts under the default config.
+fn amount_to_seconds(value: f64, mode: TemporalUnitMode) -> f64 {
+    match mode {
+        TemporalUnitMode::Milliseconds => value / 1000.0,
+        TemporalUnitMode::Seconds | TemporalUnitMode::Infer => value,
+    }
+}
+
 pub fn bytes_as_time<'py>(
     input: &(impl Input<'py> + ?Sized),
     bytes: &[u8],
@@ -635,7 +648,14 @@ pub fn int_as_time<'py>(
     input: &(impl Input<'py> + ?Sized),
     timestamp: i64,
     timestamp_microseconds: u32,
+    mode: TemporalUnitMode,
 ) -> ValResult<EitherTime<'py>> {
+    if mode == TemporalUnitMode::Milliseconds {
+        // Sub-millisecond fractions are carried in `timestamp_microseconds` only when this is
+        // called for a value already expressed in seconds. Integer millisecond inputs pass `0`.
+        let milliseconds = timestamp as f64 + f64::from(timestamp_microseconds) / 1_000_000.0;
+        return float_as_time(input, milliseconds, mode);
+    }
     let time_timestamp: u32 = match timestamp {
         t if t < 0_i64 => {
             return Err(ValError::new(
@@ -651,14 +671,9 @@ pub fn int_as_time<'py>(
         // ok
         t => t as u32,
     };
-    match Time::from_timestamp_with_config(
-        time_timestamp,
-        timestamp_microseconds,
-        &TimeConfig {
-            unix_timestamp_offset: Some(0),
-            ..Default::default()
-        },
-    ) {
+    // Numeric times are seconds (or milliseconds) since midnight, with no timezone offset.
+    // `ser_json_temporal` writes that same naive value, so the result stays naive.
+    match Time::from_timestamp(time_timestamp, timestamp_microseconds) {
         Ok(dt) => Ok(dt.into()),
         Err(err) => Err(ValError::new(
             ErrorType::TimeParsing {
@@ -670,11 +685,21 @@ pub fn int_as_time<'py>(
     }
 }
 
-pub fn float_as_time<'py>(input: &(impl Input<'py> + ?Sized), timestamp: f64) -> ValResult<EitherTime<'py>> {
+pub fn float_as_time<'py>(
+    input: &(impl Input<'py> + ?Sized),
+    timestamp: f64,
+    mode: TemporalUnitMode,
+) -> ValResult<EitherTime<'py>> {
+    let timestamp = amount_to_seconds(timestamp, mode);
     nan_check!(input, timestamp, TimeParsing);
     let microseconds = timestamp.fract().abs() * 1_000_000.0;
     // round for same reason as above
-    int_as_time(input, timestamp.floor() as i64, microseconds.round() as u32)
+    int_as_time(
+        input,
+        timestamp.floor() as i64,
+        microseconds.round() as u32,
+        TemporalUnitMode::Seconds,
+    )
 }
 
 fn map_timedelta_err(input: impl ToErrorValue, err: ParseError) -> ValError {
@@ -704,7 +729,10 @@ pub fn bytes_as_timedelta<'py>(
     }
 }
 
-pub fn int_as_duration(input: impl ToErrorValue, total_seconds: i64) -> ValResult<Duration> {
+pub fn int_as_duration(input: impl ToErrorValue, total_seconds: i64, mode: TemporalUnitMode) -> ValResult<Duration> {
+    if mode == TemporalUnitMode::Milliseconds {
+        return float_as_duration(input, total_seconds as f64, mode);
+    }
     let positive = total_seconds >= 0;
     let total_seconds = total_seconds.unsigned_abs();
     // The number of days can exceed `u32::MAX` (and casting would silently wrap it):
@@ -715,7 +743,8 @@ pub fn int_as_duration(input: impl ToErrorValue, total_seconds: i64) -> ValResul
     Duration::new(positive, days, seconds, 0).map_err(|err| map_timedelta_err(input, err))
 }
 
-pub fn float_as_duration(input: impl ToErrorValue, total_seconds: f64) -> ValResult<Duration> {
+pub fn float_as_duration(input: impl ToErrorValue, total_seconds: f64, mode: TemporalUnitMode) -> ValResult<Duration> {
+    let total_seconds = amount_to_seconds(total_seconds, mode);
     nan_check!(input, total_seconds, TimeDeltaParsing);
     let positive = total_seconds >= 0_f64;
     let total_seconds = total_seconds.abs();

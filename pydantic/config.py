@@ -597,12 +597,20 @@ class ConfigDict(TypedDict, total=False):
 
     val_temporal_unit: Literal['seconds', 'milliseconds', 'infer']
     """
-    The unit to assume for validating numeric input for datetime-like types ([`datetime.datetime`][] and [`datetime.date`][]). Can be one of:
+    The unit to assume when validating numeric input for temporal types
+    ([`datetime.datetime`][], [`datetime.date`][], [`datetime.time`][], and [`datetime.timedelta`][]).
+    Can be one of:
 
-    - `'seconds'` will validate date or time numeric inputs as seconds since the [epoch].
-    - `'milliseconds'` will validate date or time numeric inputs as milliseconds since the [epoch].
-    - `'infer'` uses seconds if the absolute value is at most 20,000,000,000 and milliseconds otherwise.
-      The same rule applies to numeric strings.
+    - `'seconds'` validates numbers as seconds. For dates and datetimes that is seconds since the [epoch].
+      For times it is seconds since midnight. For timedeltas it is the total duration.
+    - `'milliseconds'` validates numbers as milliseconds, using those same origins.
+      Set this together with [`ser_json_temporal`][pydantic.config.ConfigDict.ser_json_temporal] `'milliseconds'`
+      so `time` and `timedelta` JSON output can be read back.
+    - `'infer'` uses seconds if the absolute value is at most 20,000,000,000 and milliseconds otherwise,
+      for [`datetime.datetime`][] and [`datetime.date`][] (including numeric strings).
+      For [`datetime.time`][] and [`datetime.timedelta`][] it always means seconds: a time of day in
+      milliseconds is below that cutoff, and applying the cutoff to durations would change the meaning
+      of large second counts.
 
     Defaults to `'infer'`.
 
