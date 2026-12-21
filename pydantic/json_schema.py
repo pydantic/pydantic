@@ -791,9 +791,10 @@ class GenerateJsonSchema:
         mode:
 
         - In `'validation'` mode, the pattern accepts the string syntax understood by the [`Decimal`][decimal.Decimal]
-          constructor. The `max_digits` and `decimal_places` constraints are only reflected for strings
-          *without* an exponent: strings using an exponent are accepted as long as they are syntactically valid,
-          as the constraints can't be expressed with a regular expression in this case.
+          constructor, including surrounding whitespace and Unicode decimal digits. The `max_digits` and
+          `decimal_places` constraints are only reflected for strings *without* an exponent: strings using an
+          exponent are accepted as long as they are syntactically valid, as the constraints can't be expressed
+          with a regular expression in this case.
         - In `'serialization'` mode, the pattern exactly describes the strings produced by pydantic
           (i.e. by `str(decimal)`) for decimals satisfying the constraints,
           including the ones using scientific notation (e.g. `'1E-7'`, `'1.5E+3'`).
@@ -2868,11 +2869,68 @@ def models_json_schema(
 
 
 # Decimal JSON Schema pattern utilities.
-# Note: while we could use `\d` to represent digits (`Decimal` objects allow Unicode decimal digits), we use [0-9] instead:
-# - to reduce complexity (`\d` expands to a large set, and with `max_digits`/`decimal_places` constraints set, it can blow
-#   the compile limit on some engines).
-# - [0-9] is a portable pattern (e.g. `\d` is equivalent to `[0-9]` in ECMA (https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Regular_expressions/Character_class_escape#d)
-#   while it allows any Unicode decimal digit in Python.
+# JSON Schema patterns use the ECMA-262 dialect, where `\d` matches only `[0-9]`
+# (https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Regular_expressions/Character_class_escape#d).
+# Serialization uses `[0-9]` because `str(Decimal)` produces ASCII digits. Validation also accepts surrounding
+# whitespace and Unicode decimal digits (category Nd), matching the `Decimal` constructor. BMP Nd ranges are
+# listed explicitly: astral digits are omitted because ECMA-262 patterns are not Unicode-aware by default.
+
+
+def _bmp_regex_escape(codepoint: int) -> str:
+    """Return a BMP code point as a `\\uXXXX` escape for JSON Schema / ECMA-262 patterns."""
+    return rf'\u{codepoint:04X}'
+
+
+# Inclusive BMP ranges of Unicode decimal digits (category Nd). Each range is ten digits starting at zero.
+_DECIMAL_VALIDATION_DIGIT_RANGES = (
+    (0x0030, 0x0039),
+    (0x0660, 0x0669),
+    (0x06F0, 0x06F9),
+    (0x07C0, 0x07C9),
+    (0x0966, 0x096F),
+    (0x09E6, 0x09EF),
+    (0x0A66, 0x0A6F),
+    (0x0AE6, 0x0AEF),
+    (0x0B66, 0x0B6F),
+    (0x0BE6, 0x0BEF),
+    (0x0C66, 0x0C6F),
+    (0x0CE6, 0x0CEF),
+    (0x0D66, 0x0D6F),
+    (0x0DE6, 0x0DEF),
+    (0x0E50, 0x0E59),
+    (0x0ED0, 0x0ED9),
+    (0x0F20, 0x0F29),
+    (0x1040, 0x1049),
+    (0x1090, 0x1099),
+    (0x17E0, 0x17E9),
+    (0x1810, 0x1819),
+    (0x1946, 0x194F),
+    (0x19D0, 0x19D9),
+    (0x1A80, 0x1A89),
+    (0x1A90, 0x1A99),
+    (0x1B50, 0x1B59),
+    (0x1BB0, 0x1BB9),
+    (0x1C40, 0x1C49),
+    (0x1C50, 0x1C59),
+    (0xA620, 0xA629),
+    (0xA8D0, 0xA8D9),
+    (0xA900, 0xA909),
+    (0xA9D0, 0xA9D9),
+    (0xA9F0, 0xA9F9),
+    (0xAA50, 0xAA59),
+    (0xABF0, 0xABF9),
+    (0xFF10, 0xFF19),
+)
+_DECIMAL_VALIDATION_DIGITS = (
+    '['
+    + ''.join(
+        rf'{_bmp_regex_escape(start)}-{_bmp_regex_escape(end)}' for start, end in _DECIMAL_VALIDATION_DIGIT_RANGES
+    )
+    + ']'
+)
+_DECIMAL_VALIDATION_ZEROS = (
+    '[' + ''.join(_bmp_regex_escape(start) for start, _end in _DECIMAL_VALIDATION_DIGIT_RANGES) + ']'
+)
 
 
 def _repeat(atom: str, min_count: int, max_count: int) -> str:
@@ -2904,23 +2962,25 @@ def _int_range_pattern(max_value: int) -> str:
 def _decimal_validation_pattern(max_digits: int | None, decimal_places: int | None, allow_inf_nan: bool) -> str:
     """Build the decimal pattern for the `'validation'` mode."""
 
-    number = r'(?:[0-9]+\.?[0-9]*|\.[0-9]+)'  # e.g. 1, 1., .5
-    exponent = r'[eE][+-]?[0-9]+'  # e.g. e5, E5, e-7
+    digits = _DECIMAL_VALIDATION_DIGITS
+    zeros = _DECIMAL_VALIDATION_ZEROS
+    number = rf'(?:{digits}+\.?{digits}*|\.{digits}+)'  # e.g. 1, 1., .5
+    exponent = rf'[eE][+-]?{digits}+'  # e.g. e5, E5, e-7
     # e.g. Infinity, inf, NaN, sNaN, NaN123 (case-insensitive). Spelled out explicitly, as inline flags
     # aren't supported by all regular expression engines:
-    non_finite = r'|[iI][nN][fF](?:[iI][nN][iI][tT][yY])?|[sS]?[nN][aA][nN][0-9]*' if allow_inf_nan else ''
+    non_finite = rf'|[iI][nN][fF](?:[iI][nN][iI][tT][yY])?|[sS]?[nN][aA][nN]{digits}*' if allow_inf_nan else ''
     if max_digits is None and decimal_places is None:
-        return rf'^[+-]?(?:{number}(?:{exponent})?{non_finite})$'
+        return rf'^\s*[+-]?(?:{number}(?:{exponent})?{non_finite})\s*$'
 
     alts: list[str] = []
     if max_digits is not None and decimal_places is not None:
         # If `decimal_places > max_digits`, no whole digits are allowed and `max_digits` bounds the decimal places:
         whole = max(0, max_digits - decimal_places)
         places = min(max_digits, decimal_places)
-        int_part = f'0*{_repeat("[0-9]", 1, whole)}' if whole else '0+'
-        opt_int_part = f'0*{_repeat("[0-9]", 0, whole)}'
-        opt_frac_part = rf'\.{_repeat("[0-9]", 0, places)}0*'
-        frac_part = rf'\.{_repeat("[0-9]", 1, places)}0*' if places else r'\.0+'
+        int_part = f'{zeros}*{_repeat(digits, 1, whole)}' if whole else f'{zeros}+'
+        opt_int_part = f'{zeros}*{_repeat(digits, 0, whole)}'
+        opt_frac_part = rf'\.{_repeat(digits, 0, places)}{zeros}*'
+        frac_part = rf'\.{_repeat(digits, 1, places)}{zeros}*' if places else rf'\.{zeros}+'
         if whole:
             alts += [f'{int_part}(?:{opt_frac_part})?', f'{opt_int_part}{frac_part}']
         else:
@@ -2930,20 +2990,20 @@ def _decimal_validation_pattern(max_digits: int | None, decimal_places: int | No
     elif max_digits is not None:
         # The whole part and decimal part must have at most `max_digits` digits in total,
         # so we enumerate the possible widths of the whole part:
-        int_part = f'0*{_repeat("[0-9]", 1, max_digits)}' if max_digits else '0+'
-        alts.append(rf'{int_part}(?:\.0*)?')
+        int_part = f'{zeros}*{_repeat(digits, 1, max_digits)}' if max_digits else f'{zeros}+'
+        alts.append(rf'{int_part}(?:\.{zeros}*)?')
         alts += [
-            rf'0*{_repeat("[0-9]", whole, whole)}\.{_repeat("[0-9]", 1, max_digits - whole)}0*'
+            rf'{zeros}*{_repeat(digits, whole, whole)}\.{_repeat(digits, 1, max_digits - whole)}{zeros}*'
             for whole in range(max_digits)
-        ] or [r'0*\.0+']
+        ] or [rf'{zeros}*\.{zeros}+']
     else:
         assert decimal_places is not None
-        opt_frac_part = rf'\.{_repeat("[0-9]", 0, decimal_places)}0*'
-        frac_part = rf'\.{_repeat("[0-9]", 1, decimal_places)}0*' if decimal_places else r'\.0+'
-        alts += [f'[0-9]+(?:{opt_frac_part})?', f'[0-9]*{frac_part}']
+        opt_frac_part = rf'\.{_repeat(digits, 0, decimal_places)}{zeros}*'
+        frac_part = rf'\.{_repeat(digits, 1, decimal_places)}{zeros}*' if decimal_places else rf'\.{zeros}+'
+        alts += [f'{digits}+(?:{opt_frac_part})?', f'{digits}*{frac_part}']
 
     alts.append(f'{number}{exponent}')
-    return rf'^[+-]?(?:{"|".join(alts)}{non_finite})$'
+    return rf'^\s*[+-]?(?:{"|".join(alts)}{non_finite})\s*$'
 
 
 def _decimal_serialization_pattern(max_digits: int | None, decimal_places: int | None, allow_inf_nan: bool) -> str:

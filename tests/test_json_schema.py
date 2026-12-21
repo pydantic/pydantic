@@ -7934,6 +7934,95 @@ def test_decimal_pattern_allow_inf_nan_disabled_by_default(get_decimal_pattern) 
             assert re.fullmatch(pattern, value) is None, value
 
 
+@pytest.mark.parametrize(
+    ['value', 'expected'],
+    [
+        ('12.30', Decimal('12.30')),
+        (' 12.30 ', Decimal('12.30')),
+        ('\t12.30\n', Decimal('12.30')),
+        ('\u00a012.30\u00a0', Decimal('12.30')),
+        ('١٢.٣٠', Decimal('12.30')),
+        (' ۱۲.۳۰ ', Decimal('12.30')),
+        ('۱۲.۳۰', Decimal('12.30')),
+        ('１２.３０', Decimal('12.30')),
+        ('١٢.30', Decimal('12.30')),
+        ('.٣٠', Decimal('0.30')),
+        ('١٢.', Decimal('12')),
+        ('١.٢٣E+1', Decimal('12.30')),
+    ],
+)
+def test_decimal_pattern_accepts_whitespace_and_unicode_digits(value: str, expected: Decimal) -> None:
+    """https://github.com/pydantic/pydantic/issues/14608"""
+    ta = TypeAdapter(Annotated[Decimal, Field(max_digits=5, decimal_places=2)])
+    schema = ta.json_schema(schema_generator=DecimalPatternGenerateJsonSchema)
+    pattern = schema['anyOf'][1]['pattern']
+
+    parsed = ta.validate_json(json.dumps(value, ensure_ascii=False))
+    assert parsed == expected
+    assert re.fullmatch(pattern, value) is not None
+    if sys.platform != 'emscripten':
+        from jsonschema import Draft202012Validator
+
+        assert Draft202012Validator(schema).is_valid(value)
+
+
+@pytest.mark.parametrize(
+    ['max_digits', 'decimal_places', 'value'],
+    [
+        (5, 2, '١٢٣.٤٥٦'),
+        (5, 2, '١٢٣٤.٥'),
+        (3, None, '١١١.١'),
+        (None, 2, '١.٢٣٤'),
+        (5, 2, '12 .30'),
+        (5, 2, '12.30\u00a0x'),
+    ],
+)
+def test_decimal_pattern_rejects_invalid_unicode_or_internal_whitespace(
+    max_digits: int | None, decimal_places: int | None, value: str
+) -> None:
+    """https://github.com/pydantic/pydantic/issues/14608"""
+    ta = TypeAdapter(Annotated[Decimal, Field(max_digits=max_digits, decimal_places=decimal_places)])
+    schema = ta.json_schema(schema_generator=DecimalPatternGenerateJsonSchema)
+    pattern = schema['anyOf'][1]['pattern']
+
+    assert re.fullmatch(pattern, value) is None
+    if sys.platform != 'emscripten':
+        from jsonschema import Draft202012Validator
+
+        assert not Draft202012Validator(schema).is_valid(value)
+
+
+def test_decimal_pattern_serialization_rejects_whitespace_and_unicode_digits(get_decimal_pattern) -> None:
+    """https://github.com/pydantic/pydantic/issues/14608"""
+    pattern = get_decimal_pattern(max_digits=5, decimal_places=2, mode='serialization')
+
+    for value in [' 12.30 ', '١٢.٣٠', '１２.３０']:
+        assert re.fullmatch(pattern, value) is None, value
+
+
+def test_decimal_pattern_allow_inf_nan_accepts_surrounding_whitespace() -> None:
+    """https://github.com/pydantic/pydantic/issues/14608"""
+    ta = TypeAdapter(Annotated[Decimal, AllowInfNan()])
+    schema = ta.json_schema(schema_generator=DecimalPatternGenerateJsonSchema)
+    pattern = schema['anyOf'][1]['pattern']
+
+    for value, expected in [
+        (' Infinity ', Decimal('Infinity')),
+        (' nan ', Decimal('NaN')),
+        ('١٢.٣٠', Decimal('12.30')),
+    ]:
+        parsed = ta.validate_json(json.dumps(value, ensure_ascii=False))
+        if expected.is_nan():
+            assert parsed.is_nan()
+        else:
+            assert parsed == expected
+        assert re.fullmatch(pattern, value) is not None
+        if sys.platform != 'emscripten':
+            from jsonschema import Draft202012Validator
+
+            assert Draft202012Validator(schema).is_valid(value)
+
+
 def test_union_format_primitive_type_array() -> None:
     class Sub(BaseModel):
         pass
