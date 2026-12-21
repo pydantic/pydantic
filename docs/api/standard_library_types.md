@@ -345,6 +345,13 @@ print(
 The generated pattern also no longer uses lookahead assertions, and takes exponents and `allow_inf_nan` into account.
 ///
 
+In `'validation'` mode, the generated pattern matches a portable, ASCII-only subset of the decimal strings accepted by
+Pydantic: an optional sign, ASCII digits, an optional decimal point, and an optional exponent using ASCII digits. Pydantic
+validates decimal strings using Python's [`Decimal`][decimal.Decimal] constructor, which also accepts spellings such as
+surrounding whitespace (`' 12.30 '`), underscores (`'1_2.30'`), and non-ASCII decimal digits (for example Arabic-Indic digits,
+`'\u0661\u0662.\u0663\u0660'`). Such strings pass Pydantic validation but do not match the generated `pattern`; normalize
+decimal strings before validating them against the JSON Schema if this matters for downstream consumers.
+
 These constraints can be provided using the [`Field()`][pydantic.Field] function.
 The `Le`, `Ge`, `Lt`, `Gt` and `MultipleOf` metadata types from the [`annotated-types`](https://github.com/annotated-types/annotated-types)
 library and the [`AllowInfNan`][pydantic.types.AllowInfNan] type can also be used.

@@ -7776,6 +7776,54 @@ def test_decimal_pattern_reject_invalid_not_numerical_values_with_decimal_places
     assert re.fullmatch(pattern, invalid_decimal) is None
 
 
+def test_decimal_pattern_validation_ascii_lexical_subset(get_decimal_pattern) -> None:
+    """https://github.com/pydantic/pydantic/issues/14608"""
+    max_digits = 5
+    decimal_places = 2
+    ta = TypeAdapter(Annotated[Decimal, Field(max_digits=max_digits, decimal_places=decimal_places)])
+    pattern = get_decimal_pattern(max_digits=max_digits, decimal_places=decimal_places)
+
+    # `validate_json()` delegates to the `Decimal` constructor, which accepts all these spellings:
+    accepted_spellings = [
+        '12.30',
+        ' 12.30 ',
+        '\u0661\u0662.\u0663\u0660',  # Arabic-Indic digits
+        '1_2.30',
+    ]
+    for value in accepted_spellings:
+        assert ta.validate_json(json.dumps(value)).as_tuple() == Decimal('12.30').as_tuple()
+
+    # The opt-in validation pattern deliberately matches only a portable ASCII subset:
+    assert re.fullmatch(pattern, '12.30') is not None
+    for value in accepted_spellings[1:]:
+        assert re.fullmatch(pattern, value) is None, value
+
+
+@pytest.mark.parametrize(
+    'value',
+    [
+        '',
+        ' ',
+        '12.30.1',
+        '12,30',
+        '--12.30',
+        '1e',
+        '12.30e+',
+        '\u0661\u0662,\u0663\u0660',  # Arabic-Indic digits with a decimal comma
+    ],
+)
+def test_decimal_pattern_validation_rejects_invalid_decimals(value: str, get_decimal_pattern) -> None:
+    """https://github.com/pydantic/pydantic/issues/14608"""
+    max_digits = 5
+    decimal_places = 2
+    ta = TypeAdapter(Annotated[Decimal, Field(max_digits=max_digits, decimal_places=decimal_places)])
+    pattern = get_decimal_pattern(max_digits=max_digits, decimal_places=decimal_places)
+
+    assert re.fullmatch(pattern, value) is None, value
+    with pytest.raises(ValidationError):
+        ta.validate_json(json.dumps(value))
+
+
 @pytest.mark.parametrize(['max_digits', 'decimal_places'], [(None, None), (3, None), (None, 2), (4, 2)])
 @pytest.mark.parametrize(
     'valid_decimal', ['1e5', '1E5', '1E+5', '1e-5', '-1.5E1', '+.5e1', '1.e5', '01.10E01', '1.234E+1', '12345E-3']

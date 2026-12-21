@@ -776,6 +776,10 @@ class GenerateJsonSchema:
                 return self.build_decimal_pattern(schema)
         ```
 
+        When using `build_decimal_pattern()`, note that the returned pattern is a portable, ASCII-only
+        subset of the strings accepted during validation (see
+        [`build_decimal_pattern()`][pydantic.json_schema.GenerateJsonSchema.build_decimal_pattern] for details).
+
         Args:
             schema: The core schema.
 
@@ -790,8 +794,12 @@ class GenerateJsonSchema:
         The pattern takes into account the `max_digits` and `decimal_places` constraints, and the current
         mode:
 
-        - In `'validation'` mode, the pattern accepts the string syntax understood by the [`Decimal`][decimal.Decimal]
-          constructor. The `max_digits` and `decimal_places` constraints are only reflected for strings
+        - In `'validation'` mode, the pattern matches a portable ASCII-only subset of the string syntax
+          understood by the [`Decimal`][decimal.Decimal] constructor: an optional sign, ASCII digits (`[0-9]`),
+          an optional decimal point, and an optional exponent using ASCII digits. Spellings accepted by Pydantic
+          because the `Decimal` constructor accepts them, such as strings with surrounding whitespace, underscores,
+          or non-ASCII decimal digits (e.g. Arabic-Indic digits), do not match this pattern.
+          The `max_digits` and `decimal_places` constraints are only reflected for strings
           *without* an exponent: strings using an exponent are accepted as long as they are syntactically valid,
           as the constraints can't be expressed with a regular expression in this case.
         - In `'serialization'` mode, the pattern exactly describes the strings produced by pydantic
@@ -2868,6 +2876,9 @@ def models_json_schema(
 
 
 # Decimal JSON Schema pattern utilities.
+# The generated patterns intentionally match a portable ASCII-only subset of the strings accepted by the
+# `Decimal` constructor (excluding surrounding whitespace, underscores, and non-ASCII decimal digits);
+# this is documented on `GenerateJsonSchema.build_decimal_pattern()`.
 # Note: while we could use `\d` to represent digits (`Decimal` objects allow Unicode decimal digits), we use [0-9] instead:
 # - to reduce complexity (`\d` expands to a large set, and with `max_digits`/`decimal_places` constraints set, it can blow
 #   the compile limit on some engines).
