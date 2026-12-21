@@ -4,7 +4,7 @@ import pickle
 import re
 import sys
 import traceback
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from dataclasses import InitVar
 from datetime import date, datetime
 from functools import cached_property
@@ -19,12 +19,13 @@ from typing import (
     Optional,
     TypeVar,
     Union,
+    get_args,
 )
 
 import pytest
 from annotated_types import Gt
 from dirty_equals import HasRepr
-from pydantic_core import ArgsKwargs, SchemaValidator
+from pydantic_core import ArgsKwargs, SchemaValidator, core_schema
 
 import pydantic
 from pydantic import (
@@ -32,6 +33,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    GetCoreSchemaHandler,
     PydanticUndefinedAnnotation,
     PydanticUserError,
     RootModel,
@@ -2349,6 +2351,25 @@ def test_multiple_parametrized_generic_dataclasses():
             'type': 'int_parsing',
         }
     ]
+
+
+def test_parameterized_stdlib_dataclass_iterable_honors_get_pydantic_core_schema() -> None:
+    """https://github.com/pydantic/pydantic/issues/14549"""
+    T = TypeVar('T')
+
+    @dataclasses.dataclass
+    class Block(Iterable[T]):
+        value: list[T]
+
+        def __iter__(self) -> Iterator[T]:
+            return iter(self.value)
+
+        @classmethod
+        def __get_pydantic_core_schema__(cls, source: Any, handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
+            (item_type,) = get_args(source) or (Any,)
+            return core_schema.no_info_after_validator_function(cls, handler(list[item_type]))
+
+    assert TypeAdapter(Block[int]).validate_python([1, 2, 3]) == Block(value=[1, 2, 3])
 
 
 @pytest.mark.parametrize('dataclass_decorator', **dataclass_decorators(include_identity=True))

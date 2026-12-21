@@ -1175,6 +1175,13 @@ class GenerateSchema:
         return self._unknown_type_schema(obj)
 
     def _match_generic_type(self, obj: Any, origin: Any) -> CoreSchema:  # noqa: C901
+        # Honor a custom schema on the origin before the generic dataclass/namedtuple
+        # paths. `generate_schema()` skips this lookup on aliases, and `Block[int]`
+        # for a dataclass subclassing `Iterable` is a `types.GenericAlias`.
+        schema = self._generate_schema_from_get_schema_method(origin, obj)
+        if schema is not None:
+            return schema
+
         # Need to handle generic dataclasses before looking for the schema properties because attribute accesses
         # on _GenericAlias delegate to the origin type, so lose the information about the concrete parametrization
         # As a result, currently, there is no way to cache the schema for generic dataclasses. This may be possible
@@ -1187,10 +1194,6 @@ class GenerateSchema:
             # TODO: I'm not sure obj can be `Final` here, we call `typing_inspection.introspection.inspect_annotation()`
             # early for model-like fields, which handles it already.
             return self.generate_schema(self._get_first_arg_or_any(obj))
-
-        schema = self._generate_schema_from_get_schema_method(origin, obj)
-        if schema is not None:
-            return schema
 
         try:
             handler = self._generic_handlers.get(origin)
