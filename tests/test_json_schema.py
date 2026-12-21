@@ -1581,6 +1581,75 @@ def test_non_serializable_default(type_, default_value, properties):
     assert model_schema.get('required') is None
 
 
+@pytest.mark.parametrize('default', [float('inf'), float('-inf'), float('nan')])
+@pytest.mark.parametrize('mode', ['validation', 'serialization'])
+def test_non_finite_float_default_omitted_from_json_schema(default: float, mode: JsonSchemaMode) -> None:
+    """https://github.com/pydantic/pydantic/issues/14613"""
+
+    class Model(BaseModel):
+        x: float = default
+
+    with pytest.warns(
+        PydanticJsonSchemaWarning,
+        match=r'Default value .* is not JSON serializable; excluding default from JSON schema \[non-serializable-default\]',
+    ):
+        schema = Model.model_json_schema(mode=mode)
+
+    assert schema['properties']['x'] == {'title': 'X', 'type': 'number'}
+    assert 'default' not in schema['properties']['x']
+    # The schema itself must be valid JSON, including when the default was `inf` or `nan`.
+    json.dumps(schema, allow_nan=False)
+
+
+@pytest.mark.parametrize('ser_json_inf_nan', ['null', 'constants', 'strings'])
+def test_non_finite_float_default_omitted_for_inf_nan_serialization_modes(
+    ser_json_inf_nan: typing.Literal['null', 'constants', 'strings'],
+) -> None:
+    """https://github.com/pydantic/pydantic/issues/14613"""
+
+    class Model(BaseModel):
+        model_config = ConfigDict(ser_json_inf_nan=ser_json_inf_nan)
+        x: float = float('inf')
+
+    with pytest.warns(PydanticJsonSchemaWarning, match=r'\[non-serializable-default\]'):
+        schema = Model.model_json_schema()
+
+    assert 'default' not in schema['properties']['x']
+    assert schema['properties']['x']['type'] == 'number'
+
+
+def test_finite_float_default_kept_in_json_schema() -> None:
+    class Model(BaseModel):
+        finite: float = 1.5
+        optional: float | None = None
+        zero: float = 0.0
+
+    schema = Model.model_json_schema()
+    assert schema['properties']['finite']['default'] == 1.5
+    assert schema['properties']['optional']['default'] is None
+    assert schema['properties']['zero']['default'] == 0.0
+
+
+def test_nested_non_finite_float_default_omitted_from_json_schema() -> None:
+    """https://github.com/pydantic/pydantic/issues/14613"""
+
+    class Inner(BaseModel):
+        x: float
+
+    class Model(BaseModel):
+        values: list[float] = [1.0, float('nan')]
+        mapping: dict[str, float] = {'a': float('-inf')}
+        inner: Inner = Inner(x=float('inf'))
+        optional: float | None = float('inf')
+
+    with pytest.warns(PydanticJsonSchemaWarning, match=r'\[non-serializable-default\]'):
+        schema = Model.model_json_schema()
+
+    for name in ('values', 'mapping', 'inner', 'optional'):
+        assert 'default' not in schema['properties'][name]
+    json.dumps(schema, allow_nan=False)
+
+
 def test_callable_fallback_with_non_serializable_default():
     class Model(BaseModel):
         callback: int | Callable[[int], int] = lambda x: x

@@ -218,6 +218,43 @@ class _DefinitionsRemapping:
         return schema
 
 
+def _contains_non_finite_float(value: Any, seen: set[int] | None = None) -> bool:
+    """Return whether `value` contains a float that JSON cannot encode as a number.
+
+    `inf`, `-inf`, and `nan` are not JSON numbers. Serialization may turn them into `null`,
+    a string, or leave the non-finite float in place, none of which is a valid JSON number.
+    """
+    if isinstance(value, float):
+        return not math.isfinite(value)
+    if value is None or isinstance(value, (str, bytes, bytearray, int, bool, complex)):
+        return False
+
+    if seen is None:
+        seen = set()
+    marker = id(value)
+    if marker in seen:
+        return False
+    seen.add(marker)
+
+    if isinstance(value, collections.abc.Mapping):
+        return any(
+            _contains_non_finite_float(key, seen) or _contains_non_finite_float(item, seen)
+            for key, item in value.items()
+        )
+    if isinstance(value, collections.abc.Sequence | collections.abc.Set) and not isinstance(
+        value, (str, bytes, bytearray)
+    ):
+        return any(_contains_non_finite_float(item, seen) for item in value)
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return any(_contains_non_finite_float(getattr(value, field.name), seen) for field in dataclasses.fields(value))
+
+    # Pydantic models and similar objects keep field values on the instance.
+    instance_dict = getattr(value, '__dict__', None)
+    if isinstance(instance_dict, dict) and not isinstance(value, type):
+        return _contains_non_finite_float(instance_dict, seen)
+    return False
+
+
 class GenerateJsonSchema:
     """!!! abstract "Usage Documentation"
         [Customizing the JSON Schema Generation Process](../concepts/json_schema.md#customizing-the-json-schema-generation-process)
@@ -1344,6 +1381,16 @@ class GenerateJsonSchema:
             except TypeError:  # pragma: no cover
                 # If items aren't comparable (e.g. mixed types), we can't sort them.
                 pass
+
+        # `inf` / `nan` serialize successfully, but the JSON result is not a number
+        # (`null`, a string, or a non-finite float). Omit the default the same way as
+        # other values that cannot be represented in JSON Schema.
+        if _contains_non_finite_float(default):
+            self.emit_warning(
+                'non-serializable-default',
+                f'Default value {default} is not JSON serializable; excluding default from JSON schema',
+            )
+            return json_schema
 
         try:
             encoded_default = self.encode_default(default)
