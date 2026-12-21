@@ -303,6 +303,7 @@ def test_snake2pascal(value: str, result: str) -> None:
         ('camel_to_snake', 'camel_to_snake'),
         ('camelToSnake', 'camel_to_snake'),
         ('camel2Snake', 'camel_2_snake'),
+        ('foo123bar', 'foo_123_bar'),
         ('_camelToSnake', '_camel_to_snake'),
         ('camelToSnake_', 'camel_to_snake_'),
         ('__camelToSnake__', '__camel_to_snake__'),
