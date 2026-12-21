@@ -8022,3 +8022,23 @@ def test_nested_model_deduplication() -> None:
     assert 'Level1' in definitions
     assert 'Level1-Input' not in definitions
     assert 'Level1-Output' not in definitions
+
+
+@pytest.mark.parametrize('valid_decimal', ['12.30', ' 12.30', '12.30 ', '  12.30  ', '\t12.30\n'])
+def test_decimal_pattern_accepts_the_whitespace_validate_json_accepts(valid_decimal, get_decimal_pattern) -> None:
+    """The pattern is documented as covering the `Decimal` string syntax, which allows surrounding whitespace."""
+    amount = TypeAdapter(Annotated[Decimal, Field(max_digits=5, decimal_places=2)])
+    pattern = get_decimal_pattern(max_digits=5, decimal_places=2)
+
+    assert amount.validate_json(json.dumps(valid_decimal)) == Decimal('12.30')
+    assert re.fullmatch(pattern, valid_decimal) is not None
+
+
+@pytest.mark.parametrize('invalid_decimal', [' 12.345 ', ' 12.3.0 ', ' - 12.30'])
+def test_decimal_pattern_still_rejects_what_validate_json_rejects(invalid_decimal, get_decimal_pattern) -> None:
+    amount = TypeAdapter(Annotated[Decimal, Field(max_digits=5, decimal_places=2)])
+    pattern = get_decimal_pattern(max_digits=5, decimal_places=2)
+
+    with pytest.raises(ValidationError):
+        amount.validate_json(json.dumps(invalid_decimal))
+    assert re.fullmatch(pattern, invalid_decimal) is None
