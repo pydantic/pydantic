@@ -114,7 +114,7 @@ impl Validator for ConstrainedFloatValidator {
             let tolerance = 1e-9;
             let rounded_div = (float / multiple_of).round();
             let diff = (float - (rounded_div * multiple_of)).abs();
-            if diff > tolerance {
+            if !matches!(diff.partial_cmp(&tolerance), Some(Ordering::Less | Ordering::Equal)) {
                 return Err(ValError::new(
                     ErrorType::MultipleOf {
                         multiple_of: multiple_of.into(),
