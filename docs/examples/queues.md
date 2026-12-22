@@ -257,6 +257,15 @@ if __name__ == '__main__':
     asyncio.run(main())
 ```
 
-This script is complete.
-It should run "as is" both to enqueue jobs and to process them.
+Save this example as `demo.py`. With Redis running, enqueue the jobs with:
+
+```bash
+python demo.py
+```
+
+Then process the queued jobs with the ARQ worker:
+
+```bash
+arq demo.WorkerSettings --burst
+```
 <!-- TODO: kafka, celery, etc - better for SEO, great for new contributors! -->
