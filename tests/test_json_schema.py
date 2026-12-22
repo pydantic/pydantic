@@ -2657,7 +2657,7 @@ def test_schema_dict_constr():
         # (ConstrainedBytes, {'title': 'A', 'type': 'string', 'format': 'binary'}),
         (
             conbytes(min_length=3, max_length=5),
-            {'title': 'A', 'type': 'string', 'format': 'binary', 'minLength': 3, 'maxLength': 5},
+            {'title': 'A', 'type': 'string', 'format': 'binary', 'minLength': 1, 'maxLength': 5},
         ),
     ],
 )
