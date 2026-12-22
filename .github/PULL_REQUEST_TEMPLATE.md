@@ -3,5 +3,4 @@
 
 ## Change Summary
 
-* [ ] I have read the [contributing guide](https://pydantic.dev/docs/validation/latest/get-started/contributing/) and I am assigned
-      to the issue I am closing.
+* [ ] I have read the [contributing guide](https://pydantic.dev/docs/validation/latest/get-started/contributing/) and I am assigned to the issue I am closing.
