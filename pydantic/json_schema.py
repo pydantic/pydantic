@@ -848,8 +848,32 @@ class GenerateJsonSchema:
             The generated JSON schema.
         """
         bytes_mode = self._config.val_json_bytes if self.mode == 'validation' else self._config.ser_json_bytes
-        json_schema = {'type': 'string', 'format': 'base64url' if bytes_mode == 'base64' else 'binary'}
-        self.update_with_validations(json_schema, schema, self.ValidationsMapping.bytes)
+        json_schema: JsonSchemaValue = {'type': 'string', 'format': 'base64url' if bytes_mode == 'base64' else 'binary'}
+
+        # The length constraints apply to the bytes, while the `minLength` and `maxLength` keywords
+        # apply to the encoded string. The bounds are computed so that any valid value is accepted:
+        min_length = schema.get('min_length')
+        max_length = schema.get('max_length')
+        if bytes_mode == 'hex':
+            # Each byte is encoded as two characters:
+            if min_length is not None:
+                json_schema['minLength'] = 2 * min_length
+            if max_length is not None:
+                json_schema['maxLength'] = 2 * max_length
+        elif bytes_mode == 'base64':
+            # Each group of three bytes is encoded as four characters. The padding
+            # is optional during validation, so the lower bound doesn't include it:
+            if min_length is not None:
+                json_schema['minLength'] = math.ceil(4 * min_length / 3)
+            if max_length is not None:
+                json_schema['maxLength'] = 4 * math.ceil(max_length / 3)
+        else:
+            # Each character is encoded as one to four bytes:
+            if min_length is not None:
+                json_schema['minLength'] = math.ceil(min_length / 4)
+            if max_length is not None:
+                json_schema['maxLength'] = max_length
+
         return json_schema
 
     def date_schema(self, schema: core_schema.DateSchema) -> JsonSchemaValue:

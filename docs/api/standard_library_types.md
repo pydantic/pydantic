@@ -146,6 +146,22 @@ Strings support the following constraints:
 The `MinLen` and `MaxLen` metadata types from the [`annotated-types`](https://github.com/annotated-types/annotated-types)
 library can also be used.
 
+The constraints apply to the number of bytes, while the `minLength` and `maxLength` JSON Schema keywords apply to the number
+of characters of the encoded string. As such, the generated values depend on the [`val_json_bytes`][pydantic.ConfigDict.val_json_bytes]
+configuration value (or [`ser_json_bytes`][pydantic.ConfigDict.ser_json_bytes] in serialization mode), and are computed so that
+any valid value is accepted by the JSON Schema:
+
+| Encoding   | `minLength`                | `maxLength`                | Reason                                       |
+| ---------- | -------------------------- | -------------------------- | -------------------------------------------- |
+| `'utf8'`   | `ceil(min_length / 4)`     | `max_length`               | A character is encoded as one to four bytes. |
+| `'hex'`    | `2 * min_length`           | `2 * max_length`           | A byte is encoded as two characters.         |
+| `'base64'` | `ceil(4 * min_length / 3)` | `4 * ceil(max_length / 3)` | Three bytes are encoded as four characters.  |
+
+With the `'base64'` encoding, the padding is optional during validation, so only the upper bound includes it.
+
+With the `'utf8'` and `'base64'` encodings, the JSON Schema may accept strings that fail validation, as the exact number
+of bytes can't be expressed with these keywords.
+
 <h3>Strictness</h3>
 
 In [strict mode](../concepts/strict_mode.md), only [`bytes`][] instances are valid. Pydantic provides the [`StrictBytes`][pydantic.types.StrictBytes]
