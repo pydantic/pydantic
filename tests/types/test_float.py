@@ -1,7 +1,7 @@
 import json
 import math
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 import annotated_types
 import pytest
@@ -280,3 +280,25 @@ def test_float_validate_json_inf_nan():
     assert ta.validate_json('Infinity') == float('inf')
     assert ta.validate_json('-Infinity') == float('-inf')
     assert math.isnan(ta.validate_json('NaN'))
+
+
+@pytest.mark.parametrize('default', [float('inf'), float('-inf'), float('nan')])
+@pytest.mark.parametrize('ser_json_inf_nan', ['null', 'constants', 'strings'])
+@pytest.mark.parametrize('mode', ['validation', 'serialization'])
+def test_non_finite_default_excluded_from_json_schema(
+    default: float,
+    ser_json_inf_nan: Literal['null', 'constants', 'strings'],
+    mode: Literal['validation', 'serialization'],
+) -> None:
+    """https://github.com/pydantic/pydantic/issues/14613"""
+
+    class Model(BaseModel):
+        model_config = ConfigDict(ser_json_inf_nan=ser_json_inf_nan)
+
+        a: float = default
+        b: float = 1.0
+
+    assert Model.model_json_schema(mode=mode)['properties'] == {
+        'a': {'title': 'A', 'type': 'number'},
+        'b': {'default': 1.0, 'title': 'B', 'type': 'number'},
+    }
