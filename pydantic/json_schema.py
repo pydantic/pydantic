@@ -21,6 +21,7 @@ import warnings
 from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable, Iterable, Sequence
 from copy import deepcopy
+from decimal import Decimal
 from enum import Enum
 from re import Pattern
 from typing import (
@@ -1308,6 +1309,17 @@ class GenerateJsonSchema:
 
         default = self.get_default_value(schema)
         if default is NoDefault or default is MISSING:
+            return json_schema
+
+        # Non-finite floats/decimals (inf, -inf, nan) are not representable as JSON
+        # numbers; their serialized form (null/constants/strings) does not match the
+        # `number` schema type. Exclude them like any other non-JSON-serializable
+        # default instead of emitting an invalid `default`. See #14613.
+        if isinstance(default, (float, Decimal)) and not math.isfinite(default):
+            self.emit_warning(
+                'non-serializable-default',
+                f'Default value {default} is not JSON serializable; excluding default from JSON schema',
+            )
             return json_schema
 
         # we reflect the application of custom plain, no-info serializers to defaults for
