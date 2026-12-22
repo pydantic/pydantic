@@ -1352,6 +1352,11 @@ class GenerateJsonSchema:
                     )
                     return json_schema
 
+        if isinstance(default, float) and not math.isfinite(default):
+            # Infinity and NaN can't be represented in JSON as numbers (they would be encoded
+            # depending on the `ser_json_inf_nan` configuration), so the default is excluded:
+            return json_schema
+
         # Sort set/frozenset defaults to ensure deterministic JSON schema generation
         # We only sort if len > 1 because sets of size 0 or 1 are already deterministic
         if isinstance(default, collections.abc.Set) and len(default) > 1:
