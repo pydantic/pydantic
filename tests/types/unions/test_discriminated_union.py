@@ -1220,6 +1220,7 @@ def test_union_in_submodel() -> None:
                             'mapping': {'1': '#/$defs/UnionModel1', '2': '#/$defs/UnionModel2'},
                             'propertyName': 'type',
                         },
+                        'required': ['type'],
                         'oneOf': [{'$ref': '#/$defs/UnionModel1'}, {'$ref': '#/$defs/UnionModel2'}],
                         'title': 'Union Model',
                     }
@@ -1235,6 +1236,7 @@ def test_union_in_submodel() -> None:
                             'mapping': {'1': '#/$defs/UnionModel1', '2': '#/$defs/UnionModel2'},
                             'propertyName': 'type',
                         },
+                        'required': ['type'],
                         'oneOf': [{'$ref': '#/$defs/UnionModel1'}, {'$ref': '#/$defs/UnionModel2'}],
                         'title': 'Union Model',
                     }
@@ -1380,6 +1382,7 @@ def test_sequence_discriminated_union():
                         },
                         'propertyName': 'pet_type',
                     },
+                    'required': ['pet_type'],
                     'oneOf': [{'$ref': '#/$defs/Cat'}, {'$ref': '#/$defs/Dog'}, {'$ref': '#/$defs/Lizard'}],
                 },
                 'title': 'Pet',
@@ -1925,6 +1928,7 @@ def test_nested_discriminator() -> None:
                             'mapping': {'stepA': '#/$defs/Step_A', 'stepB': '#/$defs/Step_B'},
                             'propertyName': 'type',
                         },
+                        'required': ['type'],
                         'oneOf': [{'$ref': '#/$defs/Step_A'}, {'$ref': '#/$defs/Step_B'}],
                         'title': 'Steps',
                     },
@@ -1943,6 +1947,7 @@ def test_nested_discriminator() -> None:
                     'mapping': {'stepA': '#/$defs/Step_A', 'stepB': '#/$defs/Step_B'},
                     'propertyName': 'type',
                 },
+                'required': ['type'],
                 'oneOf': [{'$ref': '#/$defs/Step_A'}, {'$ref': '#/$defs/Step_B'}],
                 'title': 'Steps',
             },
@@ -2600,3 +2605,38 @@ def test_union_tags_in_errors():
             'type': 'dict_type',
         },
     ]
+
+
+def test_discriminator_with_default_required_in_json_schema() -> None:
+    """https://github.com/pydantic/pydantic/issues/14558"""
+
+    class Cat(BaseModel):
+        pet_type: Literal['cat'] = 'cat'
+
+    class Dog(BaseModel):
+        pet_type: Literal['dog'] = 'dog'
+
+    ta = TypeAdapter(Annotated[Cat | Dog, Field(discriminator='pet_type')])
+
+    with pytest.raises(ValidationError, check=lambda err: err.errors()[0]['type'] == 'union_tag_not_found'):
+        ta.validate_python({})
+
+    assert ta.json_schema() == {
+        '$defs': {
+            'Cat': {
+                'properties': {'pet_type': {'const': 'cat', 'default': 'cat', 'title': 'Pet Type', 'type': 'string'}},
+                'title': 'Cat',
+                'type': 'object',
+            },
+            'Dog': {
+                'properties': {'pet_type': {'const': 'dog', 'default': 'dog', 'title': 'Pet Type', 'type': 'string'}},
+                'title': 'Dog',
+                'type': 'object',
+            },
+        },
+        'discriminator': {'mapping': {'cat': '#/$defs/Cat', 'dog': '#/$defs/Dog'}, 'propertyName': 'pet_type'},
+        'oneOf': [{'$ref': '#/$defs/Cat'}, {'$ref': '#/$defs/Dog'}],
+        # The discriminator is required at the union level only:
+        'required': ['pet_type'],
+    }
+    assert 'required' not in ta.json_schema(mode='serialization')

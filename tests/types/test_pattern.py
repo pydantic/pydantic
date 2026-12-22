@@ -96,6 +96,20 @@ def test_pattern_with_invalid_param():
             'Input should be a valid regular expression',
             id='re.Pattern-pattern_regex',
         ),
+        pytest.param(
+            re.Pattern,
+            '(' * 5000 + 'a',
+            'pattern_regex',
+            'Input should be a valid regular expression',
+            id='re.Pattern-pattern_regex-recursion_error',
+        ),
+        pytest.param(
+            re.Pattern,
+            'a{99999999999999999999}',
+            'pattern_regex',
+            'Input should be a valid regular expression',
+            id='re.Pattern-pattern_regex-overflow_error',
+        ),
         pytest.param(re.Pattern, (), 'pattern_type', 'Input should be a valid pattern', id='re.Pattern-pattern_type'),
         pytest.param(
             re.Pattern[str],

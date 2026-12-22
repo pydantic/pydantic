@@ -24,7 +24,7 @@ pub(crate) enum ValidationAlias {
     /// `list[int | str]`
     AliasPath(LookupPath),
     /// `list[list[int | str]]`
-    AliasChoices(#[pyo3(from_py_with = LookupPath::from_mulitiple_list)] SmallVec<[LookupPath; 1]>),
+    AliasChoices(#[pyo3(from_py_with = LookupPath::from_multiple_list)] SmallVec<[LookupPath; 1]>),
 }
 
 impl ValidationAlias {
@@ -85,7 +85,7 @@ impl LookupPath {
         Ok(Self { first_item, rest })
     }
 
-    fn from_mulitiple_list(obj: &Bound<'_, PyAny>) -> PyResult<SmallVec<[LookupPath; 1]>> {
+    fn from_multiple_list(obj: &Bound<'_, PyAny>) -> PyResult<SmallVec<[LookupPath; 1]>> {
         let list = obj.cast::<PyList>()?;
         if list.is_empty() {
             return py_schema_err!("Lookup paths should have at least one element");

@@ -1,11 +1,11 @@
 import json
 from decimal import Decimal
 from fractions import Fraction
-from typing import Annotated
+from typing import Annotated, Any
 
 import annotated_types
 import pytest
-from pydantic_core import SchemaError
+from pydantic_core import PydanticSerializationError, SchemaError
 
 from pydantic import Field, TypeAdapter, ValidationError
 
@@ -313,3 +313,29 @@ def test_fraction_json_schema():
     ta = TypeAdapter(Annotated[Fraction, Field(ge=Fraction(1))])
 
     assert ta.json_schema() == {'anyOf': [{'minimum': 1.0, 'type': 'number'}, {'format': 'fraction', 'type': 'string'}]}
+
+
+class BrokenStrFraction(Fraction):
+    def __str__(self) -> str:
+        raise RuntimeError('str() failed')
+
+
+@pytest.mark.parametrize('tp', [Fraction, Any])
+def test_fraction_serialization_str_error_propagates(tp: Any) -> None:
+    """https://github.com/pydantic/pydantic/issues/14397"""
+
+    value = BrokenStrFraction(1, 3)
+    ta = TypeAdapter(tp)
+    key_ta = TypeAdapter(dict[tp, int])
+
+    with pytest.raises(PydanticSerializationError, match=r'RuntimeError: str\(\) failed'):
+        ta.dump_json(value)
+
+    with pytest.raises(RuntimeError, match=r'str\(\) failed'):
+        ta.dump_python(value, mode='json')
+
+    with pytest.raises(PydanticSerializationError, match=r'RuntimeError: str\(\) failed'):
+        key_ta.dump_json({value: 1})
+
+    with pytest.raises(RuntimeError, match=r'str\(\) failed'):
+        key_ta.dump_python({value: 1}, mode='json')

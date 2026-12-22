@@ -1,6 +1,6 @@
 use std::sync::{Arc, OnceLock};
 
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyList};
 use pyo3::{IntoPyObjectExt, prelude::*};
 
 use crate::errors::ValResult;
@@ -149,18 +149,20 @@ impl Validator for ListValidator {
     ) -> ValResult<Py<PyAny>> {
         let seq = input.validate_list(state.strict_or(self.strict))?.unpack(state);
 
-        let actual_length = seq.len();
         let output = match self.item_validator {
-            Some(ref v) => seq.iterate(ValidateToVec {
-                py,
-                input,
-                actual_length,
-                max_length: self.max_length,
-                field_type: "List",
-                item_validator: v,
-                state,
-                fail_fast: self.fail_fast,
-            })??,
+            Some(ref v) => {
+                let actual_length = seq.len();
+                seq.iterate(ValidateToVec {
+                    py,
+                    input,
+                    actual_length,
+                    max_length: self.max_length,
+                    field_type: "List",
+                    item_validator: v,
+                    state,
+                    fail_fast: self.fail_fast,
+                })??
+            }
             None => {
                 if let Some(py_list) = seq.as_py_list() {
                     length_check!(input, "List", self.min_length, self.max_length, py_list);
@@ -168,6 +170,7 @@ impl Validator for ListValidator {
                     return Ok(list_copy.into());
                 }
 
+                let actual_length = seq.len();
                 seq.iterate(ToVec {
                     py,
                     input,
@@ -219,8 +222,8 @@ impl<'py, T, I: Input<'py> + ?Sized> ConsumeIterator<PyResult<T>> for ValidateTo
 where
     T: BorrowInput<'py>,
 {
-    type Output = ValResult<Vec<Py<PyAny>>>;
-    fn consume_iterator(self, iterator: impl Iterator<Item = PyResult<T>>) -> ValResult<Vec<Py<PyAny>>> {
+    type Output = ValResult<Bound<'py, PyList>>;
+    fn consume_iterator(self, iterator: impl Iterator<Item = PyResult<T>>) -> ValResult<Bound<'py, PyList>> {
         let capacity = self.actual_length.unwrap_or(DEFAULT_CAPACITY);
         let max_length_check = MaxLengthCheck::new(self.max_length, self.field_type, self.input, self.actual_length);
         validate_iter_to_vec(
@@ -247,8 +250,8 @@ impl<'py, T, I: Input<'py> + ?Sized> ConsumeIterator<PyResult<T>> for ToVec<'_, 
 where
     T: BorrowInput<'py>,
 {
-    type Output = ValResult<Vec<Py<PyAny>>>;
-    fn consume_iterator(self, iterator: impl Iterator<Item = PyResult<T>>) -> ValResult<Vec<Py<PyAny>>> {
+    type Output = ValResult<Bound<'py, PyList>>;
+    fn consume_iterator(self, iterator: impl Iterator<Item = PyResult<T>>) -> ValResult<Bound<'py, PyList>> {
         let max_length_check = MaxLengthCheck::new(self.max_length, self.field_type, self.input, self.actual_length);
         no_validator_iter_to_vec(self.py, self.input, iterator, max_length_check)
     }

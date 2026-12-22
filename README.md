@@ -42,13 +42,12 @@ see the [Install](https://pydantic.dev/docs/validation/latest/get-started/instal
 
 ```python
 from datetime import datetime
-from typing import Optional
 from pydantic import BaseModel
 
 class User(BaseModel):
     id: int
     name: str = 'John Doe'
-    signup_ts: Optional[datetime] = None
+    signup_ts: datetime | None = None
     friends: list[int] = []
 
 external_data = {'id': '123', 'signup_ts': '2017-06-01 12:22', 'friends': [1, '2', b'3']}

@@ -139,18 +139,18 @@ Various method names have been changed; all non-deprecated `BaseModel` methods n
 format `model_.*` or `__.*pydantic.*__`. Where possible, we have retained the deprecated methods with their old names
 to help ease migration, but calling them will emit `DeprecationWarning`s.
 
-| Pydantic V1 | Pydantic V2  |
-| ----------- | ------------ |
-| `__fields__` | `model_fields` |
-| `__private_attributes__` | `__pydantic_private__` |
-| `__validators__` | `__pydantic_validator__` |
-| `construct()` | `model_construct()` |
-| `copy()` | `model_copy()` |
-| `dict()` | `model_dump()` |
-| `json_schema()` | `model_json_schema()` |
-| `json()` | `model_dump_json()` |
-| `parse_obj()` | `model_validate()` |
-| `update_forward_refs()` | `model_rebuild()` |
+| Pydantic V1              | Pydantic V2              |
+|--------------------------|--------------------------|
+| `__fields__`             | `model_fields`           |
+| `__private_attributes__` | `__pydantic_private__`   |
+| `__validators__`         | `__pydantic_validator__` |
+| `construct()`            | `model_construct()`      |
+| `copy()`                 | `model_copy()`           |
+| `dict()`                 | `model_dump()`           |
+| `json_schema()`          | `model_json_schema()`    |
+| `json()`                 | `model_dump_json()`      |
+| `parse_obj()`            | `model_validate()`       |
+| `update_forward_refs()`  | `model_rebuild()`        |
 
 * Some of the built-in data-loading functionality has been slated for removal. In particular,
     `parse_raw` and `parse_file` are now deprecated. In Pydantic V2, `model_validate_json` works like `parse_raw`. Otherwise, you should load the data and then pass it to `model_validate`.
@@ -833,7 +833,7 @@ Pydantic V1 that have changed in Pydantic V2, you can use a custom `schema_gener
 [`pydantic-settings`](https://github.com/pydantic/pydantic-settings).
 
 Also, the `parse_env_var` classmethod has been removed. So, you need to
-[customise settings sources](concepts/pydantic_settings.md#customise-settings-sources)
+[customise settings sources](concepts/pydantic_settings.md)
 to have your own parsing function.
 
 ### Color and Payment Card Numbers moved to `pydantic-extra-types`

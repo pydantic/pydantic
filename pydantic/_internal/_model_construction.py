@@ -730,7 +730,7 @@ class _DeprecatedFieldDescriptor:
 class _PydanticWeakRef:
     """Wrapper for `weakref.ref` that enables `pickle` serialization.
 
-    Cloudpickle fails to serialize weakref.ref objects due to an arcane error related to
+    Cloudpickle fails to serialize weakref.ref objects due to an arcane error related
     to abstract base classes (`abc.ABC`). This class works around the issue by wrapping
     `weakref.ref` instead of subclassing it.
 

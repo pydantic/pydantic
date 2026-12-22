@@ -43,7 +43,7 @@ use super::datetime::{
 };
 use super::input_abstract::ValMatch;
 use super::return_enums::EitherComplex;
-use super::return_enums::{ValidationMatch, iterate_attributes, iterate_mapping_items};
+use super::return_enums::{ValidationMatch, iterate_mapping_items};
 use super::shared::{
     decimal_as_int, float_as_int, fraction_as_int, get_enum_meta_object, int_as_bool, str_as_bool, str_as_float,
     str_as_int,
@@ -986,7 +986,9 @@ impl<'py> ValidatedDict<'py> for GenericPyMapping<'_, 'py> {
         match self {
             Self::Dict(dict) => Ok(consumer.consume_iterator(dict.iter().map(Ok))),
             Self::Mapping(mapping) => Ok(consumer.consume_iterator(iterate_mapping_items(mapping)?)),
-            Self::GetAttr(obj, _) => Ok(consumer.consume_iterator(iterate_attributes(obj)?)),
+            // Attributes are only looked up by name (see `get_item()`), validators must check
+            // `is_py_get_attr()` and not iterate over the input in that case.
+            Self::GetAttr(..) => unreachable!("inputs validated from attributes are never iterated over"),
         }
     }
 

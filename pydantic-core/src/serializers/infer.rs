@@ -139,7 +139,7 @@ pub(crate) fn infer_to_python_known<'py>(
                     None => v.into_py_any(py)?,
                 }
             }
-            ObType::Decimal | ObType::Fraction => value.to_string().into_py_any(py)?,
+            ObType::Decimal | ObType::Fraction => value.str()?.into_any().unbind(),
             ObType::StrSubclass => PyString::new(py, value.cast::<PyString>()?.to_str()?).into(),
             ObType::Bytes => state
                 .config
@@ -309,7 +309,7 @@ pub(crate) fn infer_to_python_known<'py>(
                 let v = value.cast::<PyComplex>()?;
                 v.into_py_any(py)?
             }
-            ObType::Fraction => value.to_string().into_py_any(py)?,
+            ObType::Fraction => value.str()?.into_any().unbind(),
             ObType::Unknown => {
                 if let Some(fallback) = &state.extra.fallback {
                     let next_value = fallback.call1((value,))?;
@@ -448,7 +448,10 @@ fn infer_serialize_known_unguarded<'py, S: Serializer>(
             let v = value.extract::<f64>().map_err(py_err_se_err)?;
             type_serializers::float::serialize_f64(v, serializer, state.config.inf_nan_mode)
         }
-        ObType::Decimal | ObType::Fraction => value.to_string().serialize(serializer),
+        ObType::Decimal | ObType::Fraction => {
+            let s = value.str().map_err(py_err_se_err)?;
+            serializer.serialize_str(s.to_str().map_err(py_err_se_err)?)
+        }
         ObType::Str | ObType::StrSubclass => {
             let py_str = value.cast::<PyString>().map_err(py_err_se_err)?;
             serialize_to_json(serializer)
@@ -598,7 +601,9 @@ pub(crate) fn infer_json_key_known<'a, 'py>(
 ) -> PyResult<Cow<'a, str>> {
     match ob_type {
         ObType::None => super::type_serializers::simple::none_json_key(),
-        ObType::Int | ObType::IntSubclass => super::type_serializers::simple::to_str_json_key(key),
+        ObType::Int | ObType::IntSubclass | ObType::Decimal | ObType::Fraction => {
+            super::type_serializers::simple::to_str_json_key(key)
+        }
         ObType::Float | ObType::FloatSubclass => {
             let v = key.extract::<f64>()?;
             if (v.is_nan() || v.is_infinite()) && state.config.inf_nan_mode == InfNanMode::Null {
@@ -607,7 +612,6 @@ pub(crate) fn infer_json_key_known<'a, 'py>(
                 super::type_serializers::simple::to_str_json_key(key)
             }
         }
-        ObType::Decimal | ObType::Fraction => Ok(Cow::Owned(key.to_string())),
         ObType::Bool => super::type_serializers::simple::bool_json_key(key),
         ObType::Str | ObType::StrSubclass => key.cast::<PyString>()?.to_cow(),
         ObType::Bytes => state

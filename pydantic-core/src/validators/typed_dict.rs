@@ -355,6 +355,7 @@ impl Validator for TypedDictValidator {
                                         Ok(value) => {
                                             self.output_dict.set_item(py_key, value)?;
                                         }
+                                        Err(ValError::Omit) => {}
                                         Err(ValError::LineErrors(line_errors)) => {
                                             if !last_partial {
                                                 for err in line_errors {

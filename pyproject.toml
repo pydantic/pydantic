@@ -131,6 +131,7 @@ typechecking = [
 build = [
     'build>=1.6',
     'twine',
+    'wheel',
 ]
 pyodide-build = [
     "pyodide-build",
@@ -203,7 +204,7 @@ markers = [
 
 [tool.uv]
 default-groups = ['dev']
-required-version = '>=0.13.0'
+required-version = '>=0.13.14'
 
 [tool.uv.sources]
 pydantic-core = { workspace = true }

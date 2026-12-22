@@ -1322,7 +1322,7 @@ class PathType:
     def validate_new(path: Path, _: core_schema.ValidationInfo) -> Path:
         if path.exists():
             raise PydanticCustomError('path_exists', 'Path already exists')
-        elif not path.parent.exists():
+        elif not path.parent.is_dir():
             raise PydanticCustomError('parent_does_not_exist', 'Parent directory does not exist')
         else:
             return path

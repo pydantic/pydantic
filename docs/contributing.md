@@ -1,4 +1,7 @@
-We'd love you to contribute to Pydantic!
+As of November 2026, Pydantic does *not* accept contributions from external developers, apart from trivial fixes (typo, docs tweak).
+
+Any pull request opened to fix an existing issue will be closed and can result in a permanent ban from the GitHub organization.
+Similarly, issue comments asking for assignment will be deleted to avoid cluttering the issue timeline (repeated comments can also result in a permanent ban).
 
 ## Issues
 
@@ -36,17 +39,6 @@ Because of this, setting up and running the tests should be very simple.
     **tl;dr**: use `make format` to fix formatting, `make` to run tests and linting and `make docs`
     to build the docs.
 
-## AI policy
-
-We welcome the use of AI when contributing to Pydantic. However, users should certify that they fully understand the code being submitted.
-We reserve the right to close any pull request at our discretion, without further justification. This includes, but is not limited to, cases where:
-
-* the contribution does not meet our quality standards,
-* the author appears to be mass-submitting pull requests across multiple repositories (spam),
-* the pull request description is AI generated *and* incoherent or nonsensical.
-
-Such behavior can also result in a permanent ban from the organization.
-
 ### Prerequisites
 
 You'll need the following prerequisites:
@@ -54,7 +46,7 @@ You'll need the following prerequisites:
 * Any Python version between **Python 3.11 and 3.15**
 * [**uv**](https://docs.astral.sh/uv/getting-started/installation/)
 * [**git**](https://git-scm.com/) - For version control
-* [**make**](https://www.gnu.org/software/make/) - For running development commands (or use `nmake` on Windows)
+* [**GNU Make**](https://www.gnu.org/software/make/) - For running development commands.
 * [**Rust**](https://rustup.rs/) - Rust stable (or nightly for coverage)
 
 ### Installation and setup
@@ -66,14 +58,12 @@ Fork the repository on GitHub and clone your fork locally.
 git clone git@github.com:<your username>/pydantic.git
 cd pydantic
 
-# Install UV and pre-commit
+# Install uv
 # We use uv here, for other options see:
 # https://docs.astral.sh/uv/getting-started/installation/
-# https://pre-commit.com/#install
 curl -LsSf https://astral.sh/uv/install.sh | sh
-uv tool install pre-commit
 
-# Install pydantic, dependencies, test dependencies and doc dependencies
+# Install development dependencies and register the pre-commit hooks
 make install
 ```
 

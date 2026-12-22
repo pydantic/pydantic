@@ -2847,11 +2847,13 @@ def test_recursive_root_models_in_discriminated_union():
         'properties': {
             'a': {
                 'discriminator': {'mapping': {'1': '#/$defs/Root1', '2': '#/$defs/Root2'}, 'propertyName': 'kind'},
+                'required': ['kind'],
                 'oneOf': [{'$ref': '#/$defs/Root1'}, {'$ref': '#/$defs/Root2'}],
                 'title': 'A',
             },
             'b': {
                 'discriminator': {'mapping': {'1': '#/$defs/Root1', '2': '#/$defs/Root2'}, 'propertyName': 'kind'},
+                'required': ['kind'],
                 'oneOf': [{'$ref': '#/$defs/Root1'}, {'$ref': '#/$defs/Root2'}],
                 'title': 'B',
             },

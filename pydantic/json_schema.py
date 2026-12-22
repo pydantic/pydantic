@@ -847,7 +847,8 @@ class GenerateJsonSchema:
         Returns:
             The generated JSON schema.
         """
-        json_schema = {'type': 'string', 'format': 'base64url' if self._config.ser_json_bytes == 'base64' else 'binary'}
+        bytes_mode = self._config.val_json_bytes if self.mode == 'validation' else self._config.ser_json_bytes
+        json_schema = {'type': 'string', 'format': 'base64url' if bytes_mode == 'base64' else 'binary'}
         self.update_with_validations(json_schema, schema, self.ValidationsMapping.bytes)
         return json_schema
 
@@ -1487,6 +1488,11 @@ class GenerateJsonSchema:
                 'propertyName': openapi_discriminator,
                 'mapping': {k: v.get('$ref', v) for k, v in generated.items()},
             }
+            if self.mode == 'validation':
+                # The discriminator must be provided for the union to select a choice,
+                # even if it has a default value on the choices. In serialization mode,
+                # it may be excluded or use a different alias:
+                json_schema['required'] = [openapi_discriminator]
 
         return json_schema
 
@@ -2073,7 +2079,7 @@ class GenerateJsonSchema:
         """Generates a JSON schema that matches a schema that defines a function's keyword arguments.
 
         Args:
-            arguments: The core schema.
+            arguments: The list of keyword argument definitions.
             var_kwargs_schema: The core schema of the variadic keyword arguments, if any.
             var_kwargs_mode: How the variadic keyword arguments are validated.
 
@@ -2126,7 +2132,8 @@ class GenerateJsonSchema:
         """Generates a JSON schema that matches a schema that defines a function's positional arguments.
 
         Args:
-            arguments: The core schema.
+            arguments: The list of positional argument definitions.
+            var_args_schema: The core schema of the variadic positional arguments, if any.
 
         Returns:
             The generated JSON schema.
@@ -2569,13 +2576,20 @@ class GenerateJsonSchema:
         from .type_adapter import TypeAdapter, _type_has_config
 
         config = self._config.config_dict
-        if self.mode == 'validation' and ('ser_json_temporal' in config or 'ser_json_timedelta' in config):
-            # Temporal serialization formats aren't applied to validation JSON Schemas (see `_common_temporal_schema()`),
-            # so they shouldn't be applied to the default either:
+        if self.mode == 'validation':
+            # Serialization formats aren't applied to validation JSON Schemas (see `_common_temporal_schema()`
+            # and `bytes_schema()`), so they shouldn't be applied to the default either:
             config = cast(
                 'ConfigDict',
-                {k: v for k, v in config.items() if k not in ('ser_json_temporal', 'ser_json_timedelta')},
+                {
+                    k: v
+                    for k, v in config.items()
+                    if k not in ('ser_json_temporal', 'ser_json_timedelta', 'ser_json_bytes')
+                },
             )
+            if 'val_json_bytes' in config:
+                # Bytes are encoded the way they are expected to be provided during validation:
+                config['ser_json_bytes'] = config['val_json_bytes']
         try:
             # Types with their own config (e.g. models) can't be used with a config, so we serialize "as Any",
             # which will serialize using their own serializer.

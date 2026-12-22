@@ -1464,6 +1464,7 @@ def test_discriminated_union_basemodel_instance_value():
             'sub': {
                 'title': 'Sub',
                 'discriminator': {'mapping': {'a': '#/$defs/A', 'b': '#/$defs/B'}, 'propertyName': 'l'},
+                'required': ['l'],
                 'oneOf': [{'$ref': '#/$defs/A'}, {'$ref': '#/$defs/B'}],
             }
         },

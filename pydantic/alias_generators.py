@@ -50,7 +50,7 @@ def to_snake(camel: str) -> str:
         The converted string in snake_case.
     """
     # Handle the sequence of uppercase letters followed by a lowercase letter
-    snake = re.sub(r'([A-Z]+)([A-Z][a-z])', lambda m: f'{m.group(1)}_{m.group(2)}', camel)
+    snake = re.sub(r'([A-Z])([A-Z][a-z])', lambda m: f'{m.group(1)}_{m.group(2)}', camel)
     # Insert an underscore between a lowercase letter and an uppercase letter
     snake = re.sub(r'([a-z])([A-Z])', lambda m: f'{m.group(1)}_{m.group(2)}', snake)
     # Insert an underscore between a digit and an uppercase letter

@@ -44,6 +44,7 @@ from mypy.nodes import (
     TempNode,
     TypeAlias,
     TypeInfo,
+    TypeVarExpr,
     Var,
 )
 from mypy.options import Options
@@ -72,6 +73,7 @@ from mypy.types import (
     Type,
     TypeOfAny,
     TypeType,
+    TypeVarId,
     TypeVarType,
     UnionType,
     get_proper_type,
@@ -106,9 +108,10 @@ IMPLICIT_CLASSMETHOD_DECORATOR_FULLNAMES = DECORATOR_FULLNAMES - {'pydantic.func
 
 MYPY_VERSION_TUPLE = parse_mypy_version(mypy_version)
 BUILTINS_NAME = 'builtins'
+SELF_TVAR_NAME = '_PydanticSelf'
 
 # Increment version if plugin changes and mypy caches should be invalidated
-__version__ = 2
+__version__ = 3
 
 
 def plugin(version: str) -> type[Plugin]:
@@ -526,8 +529,8 @@ class PydanticModelTransformer:
         self.adjust_decorator_signatures()
 
         info.metadata[METADATA_KEY] = {
-            'fields': {field.name: field.serialize() for field in fields},
-            'class_vars': {class_var.name: class_var.serialize() for class_var in class_vars},
+            'fields': [field.serialize() for field in fields],
+            'class_vars': [class_var.serialize() for class_var in class_vars],
             'config': config.get_values_dict(),
         }
 
@@ -654,7 +657,9 @@ class PydanticModelTransformer:
             # Each class depends on the set of attributes in its dataclass ancestors.
             self._api.add_plugin_dependency(make_wildcard_trigger(info.fullname))
 
-            for name, data in info.metadata[METADATA_KEY]['fields'].items():
+            for data in info.metadata[METADATA_KEY]['fields']:
+                name: str = data['name']
+
                 field = PydanticModelField.deserialize(info, data, self._api)
                 # (The following comment comes directly from the dataclasses plugin)
                 # TODO: We shouldn't be performing type operations during the main
@@ -670,8 +675,8 @@ class PydanticModelTransformer:
                         sym_node.node,
                     )
             # Collect ClassVars
-            for name, data in info.metadata[METADATA_KEY]['class_vars'].items():
-                found_class_vars[name] = PydanticModelClassVar.deserialize(data)
+            for data in info.metadata[METADATA_KEY]['class_vars']:
+                found_class_vars[data['name']] = PydanticModelClassVar.deserialize(data)
 
         # Second, collect fields and ClassVars belonging to the current class.
         current_field_names: set[str] = set()
@@ -854,7 +859,7 @@ class PydanticModelTransformer:
 
         # Perform a simple-minded inference from the signature of __set__, if present.
         # We can't use mypy.checkmember here, since this plugin runs before type checking.
-        # We only support some basic scanerios here, which is hopefully sufficient for
+        # We only support some basic scenarios here, which is hopefully sufficient for
         # the vast majority of use cases.
         if not isinstance(t, Instance):
             return default
@@ -974,12 +979,32 @@ class PydanticModelTransformer:
 
         args = args + [fields_set_argument] if is_root_model else [fields_set_argument] + args
 
+        # Use a type variable for the `cls` argument and the return type (as mypy does for `Self`):
+        info = self._cls.info
+        self_tvar_fullname = f'{info.fullname}.{SELF_TVAR_NAME}'
+        upper_bound = fill_typevars(info)
+        default = AnyType(TypeOfAny.from_omitted_generics)
+        self_tvar = TypeVarType(
+            SELF_TVAR_NAME,
+            self_tvar_fullname,
+            id=TypeVarId(-1, namespace=f'{info.fullname}.model_construct'),
+            values=[],
+            upper_bound=upper_bound,
+            default=default,
+        )
+        # The type variable must be defined in the class namespace, as mypy looks it up
+        # when analyzing the generated method:
+        info.names[SELF_TVAR_NAME] = SymbolTableNode(
+            MDEF, TypeVarExpr(SELF_TVAR_NAME, self_tvar_fullname, [], upper_bound, default)
+        )
         add_method(
             self._api,
             self._cls,
             'model_construct',
             args=args,
-            return_type=fill_typevars(self._cls.info),
+            return_type=self_tvar,
+            self_type=TypeType(self_tvar),
+            tvar_def=self_tvar,
             is_classmethod=True,
         )
 
@@ -1004,7 +1029,7 @@ class PydanticModelTransformer:
             else:
                 var = field.to_var(info, api, use_alias=False)
                 var.info = info
-                var.is_property = frozen
+                var.is_property = frozen or field.is_frozen
                 var._fullname = info.fullname + '.' + var.name
                 info.names[var.name] = SymbolTableNode(MDEF, var)
 
@@ -1373,6 +1398,8 @@ def add_method(
         v.info = info
         v._fullname = func._fullname
         v.is_classmethod = True
+        # Required for `cls` to be bound when the method is called on an instance:
+        v.is_initialized_in_class = True
         dec = Decorator(func, [NameExpr('classmethod')], v)
         dec.line = info.line
         sym = SymbolTableNode(MDEF, dec)

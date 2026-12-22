@@ -516,7 +516,7 @@ impl ModelFieldsValidator {
         // Buffer for possible extra data, `None` if ignoring extra. Extra data
         // is validated in order of appearance after all fields have been processed.
         let mut possible_extra = (!matches!(&state.extra_validator, ModelExtraValidator::Ignore))
-            .then_some(IndexMap::with_hasher(RandomState::new()));
+            .then(|| IndexMap::with_hasher(RandomState::new()));
 
         match &self.lookup {
             LookupTree::NoAliases(lookup) => {
@@ -753,6 +753,7 @@ impl<'py> ModelFieldsValidationState<'_, '_, 'py> {
                             .into());
                         }
                         Ok(value) => Some(value),
+                        Err(ValError::Omit) => return Ok(()),
                         Err(ValError::LineErrors(line_errors)) => {
                             for err in line_errors {
                                 errors.push(err.with_outer_location(key_str));
@@ -767,6 +768,7 @@ impl<'py> ModelFieldsValidationState<'_, '_, 'py> {
                 let validated_value = if let Some(validator) = values_validator {
                     match validator.validate(py, value.borrow_input(), state) {
                         Ok(value) => value,
+                        Err(ValError::Omit) => return Ok(()),
                         Err(ValError::LineErrors(line_errors)) => {
                             for err in line_errors {
                                 errors.push(err.with_outer_location(key_str));

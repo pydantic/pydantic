@@ -130,8 +130,9 @@ See also: [`ByteSize`][pydantic.types.ByteSize].
 <h3>Validation</h3>
 
 * [`bytes`][] instances are validated as is.
-* Strings and [`bytearray`][] instances are converted as bytes, following the [`val_json_bytes`][pydantic.ConfigDict.val_json_bytes] configuration value
+* Strings are converted as bytes, following the [`val_json_bytes`][pydantic.ConfigDict.val_json_bytes] configuration value
   (despite its name, it applies to both Python and JSON modes).
+* [`bytearray`][] instances are converted directly to [`bytes`][], preserving their contents.
 
 <h3>Constraints</h3>
 
@@ -714,7 +715,7 @@ In [JSON mode](../concepts/serialization.md#json-mode), they are serialized as s
 <h4>Strictness</h4>
 
 In [strict mode](../concepts/strict_mode.md), only [`timedelta`][datetime.timedelta] instances are accepted. In JSON mode, only strings complying to the
-[RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) format are accepted.
+duration formats listed above are accepted.
 
 <h4>Example</h4>
 
