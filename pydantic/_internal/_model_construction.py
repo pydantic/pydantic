@@ -220,17 +220,18 @@ class ModelMetaclass(ABCMeta):
             if cls.__private_attributes__:
                 original_model_post_init = get_model_post_init(namespace, bases)
                 if original_model_post_init is not None:
-                    # if there are private attributes and a model_post_init function, we handle both
+                    if original_model_post_init is not init_private_attributes:
+                        # if there are private attributes and a model_post_init function, we handle both
 
-                    @wraps(original_model_post_init)
-                    def wrapped_model_post_init(self: BaseModel, context: Any, /) -> None:
-                        """We need to both initialize private attributes and call the user-defined model_post_init
-                        method.
-                        """
-                        init_private_attributes(self, context)
-                        original_model_post_init(self, context)
+                        @wraps(original_model_post_init)
+                        def wrapped_model_post_init(self: BaseModel, context: Any, /) -> None:
+                            """We need to both initialize private attributes and call the user-defined model_post_init
+                            method.
+                            """
+                            init_private_attributes(self, context)
+                            original_model_post_init(self, context)
 
-                    cls.model_post_init = wrapped_model_post_init  # pyright: ignore[reportAttributeAccessIssue]
+                        cls.model_post_init = wrapped_model_post_init  # pyright: ignore[reportAttributeAccessIssue]
                 else:
                     cls.model_post_init = init_private_attributes  # pyright: ignore[reportAttributeAccessIssue]
 
