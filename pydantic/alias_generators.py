@@ -53,10 +53,14 @@ def to_snake(camel: str) -> str:
     snake = re.sub(r'([A-Z])([A-Z][a-z])', lambda m: f'{m.group(1)}_{m.group(2)}', camel)
     # Insert an underscore between a lowercase letter and an uppercase letter
     snake = re.sub(r'([a-z])([A-Z])', lambda m: f'{m.group(1)}_{m.group(2)}', snake)
+    # Insert an underscore between an uppercase letter and a digit followed by a letter
+    snake = re.sub(r'([A-Z])([0-9]+)(?=[A-Za-z])', lambda m: f'{m.group(1)}_{m.group(2)}', snake)
     # Insert an underscore between a digit and an uppercase letter
     snake = re.sub(r'([0-9])([A-Z])', lambda m: f'{m.group(1)}_{m.group(2)}', snake)
     # Insert an underscore between a lowercase letter and a digit
     snake = re.sub(r'([a-z])([0-9])', lambda m: f'{m.group(1)}_{m.group(2)}', snake)
+    # Insert an underscore between a digit run and a lowercase letter
+    snake = re.sub(r'([0-9]+)([a-z])', lambda m: f'{m.group(1)}_{m.group(2)}', snake)
     # Replace hyphens with underscores to handle kebab-case
     snake = snake.replace('-', '_')
     return snake.lower()

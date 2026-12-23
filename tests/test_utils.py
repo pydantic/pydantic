@@ -324,6 +324,9 @@ def test_snake2pascal(value: str, result: str) -> None:
         ('PascalToSnake', 'pascal_to_snake'),
         ('snake_to_snake', 'snake_to_snake'),
         ('snakeV2', 'snake_v2'),
+        ('foo123bar', 'foo_123_bar'),
+        ('FOO123BAR', 'foo_123_bar'),
+        ('HTTP2Response', 'http_2_response'),
     ],
 )
 def test_to_snake(value: str, result: str) -> None:
