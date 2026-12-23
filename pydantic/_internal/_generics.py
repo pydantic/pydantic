@@ -11,6 +11,7 @@ from functools import reduce
 from itertools import zip_longest
 from types import prepare_class
 from typing import TYPE_CHECKING, Annotated, Any, TypedDict, TypeVar, cast
+from typing_extensions import TypeAliasType
 from weakref import WeakValueDictionary
 
 import typing_extensions
@@ -268,6 +269,10 @@ def get_standard_typevars_map(cls: Any) -> dict[TypeVar, Any] | None:
     """
     origin = get_origin(cls)
     if origin is None:
+        if isinstance(cls, (typing.TypeAliasType, TypeAliasType) if hasattr(typing, 'TypeAliasType') else TypeAliasType):
+            parameters = getattr(cls, '__parameters__', ())
+            if parameters:
+                return _map_type_parameters(cls, parameters, ())
         return None
     if not hasattr(origin, '__parameters__'):
         return None
@@ -294,6 +299,9 @@ def get_model_typevars_map(cls: type[BaseModel]) -> dict[TypeVar, Any]:
     origin = generic_metadata['origin']
     args = generic_metadata['args']
     if not args:
+        parameters = generic_metadata.get('parameters') or getattr(cls, '__parameters__', ())
+        if parameters:
+            return _map_type_parameters(cls, parameters, ())
         # No need to go into `iter_contained_typevars`:
         return {}
     return dict(zip(iter_contained_typevars(origin), args, strict=True))

@@ -529,6 +529,10 @@ def set_model_fields(
         cls, config_wrapper, ns_resolver, typevars_map=typevars_map, namespace_info=namespace_info
     )
 
+    if typevars_map:
+        for field in fields.values():
+            field.apply_typevars_map(typevars_map)
+
     cls.__pydantic_fields__ = fields
     cls.__pydantic_extra_info__ = pydantic_extra_info
     cls.__class_vars__.update(class_vars)
