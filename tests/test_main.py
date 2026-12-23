@@ -2527,6 +2527,56 @@ def test_model_post_init_correct_mro():
     assert calls == ['C.model_post_init']
 
 
+def test_model_post_init_correct_mro_private_attrs_in_first_base():
+    """https://github.com/pydantic/pydantic/issues/14631"""
+    calls = []
+
+    class Root(BaseModel):
+        _private: int = PrivateAttr(default=0)
+
+    class A(Root):
+        pass
+
+    class B(Root):
+        def model_post_init(self, context: Any, /) -> None:
+            super().model_post_init(context)
+            calls.append(f'{self.__class__.__name__}.model_post_init')
+
+    class AB(A, B):
+        pass
+
+    AB()
+
+    assert calls == ['AB.model_post_init']
+
+
+def test_model_post_init_correct_mro_parametrized_generic_base():
+    """https://github.com/pydantic/pydantic/issues/14631"""
+    calls = []
+
+    T = TypeVar('T')
+
+    class Foo(BaseModel, Generic[T]):
+        _private: int = PrivateAttr(default=0)
+
+    class Left(Foo[int]):
+        def model_post_init(self, context: Any, /) -> None:
+            super().model_post_init(context)
+            calls.append('Left.model_post_init')
+
+    class Right(Foo):
+        def model_post_init(self, context: Any, /) -> None:
+            super().model_post_init(context)
+            calls.append('Right.model_post_init')
+
+    class Bar(Left, Right):
+        pass
+
+    Bar()
+
+    assert calls == ['Right.model_post_init', 'Left.model_post_init']
+
+
 def test_model_post_init_mocked_setattr() -> None:
     """https://github.com/pydantic/pydantic/issues/11646
 

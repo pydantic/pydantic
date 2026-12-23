@@ -218,7 +218,7 @@ class ModelMetaclass(ABCMeta):
             # This can only be done after fields collection, as private attributes may be
             # discovered from the (evaluated) class annotations:
             if cls.__private_attributes__:
-                original_model_post_init = get_model_post_init(namespace, bases)
+                original_model_post_init = namespace.get('model_post_init')
                 if original_model_post_init is not None:
                     # if there are private attributes and a model_post_init function, we handle both
 
@@ -232,7 +232,7 @@ class ModelMetaclass(ABCMeta):
 
                     cls.model_post_init = wrapped_model_post_init  # pyright: ignore[reportAttributeAccessIssue]
                 else:
-                    cls.model_post_init = init_private_attributes  # pyright: ignore[reportAttributeAccessIssue]
+                    cls.model_post_init = make_private_attributes_post_init(cls)  # pyright: ignore[reportAttributeAccessIssue]
 
             cls.__pydantic_post_init__ = (
                 None if cls.model_post_init is BaseModel_.model_post_init else 'model_post_init'
@@ -373,16 +373,19 @@ def init_private_attributes(self: BaseModel, context: Any, /) -> None:
         object_setattr(self, '__pydantic_private__', pydantic_private)
 
 
-def get_model_post_init(namespace: dict[str, Any], bases: tuple[type[Any], ...]) -> Callable[..., Any] | None:
-    """Get the `model_post_init` method from the namespace or the class bases, or `None` if not defined."""
-    if 'model_post_init' in namespace:
-        return namespace['model_post_init']
+def make_private_attributes_post_init(cls: type[BaseModel]) -> Callable[[BaseModel, Any], None]:
+    """Build the `model_post_init` of a model class with private attributes and no `model_post_init` of its own.
 
-    BaseModel = import_cached_base_model()
+    The method initializes the private attributes, then calls the next `model_post_init` in the MRO
+    of the instance.  With multiple inheritance, a base that comes after `cls` in the MRO can define
+    a `model_post_init`.  `init_private_attributes` alone does not call it.
+    """
 
-    model_post_init = get_attribute_from_bases(bases, 'model_post_init')
-    if model_post_init is not BaseModel.model_post_init:
-        return model_post_init
+    def model_post_init(self: BaseModel, context: Any, /) -> None:
+        init_private_attributes(self, context)
+        super(cls, self).model_post_init(context)
+
+    return model_post_init
 
 
 def inspect_namespace(
