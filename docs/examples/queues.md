@@ -263,7 +263,7 @@ Save this example as `demo.py`. With Redis running, enqueue the jobs with:
 python demo.py
 ```
 
-Then process the queued jobs with the ARQ worker:
+Then process the queued jobs with the ARQ worker. Use `--burst` to exit once the queued jobs have been processed; otherwise, the worker keeps polling:
 
 ```bash
 arq demo.WorkerSettings --burst
