@@ -459,6 +459,12 @@ class _ApplyInferredDiscriminator:
                 return expected
             case {'type': 'none'}:
                 return [None]
+            case {'type': 'nullable', 'schema': inner_schema}:
+                return self._infer_discriminator_values_for_inner_schema(inner_schema, source)
+            case {'type': 'definition-ref', 'schema_ref': schema_ref}:
+                if schema_ref not in self.definitions:
+                    raise MissingDefinitionForUnionRef(schema_ref)
+                return self._infer_discriminator_values_for_inner_schema(self.definitions[schema_ref], source)
             case {'type': 'union', 'choices': choices}:
                 # Generally when multiple values are allowed they should be placed in a single `Literal`, but
                 # we add this case to handle the situation where a field is annotated as a `Union` of `Literal`s.
