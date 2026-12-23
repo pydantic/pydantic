@@ -958,6 +958,17 @@ def test_validate_return():
     assert foo(1, 2) == 3
 
 
+def test_validate_return_error_title():
+    @validate_call(validate_return=True)
+    def foo(a: int) -> str:
+        return a  # type: ignore[return-value]
+
+    with pytest.raises(ValidationError) as exc_info:
+        foo(1)
+
+    assert str(exc_info.value).splitlines()[0].endswith('foo return value')
+
+
 def test_validate_all():
     @validate_call(config={'validate_default': True})
     def foo(dt: datetime = Field(default_factory=lambda: 946684800)):

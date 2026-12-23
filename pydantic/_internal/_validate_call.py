@@ -104,6 +104,7 @@ class ValidateCallWrapper:
             self.config_wrapper.plugin_settings,
         )
         if self.validate_return:
+            return_core_config = self.config_wrapper.core_config(title=f'{self.qualname} return value')
             signature = signature_no_eval(self.function)
             return_type = signature.return_annotation if signature.return_annotation is not signature.empty else Any
             gen_schema = GenerateSchema(self.config_wrapper, self.ns_resolver)
@@ -114,7 +115,7 @@ class ValidateCallWrapper:
                 self.module,
                 self.qualname,
                 'validate_call',
-                core_config,
+                return_core_config,
                 self.config_wrapper.plugin_settings,
             )
             if inspect.iscoroutinefunction(self.function):
