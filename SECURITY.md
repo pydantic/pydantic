@@ -67,7 +67,8 @@ are considered as potential security issues. The following are out of scope:
 
 The exception is memory safety: an issue in `pydantic-core` (e.g. unsound `unsafe` code or misuse of PyO3) leading to
 memory corruption, such as out-of-bounds reads or writes or use-after-free, is in scope regardless of the component
-or the input involved.
+or the input involved, as long as it can be triggered by an external user, in an application using Pydantic in a plausible way
+(triggering such memory safety issues with a crafted type like the `EvilList` one below is out of scope).
 
 #### User-controlled input
 
@@ -95,7 +96,7 @@ class EvilList:
         ...
 ```
 
-is *not* considered a security issue (unless it results in memory corruption, as described above).
+is *not* considered a security issue.
 
 ### Security assumptions
 
