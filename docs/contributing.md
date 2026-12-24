@@ -36,7 +36,7 @@ creating a pull request. Any pull request fixing an existing issue without being
 automatically closed.
 
 To make contributing as easy and fast as possible, you'll want to run tests and linting locally. Luckily,
-Pydantic has few dependencies, doesn't require compiling and tests don't need access to databases, etc.
+Pydantic has few dependencies and tests don't need access to databases, etc.
 Because of this, setting up and running the tests should be very simple.
 
 !!! tip
@@ -168,7 +168,7 @@ will be used for our changelog entry, it should follow these guidelines:
 * Do not add the referenced issue in the title.
 
 The pull request body should first reference the issue if there is any (e.g. "Fixes #1234"). The body should be succinct, spaced, and code examples are usually
-recommended (e.g. "before / after" examples, showing the changed behavior). If you need to point to existing code, use [.](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-a-permanent-link-to-a-code-snippet)
+recommended (e.g. "before / after" examples, showing the changed behavior). If you need to point to existing code, use [permanent links](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-a-permanent-link-to-a-code-snippet)
 
 ## Documentation style
 

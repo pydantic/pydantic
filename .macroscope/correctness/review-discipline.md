@@ -16,7 +16,5 @@ public API. If you can't confirm it, don't raise it.
 * `SECURITY.md` defines the threat model. Don't ask for protection against cases it puts out of scope, such as crafted
   Python types.
 * Don't ask for handling of unsupported use, such as schema hooks patched directly onto standard library classes.
-* `agent_docs/design/` records behavior that looks wrong but is deliberate. Check there before calling something a bug. Don't cite a
-  "History" record as a reason against a change.
-* "Current intent" in an `AGENTS.md` file or a design record is a default, not a requirement. A pull request may depart from it if its
-  description says so and explains why.
+* The `AGENTS.md` files describe defaults and behavior that is deliberate even though it looks wrong. Check them before calling something a
+  bug. A pull request may depart from a default if its description explains why.

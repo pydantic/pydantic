@@ -1,49 +1,33 @@
-# `pydantic-core`
+# `pydantic-core`: validation and serialization in Rust
 
-The Rust implementation of validation and serialization. Read the [root guide](../AGENTS.md) first.
+Read the [root guide](../AGENTS.md) first. These are things that the code doesn't tell you.
 
-It is a workspace member of the `pydantic` repository, and is expected to become an internal part of `pydantic` in V3
-([version policy](../docs/version-policy.md#pydantic-v3-and-beyond)).
+It is due to become an internal part of `pydantic` in V3. Until then, each version works with exactly one Pydantic version.
 
-## Where to look
+* **Validators don't know what kind of input they have.** Put input-specific behavior in the `Input` implementations.
+* **Iterate JSON objects, don't look keys up,** so that parsing can become lazy and streamed. But still run user code in field order.
+* **State must survive every call between validators or serializers:** exactness, number of fields set, input type, field name and flags. It must
+  not leak from one union branch into the next. Test inside a union and behind a wrap function.
+* **Smart unions prefer the most exact match,** so `"0"` stays a `str` in `Decimal | str`. A new validator must report how exact its match was.
+  Don't tune the ranking for one case.
+* **A serializer has three paths:** `to_python`, `json_key` and `serde_serialize`. Change and test them all, and `infer.rs` for `Any`. A node may be
+  wrapped by a function, a default or a reference, so don't match on its concrete type.
+* **Lax mode may change a value's type, but not lose part of it.** Call Python's own constructor for Python input when its rules are the ones users expect.
+* **Avoid extending the prebuilt mechanism.** It guesses about schemas that Python built. The schema should say what can be reused.
+* **A new execution path should lead somewhere general.** Before adding a fast path for some schemas, agree whether it stays that way.
+* **An error's `type` is a promise.** Never change it for an existing failure in V2. For a new failure, reuse a type that fits, or add one to
+  `errors/types.rs`.
+* **Keep `CombinedValidator` small.** Every node pays for the largest variant, so box large and rare ones.
+* **Avoid new `unsafe`.** Explain why it holds in a `SAFETY:` comment. Memory safety bugs are always security issues.
+* **Input can be huge, deeply nested or cyclic.** Use the recursion guard, and truncate values in messages.
+* **The empty garbage collection traversal on definition references is deliberate.** Recursive schemas loop through them.
+* **Validation is synchronous and holds the GIL on purpose.** It keeps calling into Python.
 
-| Path | What it does |
-| --- | --- |
-| `python/pydantic_core/core_schema.py` | The core schema types: the contract with `pydantic` |
-| `src/validators/` | One validator per core schema type, combined in the `CombinedValidator` enum |
-| `src/input/` | The `Input` trait, with implementations for Python, JSON and string input |
-| `src/serializers/` | Serialization. `type_serializers/` has one file per type |
-| `src/errors/types.rs` | Error types and messages |
-| `src/common/prebuilt.rs` | Reusing validators and serializers already built for another class |
+**A new core schema type** touches many files. Follow [#13824](https://github.com/pydantic/pydantic/pull/13824). If it replaces Python code, land
+tests of the current behavior first. Easy to miss: `schema_gather.rs`, support under `Any` (`ob_type.rs` and `infer.rs`), constraints in
+`_known_annotated_metadata.py`, JSON Schema, and the docs.
 
-## Building and testing
+## Building
 
-`uv run` rebuilds the extension when Rust sources change, using the `dev` profile. **Never measure performance with that
-build.** Use `make -C pydantic-core build-prod`, then `uv run --no-sync`.
-
-* From the repository root: `uv run pytest tests/pydantic_core` runs these tests, and `make lint-rust` runs `rustfmt` and
-  Clippy with warnings as errors.
-* Prefer adding tests to the main `tests/` directory, through `BaseModel` or `TypeAdapter`. Tests in this directory must not
-  import `pydantic`.
-
-## Rules
-
-* **Memory safety bugs are security issues**, whichever component they are in ([threat model](../SECURITY.md#scope)). Avoid
-  new `unsafe`. Where it is needed, keep it small and add a `SAFETY:` comment saying why it holds.
-* **Don't change an error's `type`.** Users match on it. Messages and context may change in minor releases.
-* **Handle recursion deliberately.** Input can be deeply nested, and Python input can be cyclic. See `src/recursion_guard.rs`.
-
-## Current intent
-
-[Validation and serialization](../agent_docs/design/validation-and-serialization.md) has the reasons and history, and several behaviors
-that look like bugs but aren't. [recipes.md](../agent_docs/recipes.md) lists every file that a new core schema type touches.
-
-* **Validators shouldn't know which kind of input they have.** Put input-specific behavior behind the `Input` trait
-  ([review](https://github.com/pydantic/pydantic/pull/14339#discussion_r4678089220)).
-* **Avoid making the prebuilt mechanism guess more about Python-built schemas.** That coupling has caused several bugs. A
-  design where the core schema says what can be reused is preferred
-  ([review](https://github.com/pydantic/pydantic/pull/13522#pullrequestreview-4806033079)).
-* **New execution paths should lead somewhere general.** Before adding a fast path for a subset of schemas, agree whether it
-  is meant to stay a subset ([review](https://github.com/pydantic/pydantic/pull/14123#pullrequestreview-5919474152)).
-* **Keep `CombinedValidator` small.** Every node in a validator tree pays for its largest variant, so large and rarely used
-  validators are boxed.
+`uv run` rebuilds when Rust sources change, without optimizations. Never measure performance with that build. Use
+`make -C pydantic-core build-prod`, then `uv run --no-sync`. `make lint-rust` runs Clippy with warnings as errors.
