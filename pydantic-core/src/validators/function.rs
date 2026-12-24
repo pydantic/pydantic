@@ -454,16 +454,13 @@ impl AssignmentValidatorCallable {
 macro_rules! py_err_string {
     ($py:expr, $py_err:expr, $error_value:expr, $type_member:ident, $input:ident) => {
         match $error_value.str() {
-            Ok(py_string) => match py_string.to_str() {
-                Ok(_) => ValError::new(
-                    ErrorType::$type_member {
-                        error: pyo3::IntoPyObjectExt::into_py_any($py_err, $py).ok(),
-                        context: None,
-                    },
-                    $input,
-                ),
-                Err(e) => ValError::InternalErr(e),
-            },
+            Ok(_) => ValError::new(
+                ErrorType::$type_member {
+                    error: pyo3::IntoPyObjectExt::into_py_any($py_err, $py).ok(),
+                    context: None,
+                },
+                $input,
+            ),
             Err(e) => ValError::InternalErr(e),
         }
     };

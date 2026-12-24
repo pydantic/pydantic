@@ -2225,3 +2225,34 @@ def test_wrap_validator_forwards_runtime_settings() -> None:
     with pytest.raises(ValidationError, match='Input should be a valid dictionary'):
         Outer.model_validate({'inner': InnerObj()}, context='ctx')
     assert Outer.model_validate({'inner': InnerObj()}, from_attributes=True, context='ctx').inner.a == 1
+
+
+@pytest.mark.parametrize(
+    'exc_type,error_type,msg_prefix',
+    [(ValueError, 'value_error', 'Value error, '), (AssertionError, 'assertion_error', 'Assertion failed, ')],
+)
+def test_validator_error_message_with_lone_surrogate(
+    exc_type: type[Exception], error_type: str, msg_prefix: str
+) -> None:
+    """https://github.com/pydantic/pydantic/issues/14640"""
+
+    class Model(BaseModel):
+        name: str
+
+        @field_validator('name', mode='before')
+        @classmethod
+        def check(cls, value: Any) -> Any:
+            raise exc_type(f'unknown name: {value}')
+
+    with pytest.raises(ValidationError) as exc_info:
+        Model(name='\ud83d')
+
+    assert exc_info.value.errors(include_url=False) == [
+        {
+            'type': error_type,
+            'loc': ('name',),
+            'msg': f'{msg_prefix}unknown name: \ufffd\ufffd\ufffd',
+            'input': '\ud83d',
+            'ctx': {'error': HasRepr(repr(exc_type('unknown name: \ud83d')))},
+        }
+    ]
