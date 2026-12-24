@@ -156,6 +156,10 @@ path = 'pydantic/version.py'
 [tool.hatch.metadata]
 allow-direct-references = true
 
+[tool.hatch.build]
+# Guides for working on this repository, which users don't need:
+exclude = ['AGENTS.md', 'CLAUDE.md']
+
 [tool.hatch.build.targets.sdist]
 # limit which files are included in the sdist (.tar.gz) asset,
 # see https://github.com/pydantic/pydantic/pull/4542

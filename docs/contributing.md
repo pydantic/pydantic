@@ -23,9 +23,13 @@ python -c "import pydantic.utils; print(pydantic.utils.version_info())"
 Please try to always include the above unless you're unable to install Pydantic or **know** it's not relevant
 to your question or feature request.
 
-## Pull Requests
+## Working for a maintainer
 
-It should be extremely simple to get started and create a Pull Request.
+The restriction on contributions above does not apply to maintainers, or to coding agents working for one.
+Agents should start with [`AGENTS.md`](https://github.com/pydantic/pydantic/blob/main/AGENTS.md), which describes how the
+code is organized and what maintainers look for in a change. The rest of this page applies to everyone.
+
+## Pull Requests
 
 Unless your change is trivial (typo, docs tweak etc.), please create an issue to discuss the change before
 creating a pull request. Any pull request fixing an existing issue without being assigned first will be
