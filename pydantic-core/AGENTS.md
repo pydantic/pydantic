@@ -35,6 +35,9 @@ build.** Use `make -C pydantic-core build-prod`, then `uv run --no-sync`.
 
 ## Current intent
 
+[Validation and serialization](../agent_docs/design/validation-and-serialization.md) has the reasons and history, and several behaviors
+that look like bugs but aren't. [recipes.md](../agent_docs/recipes.md) lists every file that a new core schema type touches.
+
 * **Validators shouldn't know which kind of input they have.** Put input-specific behavior behind the `Input` trait
   ([review](https://github.com/pydantic/pydantic/pull/14339#discussion_r4678089220)).
 * **Avoid making the prebuilt mechanism guess more about Python-built schemas.** That coupling has caused several bugs. A

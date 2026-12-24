@@ -27,6 +27,10 @@ Nothing here is public API, but other packages do import from it. Read the [root
 
 ## Current intent
 
+The reasons and history are in the design records for [schema generation](../../agent_docs/design/schema-generation.md) and
+[fields and configuration](../../agent_docs/design/fields-and-config.md). Read them before adding a cache, changing how annotations or
+configuration are applied, or cleaning up something that looks odd.
+
 * **Look types up rather than comparing them one by one.** `typing` objects have slow equality checks. Add new types to the
   existing handler tables ([#13573](https://github.com/pydantic/pydantic/pull/13573)).
 * **Don't store data on classes Pydantic doesn't own**, such as a user's `TypedDict`
