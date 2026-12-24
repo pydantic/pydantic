@@ -630,7 +630,6 @@ pub(crate) fn infer_json_key_known<'a, 'py>(
                     .config
                     .bytes_mode
                     .bytes_to_string(key.py(), bytes)
-                    // The string must be copied before the critical section is released:
                     .map(|cow| Cow::Owned(cow.into_owned()))
             })
         }
