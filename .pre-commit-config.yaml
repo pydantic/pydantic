@@ -19,6 +19,8 @@ repos:
     rev: v0.24.2
     hooks:
       - id: markdownlint-cli2
+        # A list of file patterns, not prose:
+        exclude: '^\.macroscope/ignore\.md$'
 
   - repo: https://github.com/google/yamlfmt
     rev: v0.21.0
