@@ -626,9 +626,13 @@ pub(crate) fn infer_json_key_known<'a, 'py>(
                 // run any code which could cause the critical section to be
                 // released.
                 let bytes = unsafe { py_byte_array.as_bytes() };
-                state.config.bytes_mode.bytes_to_string(key.py(), bytes)
+                state
+                    .config
+                    .bytes_mode
+                    .bytes_to_string(key.py(), bytes)
+                    // The string must be copied before the critical section is released:
+                    .map(|cow| Cow::Owned(cow.into_owned()))
             })
-            .map(|cow| Cow::Owned(cow.into_owned()))
         }
         ObType::Datetime => state.config.temporal_mode.datetime_json_key(key.cast()?),
         ObType::Date => state.config.temporal_mode.date_json_key(key.cast()?),
