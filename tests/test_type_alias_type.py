@@ -506,3 +506,84 @@ def test_generic_type_alias_type_param_defaults() -> None:
     with pytest.raises(ValidationError):
         # `C` defaults to `A`, which is parameterized with `str`:
         TypeAdapter(Alias[str]).validate_python(('a', 1, 1))
+
+
+def test_bare_generic_type_alias_param_defaults_json_schema() -> None:
+    """https://github.com/pydantic/pydantic/issues/14425"""
+
+    T1 = typing_extensions.TypeVar('T1', default=int)
+    T2 = typing_extensions.TypeVar('T2', default=int)
+    T3 = typing_extensions.TypeVar('T3', default=str)
+
+    B = TypeAliasType('B', list[T1], type_params=(T1,))
+    N = TypeAliasType('N', list[B[T2]], type_params=(T2,))
+    M = TypeAliasType('M', list[B[T3]], type_params=(T3,))
+
+    class X(BaseModel):
+        a: N
+        b: M
+
+    schema = X.model_json_schema()
+    assert set(schema['$defs']) == {'M', 'N', 'B_int_', 'B_str_'}
+    assert X.model_validate({'a': [[1]], 'b': [['x']]}).model_dump() == {'a': [[1]], 'b': [['x']]}
+
+    assert TypeAdapter(N).json_schema() == TypeAdapter(N[int]).json_schema()
+    assert TypeAdapter(M).json_schema() == TypeAdapter(M[str]).json_schema()
+
+
+def test_bare_generic_model_param_defaults_json_schema() -> None:
+    """https://github.com/pydantic/pydantic/issues/14425"""
+
+    T1 = typing_extensions.TypeVar('T1', default=int)
+    T2 = typing_extensions.TypeVar('T2', default=int)
+
+    B = TypeAliasType('B', list[T1], type_params=(T1,))
+
+    class G(BaseModel, Generic[T2]):
+        x: B[T2]
+
+    assert list(G.model_json_schema()['$defs']) == ['B_int_']
+    assert list(G[int].model_json_schema()['$defs']) == ['B_int_']
+    # Ensure parameterizing G with a non-default type still works:
+    assert list(G[str].model_json_schema()['$defs']) == ['B_str_']
+    assert G[str](x=['a']).x == ['a']
+
+
+def test_bare_generic_chained_and_partial_param_defaults_json_schema() -> None:
+    T = typing_extensions.TypeVar('T', default=int)
+    U = typing_extensions.TypeVar('U', default=list[T])
+    V = typing_extensions.TypeVar('V')
+    W = typing_extensions.TypeVar('W', default=str)
+
+    B = TypeAliasType('B', list[T], type_params=(T,))
+    Chained = TypeAliasType('Chained', tuple[B[T], U], type_params=(T, U))
+    Partial = TypeAliasType('Partial', tuple[V, B[W]], type_params=(V, W))
+
+    assert list(TypeAdapter(Chained).json_schema()['$defs']) == ['B_int_']
+    assert list(TypeAdapter(Partial).json_schema()['$defs']) == ['B_str_']
+
+
+def test_bare_generic_typed_dict_and_dataclass_param_defaults_json_schema() -> None:
+    """https://github.com/pydantic/pydantic/issues/14425"""
+
+    from dataclasses import dataclass as stdlib_dataclass
+
+    from typing_extensions import TypedDict
+
+    T1 = typing_extensions.TypeVar('T1', default=int)
+    T2 = typing_extensions.TypeVar('T2', default=int)
+    T3 = typing_extensions.TypeVar('T3', default=str)
+
+    B = TypeAliasType('B', list[T1], type_params=(T1,))
+
+    class TD(TypedDict, Generic[T2]):
+        x: B[T2]
+
+    @stdlib_dataclass
+    class DC(Generic[T3]):
+        x: B[T3]
+
+    assert list(TypeAdapter(TD).json_schema()['$defs']) == ['B_int_']
+    assert list(TypeAdapter(TD[str]).json_schema()['$defs']) == ['B_str_']
+    assert list(TypeAdapter(DC).json_schema()['$defs']) == ['B_str_']
+    assert list(TypeAdapter(DC[int]).json_schema()['$defs']) == ['B_int_']

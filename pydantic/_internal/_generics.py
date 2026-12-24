@@ -262,6 +262,21 @@ def _map_type_parameters(target: Any, parameters: tuple[Any, ...], args: tuple[A
     return typevars_map
 
 
+def get_default_typevars_map(parameters: tuple[Any, ...]) -> dict[TypeVar, Any]:
+    """Return a mapping of type parameters with defaults to their default values."""
+    typevars_map: dict[TypeVar, Any] = {}
+    for parameter in parameters:
+        param = cast(TypeVar, parameter)
+        try:
+            has_default = param.has_default()  # pyright: ignore[reportAttributeAccessIssue]
+        except AttributeError:
+            # Happens if using `typing.TypeVar` (and not `typing_extensions`) on Python < 3.13.
+            has_default = False
+        if has_default:
+            typevars_map[param] = replace_types(param.__default__, typevars_map)  # pyright: ignore[reportAttributeAccessIssue]
+    return typevars_map
+
+
 def get_standard_typevars_map(cls: Any) -> dict[TypeVar, Any] | None:
     """Package a generic type's typevars and parametrization (if present) into a dictionary compatible with the
     `replace_types` function. Specifically, this works with standard typing generics and typing._GenericAlias.

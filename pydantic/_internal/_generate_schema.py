@@ -104,7 +104,7 @@ from ._fields import (
     update_field_from_config,
 )
 from ._forward_ref import PydanticRecursiveRef
-from ._generics import get_model_typevars_map, get_standard_typevars_map, replace_types
+from ._generics import get_default_typevars_map, get_model_typevars_map, get_standard_typevars_map, replace_types
 from ._import_utils import import_cached_base_model, import_cached_field_info
 from ._mock_val_ser import MockCoreSchema
 from ._namespace_utils import NamespacesTuple, NsResolver
@@ -919,7 +919,13 @@ class GenerateSchema:
                     if not typing_objects.is_any(extra_items_type):
                         extras_schema = self.generate_schema(extra_items_type)
 
-                generic_origin: type[BaseModel] | None = getattr(cls, '__pydantic_generic_metadata__', {}).get('origin')
+                generic_metadata = getattr(cls, '__pydantic_generic_metadata__', {})
+                generic_origin: type[BaseModel] | None = generic_metadata.get('origin')
+                default_typevars_map = get_default_typevars_map(generic_metadata.get('parameters', ()))
+                if default_typevars_map:
+                    fields = {k: copy(v) for k, v in fields.items()}
+                    for field in fields.values():
+                        field.apply_typevars_map(default_typevars_map, *self._types_namespace)
 
                 if cls.__pydantic_root_model__:
                     inner_schema, metadata = self._common_field_schema('root', fields['root'], decorators)
@@ -1379,6 +1385,8 @@ class GenerateSchema:
 
             origin: TypeAliasType = get_origin(obj) or obj
             typevars_map = get_standard_typevars_map(obj)
+            if typevars_map is None:
+                typevars_map = get_default_typevars_map(getattr(origin, '__parameters__', ())) or None
 
             with self._ns_resolver.push(origin):
                 try:
@@ -1425,6 +1433,8 @@ class GenerateSchema:
                 return maybe_schema
 
             typevars_map = get_standard_typevars_map(typed_dict_cls)
+            if typevars_map is None:
+                typevars_map = get_default_typevars_map(getattr(typed_dict_cls, '__parameters__', ())) or None
             if origin is not None:
                 typed_dict_cls = origin
 
@@ -1556,6 +1566,8 @@ class GenerateSchema:
             if maybe_schema is not None:
                 return maybe_schema
             typevars_map = get_standard_typevars_map(namedtuple_cls)
+            if typevars_map is None:
+                typevars_map = get_default_typevars_map(getattr(namedtuple_cls, '__parameters__', ())) or None
             if origin is not None:
                 namedtuple_cls = origin
 
@@ -1898,6 +1910,8 @@ class GenerateSchema:
                     return schema
 
             typevars_map = get_standard_typevars_map(dataclass)
+            if typevars_map is None:
+                typevars_map = get_default_typevars_map(getattr(dataclass, '__parameters__', ())) or None
             if origin is not None:
                 dataclass = origin
 
