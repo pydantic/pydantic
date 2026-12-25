@@ -24,7 +24,7 @@ Use the following functions to generate JSON schema:
 
 !!! note "on the "jsonable" nature of JSON schema"
     Regarding the "jsonable" nature of the [`model_json_schema`][pydantic.main.BaseModel.model_json_schema] results,
-    calling `json.dumps(m.model_json_schema())`on some `BaseModel` `m` returns a valid JSON string. Similarly, for
+    calling `json.dumps(m.model_json_schema())` on some `BaseModel` `m` returns a valid JSON string. Similarly, for
     [`TypeAdapter.json_schema`][pydantic.type_adapter.TypeAdapter.json_schema], calling
     `json.dumps(TypeAdapter(<some_type>).json_schema())` returns a valid JSON string.
 
@@ -568,7 +568,7 @@ print(json.dumps(ta.json_schema(), indent=2))
 
 An annotation used to override the JSON Schema for a type.
 
-This is useful when you want to set a JSON Schema for a type that don't produce any JSON Schemas by default
+This is useful when you want to set a JSON Schema for a type that doesn't produce any JSON Schemas by default
 (e.g. [`Callable`][collections.abc.Callable]). Note that this overrides the whole generated JSON Schema
 for the type (in the following example, the `'type'` also needs to be provided).
 

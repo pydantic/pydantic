@@ -578,7 +578,7 @@ Here are some additional notes on the behavior of [`model_construct()`][pydantic
 !!! note "On [extra data](#extra-data) behavior with [`model_construct()`][pydantic.main.BaseModel.model_construct]"
 
     * For models with [`extra`][pydantic.ConfigDict.extra] set to `'allow'`, data not corresponding to fields will be correctly stored in
-    the `__pydantic_extra__` dictionary and saved to the model's `__dict__` attribute.
+    the `__pydantic_extra__` dictionary.
     * For models with [`extra`][pydantic.ConfigDict.extra] set to `'ignore'`, data not corresponding to fields will be ignored — that is,
     not stored in `__pydantic_extra__` or `__dict__` on the instance.
     * Unlike when instantiating the model with validation, a call to [`model_construct()`][pydantic.main.BaseModel.model_construct] with [`extra`][pydantic.ConfigDict.extra] set to `'forbid'` doesn't raise an error in the presence of data not corresponding to fields. Rather, said input data is simply ignored.
@@ -658,10 +658,10 @@ context. [Logfire records failed validations](../errors/troubleshooting.md) with
 (Formerly known as "ORM Mode"/`from_orm()`).
 
 When using the [`model_validate()`][pydantic.main.BaseModel.model_validate] method, Pydantic can also validate arbitrary objects,
-by getting attributes on the object corresponding the field names. One common application of this functionality is integration with
+by getting attributes on the object corresponding to the field names. One common application of this functionality is integration with
 object-relational mappings (ORMs).
 
-This feature need to be manually enabled, either by setting the [`from_attributes`][pydantic.config.ConfigDict.from_attributes]
+This feature needs to be manually enabled, either by setting the [`from_attributes`][pydantic.config.ConfigDict.from_attributes]
 configuration value, or by using the `from_attributes` parameter on [`model_validate()`][pydantic.main.BaseModel.model_validate].
 
 The example here uses [SQLAlchemy](https://www.sqlalchemy.org/), but the same approach should work for any ORM.
@@ -1133,7 +1133,7 @@ types like [`list`][] and [`dict`][]:
   or [constrained](https://typing.readthedocs.io/en/latest/reference/generics.html#type-variables-with-constraints) to a specific type,
   it will be used.
 * If the type variable has a default type (as specified by [PEP 696](https://peps.python.org/pep-0696/)), it will be used.
-* For unbound or unconstrained type variables, Pydantic will fallback to [`Any`][typing.Any].
+* For unbound or unconstrained type variables, Pydantic will fall back to [`Any`][typing.Any].
 
 ```python
 from typing import Generic

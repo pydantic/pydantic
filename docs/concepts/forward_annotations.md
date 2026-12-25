@@ -33,7 +33,7 @@ Model(ann=[{'key': '1'}])
 
 ## Python 3.13 and lower
 
-For Python versions prior to 3.14, References to objects that are not yet defined need to be defined as forward
+For Python versions prior to 3.14, references to objects that are not yet defined need to be defined as forward
 annotations (wrapped in quotes), or by using the `from __future__ import annotations` [future statement]
 (as introduced in [PEP563](https://www.python.org/dev/peps/pep-0563/)):
 
@@ -80,7 +80,7 @@ Models with self-referencing fields are also supported. These annotations will b
     ```
 
     1. Python processes annotations when the `Foo` model is being defined (so it isn't actually fully defined yet). As such,
-       the `Foo` annotation cannot be resolved, and need to be defined as a forward annotation.
+       the `Foo` annotation cannot be resolved, and needs to be defined as a forward annotation.
 
 === "Python 3.14 and above"
 

@@ -195,11 +195,11 @@ the `source` will be the actual class where `__get_pydantic_core_schema__` is de
 ## Model validation and serialization
 
 While model definition was scoped to the *class* level (i.e. when defining your model), model validation
-and serialization happens at the *instance* level. Both these concepts are handled in `pydantic-core`,
+and serialization happen at the *instance* level. Both these concepts are handled in `pydantic-core`,
 by using the previously built core schema.
 
 `pydantic-core` exposes a [`SchemaValidator`][pydantic_core.SchemaValidator] and
-[`SchemaSerializer`][pydantic_core.SchemaSerializer] class to perform these tasks:
+[`SchemaSerializer`][pydantic_core.SchemaSerializer] classes to perform these tasks:
 
 ```python
 from pydantic import BaseModel
@@ -219,7 +219,7 @@ dumped = model.model_dump()  # (2)!
    the model's `__dict__` attribute.
 2. The `model` instance is sent to `pydantic-core` by using the
    [`SchemaSerializer.to_python`][pydantic_core.SchemaSerializer.to_python] method.
-   `pydantic-core` will read the instance's `__dict__` attribute and built the appropriate result
+   `pydantic-core` will read the instance's `__dict__` attribute and build the appropriate result
    (again, following the core schema of the model).
 
 ### The plugin hook around validation
