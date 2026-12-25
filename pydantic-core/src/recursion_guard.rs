@@ -34,7 +34,12 @@ impl<S: ContainsRecursionState> RecursionGuard<'_, S> {
             if !state.insert(obj_id, node_id) {
                 return Err(RecursionError::Cyclic);
             }
+            let previous_depth = state.depth;
             if state.incr_depth() {
+                // The guard is never constructed on this path, so `Drop` won't run.
+                // Undo the insert (and the capped increment) so the identity isn't left behind.
+                state.depth = previous_depth;
+                state.remove(obj_id, node_id);
                 return Err(RecursionError::Depth);
             }
             Ok(())
@@ -214,5 +219,33 @@ impl RecursionStack {
                 set.remove(v);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    impl ContainsRecursionState for RecursionState {
+        fn access_recursion_state<R>(&mut self, f: impl FnOnce(&mut RecursionState) -> R) -> R {
+            f(self)
+        }
+    }
+
+    #[test]
+    fn retry_after_depth_error() {
+        let mut state = RecursionState {
+            depth: RECURSION_GUARD_LIMIT,
+            ..RecursionState::default()
+        };
+        assert!(matches!(
+            RecursionGuard::new(&mut state, 1, 2),
+            Err(RecursionError::Depth)
+        ));
+
+        // Revisit the same object and node after unwinding one level.
+        state.decr_depth();
+        assert!(RecursionGuard::new(&mut state, 1, 2).is_ok());
+        assert_eq!(state.depth, RECURSION_GUARD_LIMIT - 1);
     }
 }
