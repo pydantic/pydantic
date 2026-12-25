@@ -399,7 +399,7 @@ Built-in type: [`complex`][].
 
 * [`complex`][] instances are validated as-is.
 * In Python mode, data is validated using the [`complex()`][complex] constructor.
-* In JSON mode, string are validated using the [`complex()`][complex] constructor,
+* In JSON mode, strings are validated using the [`complex()`][complex] constructor,
    numbers (integers and floats) are used as the real part.
 
 <h4>Strictness</h4>
