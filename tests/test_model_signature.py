@@ -175,6 +175,25 @@ def test_validate_by_alias_true_still_uses_alias():
     assert _equals(str(signature(Model)), '(*, myAlias: int) -> None')
 
 
+def test_validation_alias_takes_priority_over_alias():
+    """https://github.com/pydantic/pydantic/issues/14648"""
+
+    class RequiredCount(BaseModel):
+        count: int = Field(alias='external_count', validation_alias='payload_count')
+
+    class DefaultedCount(BaseModel):
+        count: int = Field(0, alias='external_count', validation_alias='payload_count')
+
+    required_sig = signature(RequiredCount)
+    defaulted_sig = signature(DefaultedCount)
+    assert _equals(str(required_sig), '(*, payload_count: int) -> None')
+    assert _equals(str(defaulted_sig), '(*, payload_count: int = 0) -> None')
+    assert RequiredCount(**required_sig.bind(payload_count=7).arguments).count == 7
+    assert DefaultedCount(**defaulted_sig.bind(payload_count=7).arguments).count == 7
+    with pytest.raises(TypeError):
+        required_sig.bind(external_count=7)
+
+
 def test_validate_by_alias_false_is_not_inherited_by_outer_model():
     class Inner(BaseModel):
         model_config = ConfigDict(validate_by_alias=False, validate_by_name=True)
