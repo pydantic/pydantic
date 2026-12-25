@@ -18,7 +18,7 @@ Built-in type: [`bool`][]
 
 * A valid [`bool`][] instance, i.e. `True` or `False`.
 * The integers `0` or `1`, as well as floats and [`Decimal`][decimal.Decimal] instances equal to `0` or `1` (e.g. `1.0`).
-* A string, which when converted to lowercase is one of `'0'`, `'off'`, `'f'`, `'false'`, `'n'`, `'no'`, `'1'`, `'on'` `'t'`, `'true'`, `'y'`, `'yes'`.
+* A string, which when converted to lowercase is one of `'0'`, `'off'`, `'f'`, `'false'`, `'n'`, `'no'`, `'1'`, `'on'`, `'t'`, `'true'`, `'y'`, `'yes'`.
 * [`bytes`][] objects that are valid per the previous rule when decoded to a string.
 
 <h3>Strictness</h3>
@@ -136,7 +136,7 @@ See also: [`ByteSize`][pydantic.types.ByteSize].
 
 <h3>Constraints</h3>
 
-Strings support the following constraints:
+Bytes support the following constraints:
 
 | Constraint         | Description                     | JSON Schema                                                                                      |
 | ------------------ | --------------------------------| -------------------------------------------------------------------------------------------------|
@@ -236,11 +236,11 @@ Built-in type: [`float`][].
 <h4>Validation</h4>
 
 * Floats are validated as-is.
-* String and bytes are attempted to be converted to floats and validated as-is.
+* Strings and bytes are attempted to be converted to floats and validated as-is
   (see the [Rust implementation](https://doc.rust-lang.org/src/core/num/float_parse.rs.html) for details).
 * If the input has a [`__float__()`][object.__float__] method, it will be called to convert the input into
   a float. If `__float__()` is not defined, it falls back to [`__index__()`][object.__index__]. This includes
-  (but not limited to) the [`Decimal`][decimal.Decimal] and [`Fraction`][fractions.Fraction] types.
+  (but is not limited to) the [`Decimal`][decimal.Decimal] and [`Fraction`][fractions.Fraction] types.
 
 <h4>Constraints</h4>
 
@@ -258,7 +258,7 @@ Floats support the following constraints:
 These constraints can be provided using the [`Field()`][pydantic.Field] function.
 
 The [`annotated-types`](https://github.com/annotated-types/annotated-types) library also provides the `Le`, `Ge`, `Lt`, `Gt` and `MultipleOf` metadata types,
-as well as the `IsFinite`, `IsNotFinite`, `IsNan`, `IsNotNan`, `IsAscii`, `IsInfinite` and `IsNotInfinite` predicates
+as well as the `IsFinite`, `IsNotFinite`, `IsNan`, `IsNotNan`, `IsInfinite` and `IsNotInfinite` predicates
 (must be parameterized with `float`, e.g. `IsFinite[float]`). The [`AllowInfNan`][pydantic.types.AllowInfNan] type can also be used.
 
 Pydantic also provides the following types as convenience aliases:
@@ -287,7 +287,7 @@ Standard library type: [`enum.IntEnum`][].
 <h4>Validation</h4>
 
 * If the [`enum.IntEnum`][] type is used directly, any [`enum.IntEnum`][] instance is validated as-is
-* If an [`enum.IntEnum`][] subclass is used as a type, any enum member or value that correspond to the
+* If an [`enum.IntEnum`][] subclass is used as a type, any enum member or value that corresponds to the
   enum members values is validated as-is.
 
 See [Enums](#enums) for more details.
@@ -396,7 +396,7 @@ print(my_model.model_dump_json())  # (2)!
 #> {"f":2.1}
 ```
 
-1. In Python mode, `f`remains a [`Decimal`][decimal.Decimal] instance.
+1. In Python mode, `f` remains a [`Decimal`][decimal.Decimal] instance.
 2. In JSON mode, `f` is serialized as a float.
 
 <!-- old anchor added for backwards compatibility -->
@@ -649,7 +649,7 @@ In [JSON mode](../concepts/serialization.md#json-mode), they are serialized as s
 
 <h4>Constraints</h4>
 
-Time support the following constraints (constraint values must be coercible to a [`time`][datetime.time] instance):
+Times support the following constraints (constraint values must be coercible to a [`time`][datetime.time] instance):
 
 | Constraint | Description                                          | JSON Schema |
 | ---------- | ---------------------------------------------------- | ----------- |
@@ -764,7 +764,7 @@ Standard library type: [`enum.Enum`][].
 <h3>Validation</h3>
 
 * If the [`enum.Enum`][] type is used directly, any [`enum.Enum`][] instance is validated as-is.
-* If an [`enum.Enum`][] subclass is used as a type, any enum member or value that correspond to the
+* If an [`enum.Enum`][] subclass is used as a type, any enum member or value that corresponds to the
   enum members [values][enum.Enum.value] is validated as-is.
 
 <h3>Serialization</h3>
