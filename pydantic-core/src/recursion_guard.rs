@@ -34,9 +34,11 @@ impl<S: ContainsRecursionState> RecursionGuard<'_, S> {
             if !state.insert(obj_id, node_id) {
                 return Err(RecursionError::Cyclic);
             }
-            if state.incr_depth() {
+            if state.at_depth_limit() {
+                state.remove(obj_id, node_id);
                 return Err(RecursionError::Depth);
             }
+            let _ = state.incr_depth();
             Ok(())
         })?;
         Ok(RecursionGuard { state, obj_id, node_id })

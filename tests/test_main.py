@@ -3292,6 +3292,35 @@ def test_serialization_depth_exceeded_error_leaf_value(leaf: Any) -> None:
     assert b'"..."' in pydantic_core.to_json(data, serialize_unknown=True)
 
 
+@pytest.mark.skipif(
+    platform.python_implementation() == 'PyPy' and pydantic_core._pydantic_core.build_profile == 'debug',
+    reason='PyPy does not have enough stack space for Rust debug builds to recurse very deep',
+)
+def test_recursion_depth_exceeded_in_union_does_not_affect_later_validation() -> None:
+    """https://github.com/pydantic/pydantic/issues/14644"""
+
+    class Node(BaseModel):
+        child: 'Node | None' = None
+
+    limit = pydantic_core._pydantic_core._recursion_limit
+    ta = TypeAdapter(tuple[Node | Any, Node])
+
+    nodes: list[dict[str, Any]] = [{}]
+    for _ in range(2 * limit - 3):
+        nodes.append({'child': nodes[-1]})
+
+    # too deep to be validated as a `Node`, the `Any` union member is used:
+    tree = nodes[-1]
+    # the deepest value that can be validated as a `Node`, also the one that
+    # exceeded the recursion depth when validating `tree`:
+    subtree = nodes[limit - 2]
+
+    validated_tree, validated_subtree = ta.validate_python((tree, subtree))
+
+    assert validated_tree is tree
+    assert isinstance(validated_subtree, Node)
+
+
 def test_protected_namespace_default():
     with pytest.warns(
         UserWarning, match="Field 'model_dump_something' in 'Model' conflicts with protected namespace 'model_dump'"
