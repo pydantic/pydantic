@@ -3292,6 +3292,10 @@ def test_serialization_depth_exceeded_error_leaf_value(leaf: Any) -> None:
     assert b'"..."' in pydantic_core.to_json(data, serialize_unknown=True)
 
 
+@pytest.mark.skipif(
+    platform.python_implementation() == 'PyPy' and pydantic_core._pydantic_core.build_profile == 'debug',
+    reason='PyPy does not have enough stack space for Rust debug builds to recurse very deep',
+)
 def test_recursion_depth_exceeded_in_union_does_not_affect_later_validation() -> None:
     """https://github.com/pydantic/pydantic/issues/14644"""
 
