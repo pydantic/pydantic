@@ -3,7 +3,7 @@ Pydantic will raise a [`ValidationError`][pydantic_core.ValidationError] wheneve
 
 !!! note
     Validation code should not raise the [`ValidationError`][pydantic_core.ValidationError] itself,
-    but rather raise a [`ValueError`][] or a [`AssertionError`][] (or subclass thereof) which will
+    but rather raise a [`ValueError`][] or an [`AssertionError`][] (or subclass thereof) which will
     be caught and used to populate the final [`ValidationError`][pydantic_core.ValidationError].
 
     For more details, refer to the [dedicated section](../concepts/validators.md#raising-validation-errors)
