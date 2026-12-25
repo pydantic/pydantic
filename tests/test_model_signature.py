@@ -8,7 +8,17 @@ from annotated_types import Gt
 from typing_extensions import get_origin  # noqa: UP035
 from typing_inspection import typing_objects
 
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic import (
+    AliasChoices,
+    AliasGenerator,
+    AliasPath,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    create_model,
+)
+from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 
 def _equals(a: str | Iterable[str], b: str | Iterable[str]) -> bool:
@@ -173,6 +183,60 @@ def test_validate_by_alias_true_still_uses_alias():
         my_field: int = Field(alias='myAlias')
 
     assert _equals(str(signature(Model)), '(*, myAlias: int) -> None')
+
+
+def test_validation_alias_takes_priority_over_alias():
+    class RequiredCount(BaseModel):
+        count: int = Field(alias='external_count', validation_alias='payload_count')
+
+    class DefaultedCount(BaseModel):
+        count: int = Field(default=0, alias='external_count', validation_alias='payload_count')
+
+    assert _equals(str(signature(RequiredCount)), '(*, payload_count: int) -> None')
+    assert _equals(str(signature(DefaultedCount)), '(*, payload_count: int = 0) -> None')
+
+    # Signature binding matches what validation actually accepts:
+    signature(RequiredCount).bind(payload_count=7)
+    with pytest.raises(TypeError):
+        signature(RequiredCount).bind(external_count=7)
+    assert RequiredCount(payload_count=7).model_dump(by_alias=True) == {'external_count': 7}
+    with pytest.raises(ValidationError):
+        RequiredCount(external_count=7)
+
+
+def test_validation_alias_non_identifier_does_not_fall_back_to_ignored_alias():
+    class NonIdentifierValidationAlias(BaseModel):
+        count: int = Field(alias='external_count', validation_alias='payload-count')
+
+    class PathValidationAlias(BaseModel):
+        count: int = Field(alias='external_count', validation_alias=AliasPath('nested', 'count'))
+
+    class ChoicesValidationAlias(BaseModel):
+        count: int = Field(alias='external_count', validation_alias=AliasChoices('first_count', 'second_count'))
+
+    # Validation rejects `external_count` in all three cases, so the signature must not advertise it.
+    assert _equals(str(signature(NonIdentifierValidationAlias)), '(*, count: int) -> None')
+    assert _equals(str(signature(PathValidationAlias)), '(*, count: int) -> None')
+    assert _equals(str(signature(ChoicesValidationAlias)), '(*, count: int) -> None')
+
+
+def test_validation_alias_priority_with_alias_generator_and_dataclass():
+    class GeneratedModel(BaseModel):
+        model_config = ConfigDict(
+            alias_generator=AliasGenerator(
+                alias=lambda name: f'alias_{name}',
+                validation_alias=lambda name: f'val_{name}',
+                serialization_alias=lambda name: f'ser_{name}',
+            )
+        )
+        count: int
+
+    @pydantic_dataclass
+    class AliasedDataclass:
+        count: int = Field(alias='external_count', validation_alias='payload_count')
+
+    assert _equals(str(signature(GeneratedModel)), '(*, val_count: int) -> None')
+    assert _equals(str(signature(AliasedDataclass)), '(payload_count: int) -> None')
 
 
 def test_validate_by_alias_false_is_not_inherited_by_outer_model():
