@@ -160,3 +160,29 @@ def test_model_force_rebuild_concurrent_instantiation() -> None:
             assert Model(x='1').x == 1
 
     run_concurrently(setup, target)
+
+
+def test_bytearray_dict_key_concurrent_mutation() -> None:
+    class Key(bytearray):
+        def __hash__(self) -> int:
+            return 1
+
+    ta = TypeAdapter(dict[Any, int])
+    content = b'a' * 64
+
+    def setup():
+        return {Key(content): 1}
+
+    def target(data: dict[Key, int], index: int):
+        if index % 2 == 0:
+            for _ in range(1000):
+                # Remove the leading `{"` and trailing `":1}`:
+                dumped_key = ta.dump_json(data)[2:-4]
+                assert dumped_key == b'a' * len(dumped_key)
+        else:
+            key = next(iter(data))
+            for _ in range(1000):
+                key.clear()
+                key.extend(content)
+
+    run_concurrently(setup, target, rounds=10)
