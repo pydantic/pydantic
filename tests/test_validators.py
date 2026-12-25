@@ -1022,6 +1022,22 @@ def test_assert_raises_validation_error():
     ]
 
 
+@pytest.mark.parametrize(
+    ('exc_type', 'error_type'),
+    [(ValueError, 'value_error'), (AssertionError, 'assertion_error')],
+)
+def test_validator_error_message_with_lone_surrogate(exc_type: type[Exception], error_type: str) -> None:
+    """https://github.com/pydantic/pydantic/issues/14640"""
+
+    def validator(v: Any) -> Any:
+        raise exc_type(f'invalid value: {v}')
+
+    ta = TypeAdapter(Annotated[Any, AfterValidator(validator)])
+
+    with pytest.raises(ValidationError, check=lambda e: e.errors()[0]['type'] == error_type):
+        ta.validate_python('\ud83d')
+
+
 def test_model_validator_returns_ignore():
     class Model(BaseModel):
         a: int = 1
