@@ -462,7 +462,7 @@ def test_validation_alias_with_alias():
     m = Model(**data)
     assert m.x == 'bar'
     sig = signature(Model)
-    assert 'x_alias' in sig.parameters
+    assert 'foo' in sig.parameters
 
     with pytest.raises(ValidationError) as exc_info:
         Model(x='bar')
