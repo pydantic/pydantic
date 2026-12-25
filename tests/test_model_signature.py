@@ -8,7 +8,7 @@ from annotated_types import Gt
 from typing_extensions import get_origin  # noqa: UP035
 from typing_inspection import typing_objects
 
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic import AliasGenerator, AliasPath, BaseModel, ConfigDict, Field, create_model
 
 
 def _equals(a: str | Iterable[str], b: str | Iterable[str]) -> bool:
@@ -173,6 +173,53 @@ def test_validate_by_alias_true_still_uses_alias():
         my_field: int = Field(alias='myAlias')
 
     assert _equals(str(signature(Model)), '(*, myAlias: int) -> None')
+
+
+def test_validation_alias_takes_precedence_over_alias():
+    class RequiredCount(BaseModel):
+        count: int = Field(alias='external_count', validation_alias='payload_count')
+
+    class DefaultedCount(BaseModel):
+        count: int = Field(0, alias='external_count', validation_alias='payload_count')
+
+    req_sig = signature(RequiredCount)
+    assert _equals(str(req_sig), '(*, payload_count: int) -> None')
+    req_bound = req_sig.bind(payload_count=7)
+    req_instance = RequiredCount(**req_bound.arguments)
+    assert req_instance.count == 7
+    assert req_instance.model_dump(by_alias=True) == {'external_count': 7}
+
+    def_sig = signature(DefaultedCount)
+    assert _equals(str(def_sig), '(*, payload_count: int = 0) -> None')
+    def_bound = def_sig.bind(payload_count=7)
+    def_instance = DefaultedCount(**def_bound.arguments)
+    assert def_instance.count == 7
+    assert def_instance.model_dump(by_alias=True) == {'external_count': 7}
+
+
+def test_validation_alias_non_identifier_does_not_fall_back_to_ignored_alias():
+    class InvalidStrValidationAlias(BaseModel):
+        count: int = Field(alias='external_count', validation_alias='payload-count')
+
+    class AliasPathValidationAlias(BaseModel):
+        count: int = Field(alias='external_count', validation_alias=AliasPath('payload', 'count'))
+
+    assert _equals(str(signature(InvalidStrValidationAlias)), '(*, count: int) -> None')
+    assert _equals(str(signature(AliasPathValidationAlias)), '(*, count: int) -> None')
+
+
+def test_alias_generator_validation_alias_takes_precedence_over_alias():
+    class Model(BaseModel):
+        model_config = ConfigDict(
+            alias_generator=AliasGenerator(
+                alias=lambda name: f'ext_{name}',
+                validation_alias=lambda name: f'val_{name}',
+            )
+        )
+
+        count: int
+
+    assert _equals(str(signature(Model)), '(*, val_count: int) -> None')
 
 
 def test_validate_by_alias_false_is_not_inherited_by_outer_model():
