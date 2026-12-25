@@ -26,12 +26,12 @@ The [`ErrorDetails`][pydantic_core.ErrorDetails] object is a dictionary. It cont
 |---------------------------------------------|--------------------------------------------------------------------------------|
 | [`ctx`][pydantic_core.ErrorDetails.ctx]     | An optional object which contains values required to render the error message. |
 | [`input`][pydantic_core.ErrorDetails.input] | The input provided for validation.                                             |
-| [`loc`][pydantic_core.ErrorDetails.loc]     | The error's location as a list.                                                |
+| [`loc`][pydantic_core.ErrorDetails.loc]     | The error's location as a tuple.                                               |
 | [`msg`][pydantic_core.ErrorDetails.msg]     | A human-readable explanation of the error.                                     |
 | [`type`][pydantic_core.ErrorDetails.type]   | A computer-readable identifier of the error type.                              |
 | [`url`][pydantic_core.ErrorDetails.url]     | The documentation URL giving information about the error.                      |
 
-The first item in the [`loc`][pydantic_core.ErrorDetails.loc] list will be the field where the error occurred, and if the field is a
+The first item in the [`loc`][pydantic_core.ErrorDetails.loc] tuple will be the field where the error occurred, and if the field is a
 [sub-model](../concepts/models.md#nested-models), subsequent items will be present to indicate the nested location of the error.
 
 For validations spread across a running service, [Logfire](troubleshooting.md) records this same
