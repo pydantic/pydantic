@@ -8,7 +8,7 @@ from annotated_types import Gt
 from typing_extensions import get_origin  # noqa: UP035
 from typing_inspection import typing_objects
 
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic import AliasChoices, AliasPath, BaseModel, ConfigDict, Field, create_model
 
 
 def _equals(a: str | Iterable[str], b: str | Iterable[str]) -> bool:
@@ -173,6 +173,17 @@ def test_validate_by_alias_true_still_uses_alias():
         my_field: int = Field(alias='myAlias')
 
     assert _equals(str(signature(Model)), '(*, myAlias: int) -> None')
+
+
+def test_validation_alias_is_used_over_alias() -> None:
+    """https://github.com/pydantic/pydantic/issues/14648"""
+
+    class Model(BaseModel):
+        a: int = Field(alias='a_alias', validation_alias='a_val')
+        b: int = Field(alias='b_alias', validation_alias=AliasChoices('b_val1', 'b_val2'))
+        c: int = Field(alias='c_alias', validation_alias=AliasPath('c_val', 0))
+
+    assert _equals(str(signature(Model)), '(*, a_val: int, b: int, c: int) -> None')
 
 
 def test_validate_by_alias_false_is_not_inherited_by_outer_model():
