@@ -45,7 +45,7 @@ print(repr(user_list_adapter.dump_json(user_list)))
 ```
 
 !!! info "`dump_json` returns `bytes`"
-    `TypeAdapter`'s `dump_json` methods returns a `bytes` object, unlike the corresponding method for `BaseModel`, `model_dump_json`, which returns a `str`.
+    `TypeAdapter`'s `dump_json` method returns a `bytes` object, unlike the corresponding method for `BaseModel`, `model_dump_json`, which returns a `str`.
     `bytes` are often the desired end type, and can easily be decoded to a `str` if desired.
 
 !!! note
