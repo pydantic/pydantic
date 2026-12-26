@@ -126,7 +126,7 @@ Unlike other performance-centric libraries written in compiled languages, Pydant
 
 ## Serialization
 
-Pydantic provides functionality to serialize model in three ways:
+Pydantic provides functionality to serialize models in three ways:
 
 1. To a Python `dict` made up of the associated Python objects.
 2. To a Python `dict` made up only of "jsonable" types.

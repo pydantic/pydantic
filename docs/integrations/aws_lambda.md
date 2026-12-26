@@ -1,4 +1,4 @@
-`pydantic` integrates well with AWS Lambda functions. In this guide, we'll discuss how to setup `pydantic` for an AWS Lambda function.
+`pydantic` integrates well with AWS Lambda functions. In this guide, we'll discuss how to set up `pydantic` for an AWS Lambda function.
 
 ## Installing Python libraries for AWS Lambda functions
 
@@ -14,7 +14,7 @@ a container image is more straightforward. If you're using a container image, yo
 !!! tip
     If you use `pydantic` across multiple functions, you may want to consider AWS Lambda Layers, which support seamless sharing of libraries across multiple functions.
 
-Regardless of the dependencies management approach you choose, it's beneficial to adhere to these guidelines to ensure a smooth
+Regardless of the dependency management approach you choose, it's beneficial to adhere to these guidelines to ensure a smooth
 dependency management process.
 
 ## Installing `pydantic` for AWS Lambda functions
@@ -37,7 +37,7 @@ pip install \
 2. Specify the directory where you want to install the package (often `python` for Lambda Layers).
 3. Use the CPython implementation.
 4. The Python version must be compatible with the Lambda runtime.
-5. This flag ensures that the package is installed pre-built binary wheels.
+5. This flag ensures that the package is installed using pre-built binary wheels.
 6. The latest version of `pydantic` will be installed.
 
 ## Troubleshooting

@@ -41,7 +41,7 @@ class ConfigDict(TypedDict, total=False):
     """A callable that takes a model class and returns the title for it. Defaults to `None`."""
 
     field_title_generator: Callable[[str, FieldInfo | ComputedFieldInfo], str] | None
-    """A callable that takes a field's name and info and returns title for it. Defaults to `None`."""
+    """A callable that takes a field's name and info and returns a title for it. Defaults to `None`."""
 
     str_to_lower: bool
     """Whether to convert all characters to lowercase for str types. Defaults to `False`."""
@@ -660,7 +660,7 @@ class ConfigDict(TypedDict, total=False):
 
     protected_namespaces: tuple[str | Pattern[str], ...]
     """
-    A tuple of strings and/or regex patterns that prevent models from having fields with names that conflict with its existing members/methods.
+    A tuple of strings and/or regex patterns that prevent models from having fields with names that conflict with their existing members/methods.
 
     Strings are matched on a prefix basis. For instance, with `'dog'`, having a field named `'dog_name'` will be disallowed.
 
@@ -747,7 +747,7 @@ class ConfigDict(TypedDict, total=False):
     ```
 
     /// version-changed | v2.10
-    The default protected namespaces was changed from `('model_',)` to `('model_validate', 'model_dump')`, to allow
+    The default protected namespaces were changed from `('model_',)` to `('model_validate', 'model_dump')`, to allow
     for fields like `model_id`, `model_name` to be used.
     ///
     """
@@ -967,7 +967,7 @@ class ConfigDict(TypedDict, total=False):
 
     - `'rust-regex'` uses the [`regex`](https://docs.rs/regex) Rust crate,
       which is non-backtracking and therefore more DDoS resistant, but does not support all regex features.
-    - `'python-re'` use the [`re`][] module, which supports all regex features, but may be slower.
+    - `'python-re'` uses the [`re`][] module, which supports all regex features, but may be slower.
 
     !!! note
         If you use a compiled regex pattern, the `'python-re'` engine will be used regardless of this setting.
@@ -1007,7 +1007,7 @@ class ConfigDict(TypedDict, total=False):
         Python 3.10 and older don't support exception groups natively. <=3.10, backport must be installed: `pip install exceptiongroup`.
 
     Note:
-        The structure of validation errors are likely to change in future Pydantic versions. Pydantic offers no guarantees about their structure. Should be used for visual traceback debugging only.
+        The structure of validation errors is likely to change in future Pydantic versions. Pydantic offers no guarantees about their structure. Should be used for visual traceback debugging only.
 
     /// version-added | v2.5
     ///

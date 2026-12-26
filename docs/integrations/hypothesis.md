@@ -5,7 +5,7 @@ many standard library types, and generic types from the
 [`typing`](https://docs.python.org/3/library/typing.html) and
 [`typing_extensions`](https://pypi.org/project/typing-extensions/) modules by default.
 
-Pydantic v2.0 drops built-in support for Hypothesis and no more ships with the integrated Hypothesis plugin.
+Pydantic v2.0 drops built-in support for Hypothesis and no longer ships with the integrated Hypothesis plugin.
 
 !!! warning
     We are temporarily removing the Hypothesis plugin in favor of studying a different mechanism. For more information, see the issue [annotated-types/annotated-types#37](https://github.com/annotated-types/annotated-types/issues/37).
