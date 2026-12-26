@@ -53,7 +53,7 @@ Using `jiter` compared to `serde` results in modest performance improvements tha
 
 The `jiter` JSON parser is almost entirely compatible with the `serde` JSON parser,
 with one noticeable enhancement being that `jiter` supports deserialization of `inf` and `NaN` values.
-In the future, `jiter` is intended to enable support validation errors to include the location
+In the future, `jiter` is intended to enable validation errors to include the location
 in the original JSON input which contained the invalid value.
 
 If a key is duplicated in a JSON object, the last value is used (similarly to [`json.loads()`][json.loads]):
