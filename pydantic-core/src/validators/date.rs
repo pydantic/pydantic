@@ -110,7 +110,7 @@ impl Validator for DateValidator {
 }
 
 /// In lax mode, if the input is not a date, we try parsing the input as a datetime, then check it is an
-/// "exact date", e.g. has a zero time component.
+/// "exact date", e.g. has a zero time component and is either naive or has a zero UTC offset.
 ///
 /// Ok(None) means that this is not relevant to dates (the input was not a datetime nor a string)
 fn date_from_datetime<'py>(
@@ -149,10 +149,13 @@ fn date_from_datetime<'py>(
         microsecond: 0,
         tz_offset: dt.time.tz_offset,
     };
-    if dt.time == zero_time {
-        Ok(Some(EitherDate::Raw(dt.date)))
-    } else {
+    if dt.time != zero_time {
         Err(ValError::new(ErrorTypeDefaults::DateFromDatetimeInexact, input))
+    } else if dt.time.tz_offset.is_some_and(|offset| offset != 0) {
+        // The date in the datetime's own offset may differ from the UTC one, so dropping the offset would be lossy
+        Err(ValError::new(ErrorTypeDefaults::DateFromDatetimeOffset, input))
+    } else {
+        Ok(Some(EitherDate::Raw(dt.date)))
     }
 }
 
