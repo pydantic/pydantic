@@ -1,7 +1,7 @@
 """The networks module contains types for common network-related fields.
 
 /// version-added | v2.12
-By default, validation of URL types add a trailing slash if no path is present:
+By default, validation of URL types adds a trailing slash if no path is present:
 
 ```python
 from pydantic import AnyUrl, BaseModel
@@ -1370,7 +1370,7 @@ def validate_email(value: str) -> tuple[str, str]:
 
         * Raw IP address (literal) domain parts are not allowed.
         * `"John Doe <local_part@domain.com>"` style "pretty" email addresses are processed.
-        * Spaces are striped from the beginning and end of addresses, but no error is raised.
+        * Spaces are stripped from the beginning and end of addresses, but no error is raised.
     """
     if email_validator is None:
         import_email_validator()

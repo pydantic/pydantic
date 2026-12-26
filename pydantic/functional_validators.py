@@ -466,7 +466,7 @@ def field_validator(  # noqa: D417
         mode: Specifies whether to validate the fields before or after validation.
         check_fields: Whether to check that the fields actually exist on the model.
         json_schema_input_type: The input type of the function. This is only used to generate
-            the appropriate JSON Schema (in validation mode) and can only specified
+            the appropriate JSON Schema (in validation mode) and can only be specified
             when `mode` is either `'before'`, `'plain'` or `'wrap'`.
 
     Raises:

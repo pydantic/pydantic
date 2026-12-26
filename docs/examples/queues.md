@@ -194,7 +194,7 @@ logfire.instrument_pydantic(record='failure')
 ARQ is a fast Redis-based job queue for Python.
 It's built on top of Redis and provides a simple way to handle background tasks.
 
-In order to run this example locally, you’ll need to [Install Redis](https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/) and start your server.
+In order to run this example locally, you’ll need to [install Redis](https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/) and start your server.
 
 Install the Python dependencies, including Pydantic's `email` extra for `EmailStr`:
 
