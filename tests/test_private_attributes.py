@@ -1,11 +1,11 @@
 import functools
 from enum import StrEnum
-from typing import Annotated, ClassVar, Generic, TypeVar
+from typing import Annotated, Any, ClassVar, Generic, TypeVar
 
 import pytest
 from pydantic_core import PydanticUndefined
 
-from pydantic import BaseModel, ConfigDict, PrivateAttr, PydanticUserError, computed_field
+from pydantic import BaseModel, ConfigDict, PrivateAttr, PydanticUserError, ValidationError, computed_field
 from pydantic.fields import ModelPrivateAttr
 
 
@@ -661,3 +661,51 @@ def test_private_attribute_from_annotated_metadata_set_name() -> None:
 
     assert set_name_calls == [(Model, '_priv')]
     assert Model()._priv == 1
+
+
+def test_model_post_init_multiple_inheritance() -> None:
+    """https://github.com/pydantic/pydantic/issues/14631"""
+
+    calls: list[str] = []
+
+    class Root(BaseModel):
+        _priv: int = 0
+
+    class A(Root):
+        pass
+
+    class B(Root):
+        def model_post_init(self, context: Any) -> None:
+            super().model_post_init(context)
+            calls.append('B')
+
+    class AB(A, B):
+        pass
+
+    assert AB()._priv == 0
+    assert calls == ['B']
+
+
+def test_private_attributes_initialized_without_calling_super_model_post_init() -> None:
+    class Model(BaseModel):
+        _priv: int = 1
+
+        def model_post_init(self, context: Any) -> None:
+            assert self._priv == 1
+
+    assert Model()._priv == 1
+    assert Model.model_construct()._priv == 1
+
+
+def test_private_attribute_factory_error_is_not_a_validation_error() -> None:
+    def factory() -> int:
+        raise ValueError('factory error')
+
+    class Model(BaseModel):
+        _priv: int = PrivateAttr(default_factory=factory)
+
+    with pytest.raises(ValueError, match='factory error', check=lambda e: not isinstance(e, ValidationError)):
+        Model()
+
+    with pytest.raises(ValueError, match='factory error', check=lambda e: not isinstance(e, ValidationError)):
+        Model.model_construct()
