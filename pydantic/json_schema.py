@@ -1951,15 +1951,18 @@ class GenerateJsonSchema:
         Returns:
             `True` if the field should be marked as required in the generated JSON schema, `False` otherwise.
         """
+        has_default = field['schema']['type'] == 'default'
         if field['type'] == 'typed-dict-field':
             required = field.get('required', total)
         else:
-            required = field['schema']['type'] != 'default'
+            required = not has_default
 
         if self.mode == 'serialization':
             has_exclude_if = field.get('serialization_exclude_if') is not None
             if self._config.json_schema_serialization_defaults_required:
-                return not has_exclude_if
+                # A `TypedDict` key can be not required and without a default, in which case
+                # it may be absent from the serialized output:
+                return (required or has_default) and not has_exclude_if
             else:
                 return required and not has_exclude_if
         else:

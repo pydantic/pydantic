@@ -21,6 +21,7 @@ from typing import (
     NamedTuple,
     NewType,
     NotRequired,
+    Required,
     TypedDict,
     TypeVar,
     Union,
@@ -6499,6 +6500,27 @@ def test_json_schema_serialization_defaults_required():
 
     assert 'required' not in model_schema
     assert sdr_model_schema['required'] == ['a']
+
+
+def test_json_schema_serialization_defaults_required_typed_dict() -> None:
+    """https://github.com/pydantic/pydantic/issues/14682"""
+
+    class TD(TypedDict):
+        __pydantic_config__ = ConfigDict(json_schema_serialization_defaults_required=True)
+
+        a: int
+        b: NotRequired[int]
+        c: Annotated[int, Field(default=1)]
+
+    class PartialTD(TypedDict, total=False):
+        __pydantic_config__ = ConfigDict(json_schema_serialization_defaults_required=True)
+
+        a: int
+        b: Required[int]
+        c: Annotated[int, Field(default=1)]
+
+    assert TypeAdapter(TD).json_schema(mode='serialization')['required'] == ['a', 'c']
+    assert TypeAdapter(PartialTD).json_schema(mode='serialization')['required'] == ['b', 'c']
 
 
 def test_json_schema_mode_override():
