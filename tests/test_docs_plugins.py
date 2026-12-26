@@ -3,6 +3,12 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
+pytest.importorskip('mkdocs')
+pytest.importorskip('pyupgrade')
+pytest.importorskip('autoflake')
+
 DOCS_PLUGINS_DIR = Path(__file__).parent.parent / 'docs/plugins'
 if str(DOCS_PLUGINS_DIR) not in sys.path:
     sys.path.insert(0, str(DOCS_PLUGINS_DIR))
