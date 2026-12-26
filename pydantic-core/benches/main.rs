@@ -821,8 +821,9 @@ fn literal_strings_many_large_json(bench: &mut Bencher) {
     })
 }
 
-#[bench]
-fn literal_mixed_few_python(bench: &mut Bencher) {
+/// Benchmark the Python validation of `input` (a Python expression, evaluated with the `Foo` enum
+/// available) against a literal schema with expected values of different types.
+fn literal_mixed_few_python(bench: &mut Bencher, input: &CStr) {
     Python::attach(|py| {
         let globals = PyDict::new(py);
         py.run(
@@ -845,80 +846,39 @@ class Foo(Enum):
             Some(&globals),
         );
 
-        // String
-        {
-            let input = py.eval(c"'null'", None, None).unwrap();
-            let input_str: String = input.extract().unwrap();
-            let result = validator
-                .validate_python(py, &input, None, None, None, None, None, false.into(), None, None)
-                .unwrap();
-            let result_str: String = result.extract(py).unwrap();
-            assert_eq!(result_str, input_str);
+        let input = py.eval(input, Some(&globals), None).unwrap();
+        let result = validator
+            .validate_python(py, &input, None, None, None, None, None, false.into(), None, None)
+            .unwrap();
+        assert!(input.eq(result).unwrap());
 
-            let input = black_box(input);
-            bench.iter(|| {
-                black_box(
-                    validator
-                        .validate_python(py, &input, None, None, None, None, None, false.into(), None, None)
-                        .unwrap(),
-                )
-            })
-        }
-
-        // Int
-        {
-            let input = py.eval(c"-1", None, None).unwrap();
-            let input_int: i64 = input.extract().unwrap();
-            let result = validator
-                .validate_python(py, &input, None, None, None, None, None, false.into(), None, None)
-                .unwrap();
-            let result_int: i64 = result.extract(py).unwrap();
-            assert_eq!(result_int, input_int);
-
-            let input = black_box(input);
-            bench.iter(|| {
-                black_box(
-                    validator
-                        .validate_python(py, &input, None, None, None, None, None, false.into(), None, None)
-                        .unwrap(),
-                )
-            })
-        }
-
-        // None
-        {
-            let input = py.eval(c"None", None, None).unwrap();
-            let result = validator
-                .validate_python(py, &input, None, None, None, None, None, false.into(), None, None)
-                .unwrap();
-            assert!(input.eq(result).unwrap());
-
-            let input = black_box(input);
-            bench.iter(|| {
-                black_box(
-                    validator
-                        .validate_python(py, &input, None, None, None, None, None, false.into(), None, None)
-                        .unwrap(),
-                )
-            })
-        }
-
-        // Enum
-        {
-            let input = py.eval(c"Foo.v4", Some(&globals), None).unwrap();
-            let result = validator
-                .validate_python(py, &input, None, None, None, None, None, false.into(), None, None)
-                .unwrap();
-            assert!(input.eq(result).unwrap());
-
-            let input = black_box(input);
-            bench.iter(|| {
-                black_box(
-                    validator
-                        .validate_python(py, &input, None, None, None, None, None, false.into(), None, None)
-                        .unwrap(),
-                )
-            })
-        }
+        let input = black_box(input);
+        bench.iter(|| {
+            black_box(
+                validator
+                    .validate_python(py, &input, None, None, None, None, None, false.into(), None, None)
+                    .unwrap(),
+            )
+        })
     })
+}
+
+#[bench]
+fn literal_mixed_few_python_str(bench: &mut Bencher) {
+    literal_mixed_few_python(bench, c"'null'");
+}
+
+#[bench]
+fn literal_mixed_few_python_int(bench: &mut Bencher) {
+    literal_mixed_few_python(bench, c"-1");
+}
+
+#[bench]
+fn literal_mixed_few_python_none(bench: &mut Bencher) {
+    literal_mixed_few_python(bench, c"None");
+}
+
+#[bench]
+fn literal_mixed_few_python_enum(bench: &mut Bencher) {
+    literal_mixed_few_python(bench, c"Foo.v4");
 }
