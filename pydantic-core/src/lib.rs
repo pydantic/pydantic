@@ -18,6 +18,7 @@ mod argument_markers;
 mod build_tools;
 mod common;
 mod definitions;
+mod email;
 mod errors;
 mod fields_set;
 mod input;
@@ -121,6 +122,9 @@ pub mod _pydantic_core {
         PydanticUseDefault, SchemaError, SchemaSerializer, SchemaValidator, TzInfo, ValidationError, from_json,
         list_all_errors, to_json, to_jsonable_python,
     };
+
+    #[pymodule_export]
+    use crate::email::validate_email;
 
     #[pymodule]
     mod _schema_gather {
