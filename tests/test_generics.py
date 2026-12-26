@@ -3551,3 +3551,80 @@ def test_generic_subclass_strict_mode_and_preservation() -> None:
     preserved_any = adapter_any.validate_python(subclass, strict=True)
     assert preserved_any is subclass
     assert type(preserved_any) is Y
+
+
+def test_generic_subclass_validators_run_once() -> None:
+    """https://github.com/pydantic/pydantic/issues/12128"""
+    T = TypeVar('T')
+    calls: list[str] = []
+
+    class X(BaseModel, Generic[T]):
+        value: T
+
+        @field_validator('value', mode='before')
+        @classmethod
+        def field_before(cls, v: Any) -> Any:
+            calls.append('field_before')
+            return v
+
+        @field_validator('value', mode='wrap')
+        @classmethod
+        def field_wrap(cls, v: Any, handler: Callable[[Any], Any]) -> Any:
+            calls.append('field_wrap')
+            return handler(v)
+
+        @model_validator(mode='before')
+        @classmethod
+        def model_before(cls, v: Any) -> Any:
+            calls.append('model_before')
+            return v
+
+    class AnySub(X[Any]):
+        pass
+
+    class HolderInt(BaseModel):
+        item: X[int]
+
+    preserved_input = AnySub(value=1)
+    calls.clear()
+    preserved = HolderInt(item=preserved_input)
+    assert preserved.item is preserved_input
+    assert calls == ['model_before', 'field_wrap', 'field_before']
+
+    coerced_input = AnySub(value='1')
+    calls.clear()
+    coerced = HolderInt(item=coerced_input)
+    assert type(coerced.item) is X[int]
+    assert coerced.item.value == 1
+    assert calls == ['model_before', 'field_wrap', 'field_before']
+
+    root_calls: list[str] = []
+
+    class R(RootModel[T], Generic[T]):
+        @model_validator(mode='before')
+        @classmethod
+        def root_before(cls, v: Any) -> Any:
+            root_calls.append('root_before')
+            return v
+
+    class RAny(R[Any]):
+        pass
+
+    class RStr(R[str]):
+        pass
+
+    class HolderRoot(BaseModel):
+        item: R[int]
+
+    preserved_root_input = RAny(1)
+    root_calls.clear()
+    preserved_root = HolderRoot(item=preserved_root_input)
+    assert preserved_root.item is preserved_root_input
+    assert root_calls == ['root_before']
+
+    coerced_root_input = RStr('123')
+    root_calls.clear()
+    coerced_root = HolderRoot(item=coerced_root_input)
+    assert type(coerced_root.item) is R[int]
+    assert coerced_root.item.root == 123
+    assert root_calls == ['root_before']

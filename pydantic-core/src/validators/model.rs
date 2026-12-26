@@ -141,8 +141,8 @@ impl Validator for ModelValidator {
                     // If the model has a generic origin, allow instances of that origin even when
                     // `isinstance(SomeModel[int](), SomeModel[Any])` is false. Parametrizations of
                     // the origin still need revalidation so values can be coerced to this target.
-                    // User-defined subclasses keep their runtime type only when current values are
-                    // already strictly valid for this parametrization.
+                    // User-defined subclasses are validated once: keep the original instance only
+                    // when every validated value is unchanged.
                     if let Some(generic_origin) = generic_origin_class {
                         match input_as_python_instance(input, generic_origin) {
                             Some(x) => {
@@ -165,14 +165,8 @@ impl Validator for ModelValidator {
                 let fields_set = py_input.getattr(intern!(py, DUNDER_FIELDS_SET_KEY))?;
                 let inner_input = self.instance_validation_input(py, py_input)?;
                 self.validate_construct(py, &inner_input, Some(&fields_set), state)
-            } else if validate_generic_subclass
-                && !self.generic_subclass_values_are_strictly_valid(py, py_input, state)?
-            {
-                // Lax validation would otherwise succeed while leaving uncoerced values on the
-                // original subclass instance. Fall back to the usual target reconstruction.
-                let fields_set = py_input.getattr(intern!(py, DUNDER_FIELDS_SET_KEY))?;
-                let inner_input = self.instance_validation_input(py, py_input)?;
-                self.validate_construct(py, &inner_input, Some(&fields_set), state)
+            } else if validate_generic_subclass {
+                self.validate_generic_subclass_instance(py, py_input, input, state)
             } else {
                 Ok(input.to_object(py)?.unbind())
             }
@@ -247,33 +241,46 @@ impl Validator for ModelValidator {
 }
 
 impl ModelValidator {
-    /// Return true when a generic subclass instance can be preserved as-is.
+    /// Validate a generic subclass instance once.
     ///
-    /// Current field values must already be strictly valid for this parametrization, and strict
-    /// validation must not coerce those values. Otherwise the caller falls back to reconstructing
-    /// the target class so lax coercion still happens.
-    fn generic_subclass_values_are_strictly_valid<'py>(
+    /// Keep the original instance when every validated field and extra value is unchanged.
+    /// Otherwise construct the target class from those already-validated values so validators
+    /// are not run a second time.
+    fn validate_generic_subclass_instance<'py>(
         &self,
         py: Python<'py>,
         py_input: &Bound<'py, PyAny>,
+        input: &(impl Input<'py> + ?Sized),
         state: &mut ValidationState<'_, 'py>,
-    ) -> ValResult<bool> {
+    ) -> ValResult<Py<PyAny>> {
         let inner_input = self.instance_validation_input(py, py_input)?;
-        let mut strict_state = state.rebind_extra(|extra| extra.strict = Some(true));
+        let fields_set = py_input.getattr(intern!(py, DUNDER_FIELDS_SET_KEY))?;
 
         if self.root_model {
-            match self.validator.validate(py, &inner_input, &mut strict_state) {
-                Ok(validated) => Ok(strictly_same(&inner_input, validated.bind(py))?),
-                Err(_) => Ok(false),
+            let root_field = root_field_py_str(py);
+            let state = &mut state.scoped_set_field_name(Some(root_field.clone()));
+            let output = self.validator.validate(py, &inner_input, state)?;
+            if strictly_same(&inner_input, output.bind(py))? {
+                return Ok(input.to_object(py)?.unbind());
             }
+
+            let instance = create_class(self.class.bind(py))?;
+            force_setattr(py, &instance, intern!(py, DUNDER_FIELDS_SET_KEY), &fields_set)?;
+            force_setattr(py, &instance, root_field, output)?;
+            self.call_post_init(py, instance, input, state.extra())
         } else {
-            match self.validate_inner_fields(py, &inner_input, &mut strict_state) {
-                Ok((validated_dict, _, _)) => {
-                    let original_dict = py_input.getattr(intern!(py, DUNDER_DICT))?;
-                    Ok(model_fields_strictly_unchanged(&original_dict, &validated_dict)?)
-                }
-                Err(_) => Ok(false),
+            let (model_dict, model_extra, _) = self.validate_inner_fields(py, &inner_input, state)?;
+            let original_dict = py_input.getattr(intern!(py, DUNDER_DICT))?;
+            let original_extra = py_input.getattr(intern!(py, DUNDER_MODEL_EXTRA_KEY))?;
+            if model_fields_strictly_unchanged(&original_dict, &model_dict)?
+                && extras_strictly_unchanged(&original_extra, &model_extra)?
+            {
+                return Ok(input.to_object(py)?.unbind());
             }
+
+            let instance = create_class(self.class.bind(py))?;
+            set_model_attrs(&instance, &model_dict, &model_extra, &fields_set)?;
+            self.call_post_init(py, instance, input, state.extra())
         }
     }
 
@@ -421,7 +428,7 @@ impl ModelValidator {
 /// subclass created for that origin (for example `Model[int]`).
 ///
 /// User-defined subclasses return false so validation can preserve their runtime type when the
-/// current values are already valid for the target parametrization.
+/// validated values are unchanged.
 pub(super) fn is_generic_origin_or_parametrization(
     input: &Bound<'_, PyAny>,
     generic_origin: &Bound<'_, PyType>,
@@ -516,6 +523,16 @@ fn model_fields_strictly_unchanged(
         }
     }
     Ok(true)
+}
+
+/// Return true when validated extras match the original instance extras.
+fn extras_strictly_unchanged(original_extra: &Bound<'_, PyAny>, validated_extra: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let original_is_none = PyAnyMethods::is_none(original_extra);
+    let validated_is_none = PyAnyMethods::is_none(validated_extra);
+    if original_is_none || validated_is_none {
+        return Ok(original_is_none && validated_is_none);
+    }
+    strictly_same(original_extra, validated_extra)
 }
 
 /// based on the following but with the second argument of new_func set to an empty tuple as required
