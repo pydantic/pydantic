@@ -32,7 +32,6 @@ regex = "1.13.1"
 lru = "0.19.2"
 strum = { version = "0.28", features = ["derive"] }
 strum_macros = "0.28"
-serde_json = { version = "1.0.151", features = ["arbitrary_precision"] }
 enum_dispatch = "0.3.13"
 serde = { version = "1.0.229", features = ["derive"] }
 speedate = "0.19.0"
@@ -45,7 +44,7 @@ base64 = "0.23.1"
 num-bigint = "0.4.6"
 num-traits = "0.2.19"
 uuid = "1.23.2"
-jiter = { version = "0.19.0", features = ["python"] }
+jiter = { version = "0.21.0", features = ["python"] }
 hex = "0.4.3"
 percent-encoding = "2.3.2"
 hashbrown = { version = "0.17", default-features = false, features = ["inline-more"] }

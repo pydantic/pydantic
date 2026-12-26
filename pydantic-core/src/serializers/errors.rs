@@ -1,7 +1,8 @@
+use std::collections::TryReserveError;
 use std::fmt;
 use std::fmt::Write;
 
-use pyo3::exceptions::{PyBaseException, PyValueError};
+use pyo3::exceptions::{PyBaseException, PyMemoryError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyString, PyTuple};
 use pyo3::{PyTraverseError, PyVisit, intern};
@@ -13,6 +14,8 @@ use serde::ser;
 /// `UNEXPECTED_TYPE_SER` is a special prefix to denote a `PydanticSerializationUnexpectedValue` error.
 pub(super) static UNEXPECTED_TYPE_SER_MARKER: &str = "__PydanticSerializationUnexpectedValue__";
 pub(super) static SERIALIZATION_ERR_MARKER: &str = "__PydanticSerializationError__";
+/// The message of the error for memory that could not be allocated for the JSON.
+static MEMORY_ERR_MARKER: &str = "__PydanticSerializationMemoryError__";
 
 // convert a `PyErr` or `PyDowncastError` into a serde serialization error
 pub(super) fn py_err_se_err<T: ser::Error, E: fmt::Display>(py_error: E) -> T {
@@ -57,8 +60,26 @@ impl serde::ser::Error for PythonSerializerError {
     }
 }
 
+impl From<TryReserveError> for PythonSerializerError {
+    fn from(_: TryReserveError) -> Self {
+        PythonSerializerError {
+            message: MEMORY_ERR_MARKER.to_string(),
+        }
+    }
+}
+
+impl PythonSerializerError {
+    /// The `MemoryError` to raise, if this is the error for memory that could not be allocated.
+    pub(crate) fn memory_error(&self) -> Option<PyErr> {
+        (self.message == MEMORY_ERR_MARKER).then(|| PyMemoryError::new_err(()))
+    }
+}
+
 /// convert a serde serialization error into a `PyErr`
 pub(super) fn se_err_py_err(error: PythonSerializerError) -> PyErr {
+    if let Some(memory_error) = error.memory_error() {
+        return memory_error;
+    }
     let s = error.to_string();
     if let Some(msg) = s.strip_prefix(UNEXPECTED_TYPE_SER_MARKER) {
         if msg.is_empty() {
