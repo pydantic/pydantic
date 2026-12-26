@@ -123,8 +123,27 @@ impl Validator for ModelValidator {
         state: &mut ValidationState<'_, 'py>,
     ) -> ValResult<Py<PyAny>> {
         if let Some(self_instance) = state.self_instance {
-            // in the case that self_instance is Some, we're calling validation from within `BaseModel.__init__`
-            return self.validate_init(py, self_instance, input, state);
+            let class = self.class.bind(py);
+            let is_model_instance = input_as_python_instance(input, class).is_some()
+                || self
+                    .generic_origin
+                    .as_ref()
+                    .is_some_and(|generic_origin| input_as_python_instance(input, generic_origin.bind(py)).is_some());
+
+            if !is_model_instance {
+                // in the case that self_instance is Some, we're calling validation from within `BaseModel.__init__`
+                return self.validate_init(py, self_instance, input, state);
+            }
+
+            // A wrap validator may call `handler()` more than once. The first call during
+            // `__init__` returns a model instance; a later call can receive that instance
+            // while `self_instance` is still set. Validate it as an existing instance, then
+            // apply the result to `self_instance` so `__init__` still observes `self`.
+            let validated = {
+                let mut state = state.scoped_clear_self_instance();
+                self.validate(py, input, &mut state)?
+            };
+            return self.apply_validated_instance_to_self(py, self_instance, validated);
         }
 
         let class = self.class.bind(py);
@@ -300,6 +319,39 @@ impl ModelValidator {
         self.call_post_init(py, self_instance.clone(), input, state.extra())
     }
 
+    /// Copy a validated model onto the instance being initialized, preserving `__init__` identity.
+    fn apply_validated_instance_to_self<'py>(
+        &self,
+        py: Python<'py>,
+        self_instance: &Bound<'py, PyAny>,
+        validated: Py<PyAny>,
+    ) -> ValResult<Py<PyAny>> {
+        let validated_bound = validated.bind(py);
+        if validated_bound.is(self_instance) {
+            return Ok(validated);
+        }
+
+        let fields_set = copy_fields_set(py, &validated_bound.getattr(intern!(py, DUNDER_FIELDS_SET_KEY))?)?;
+        if self.root_model {
+            let root_field = root_field_py_str(py);
+            force_setattr(py, self_instance, intern!(py, DUNDER_FIELDS_SET_KEY), &fields_set)?;
+            force_setattr(py, self_instance, root_field, &validated_bound.getattr(root_field)?)?;
+        } else {
+            let model_dict = validated_bound
+                .getattr(intern!(py, DUNDER_DICT))?
+                .cast::<PyDict>()?
+                .copy()?;
+            let model_extra = copy_optional_dict(validated_bound.getattr(intern!(py, DUNDER_MODEL_EXTRA_KEY))?)?;
+            force_setattr(py, self_instance, intern!(py, DUNDER_DICT), &model_dict)?;
+            force_setattr(py, self_instance, intern!(py, DUNDER_MODEL_EXTRA_KEY), &model_extra)?;
+            force_setattr(py, self_instance, intern!(py, DUNDER_FIELDS_SET_KEY), &fields_set)?;
+        }
+
+        let private = copy_optional_dict(validated_bound.getattr(intern!(py, DUNDER_MODEL_PRIVATE_KEY))?)?;
+        force_setattr(py, self_instance, intern!(py, DUNDER_MODEL_PRIVATE_KEY), &private)?;
+        Ok(self_instance.clone().unbind())
+    }
+
     fn validate_construct<'py>(
         &self,
         py: Python<'py>,
@@ -381,6 +433,18 @@ pub(super) fn create_class<'py>(class: &Bound<'py, PyType>) -> PyResult<Bound<'p
             None => py_err!(PyTypeError; "base type without tp_new"),
         }
     }
+}
+
+fn copy_optional_dict(value: Bound<'_, PyAny>) -> PyResult<Bound<'_, PyAny>> {
+    if PyAnyMethods::is_none(&value) {
+        Ok(value)
+    } else {
+        Ok(value.cast::<PyDict>()?.copy()?.into_any())
+    }
+}
+
+fn copy_fields_set<'py>(py: Python<'py>, fields_set: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    fields_set.call_method0(intern!(py, "copy"))
 }
 
 fn set_model_attrs(
