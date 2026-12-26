@@ -20,7 +20,7 @@ use crate::lookup_key::LookupType;
 use crate::tools::SchemaDict;
 use crate::validators::function::convert_err;
 
-use super::model::{Revalidate, create_class, force_setattr};
+use super::model::{Revalidate, create_class, force_setattr, is_generic_origin_or_parametrization};
 use super::validation_state::Exactness;
 use super::{BuildValidator, CombinedValidator, DefinitionsBuilder, ValidationState, Validator, build_validator};
 
@@ -544,20 +544,23 @@ impl Validator for DataclassValidator {
         let class = self.class.bind(py);
         let generic_origin_class = self.generic_origin.as_ref().map(|go| go.bind(py));
 
-        let (py_instance_input, force_revalidate): (Option<&Bound<'_, PyAny>>, bool) =
+        let (py_instance_input, force_revalidate, validate_generic_subclass): (Option<&Bound<'_, PyAny>>, bool, bool) =
             match input_as_python_instance(input, class) {
-                Some(x) => (Some(x), false),
+                Some(x) => (Some(x), false, false),
                 None => {
-                    // if the model has a generic origin, we allow input data to be instances of the generic origin rather than the class,
-                    // as cases like isinstance(SomeModel[Int], SomeModel[Any]) fail the isinstance check, but are valid, we just have to enforce
-                    // that the data is revalidated, hence we set force_revalidate to true
                     if let Some(generic_origin) = generic_origin_class {
                         match input_as_python_instance(input, generic_origin) {
-                            Some(x) => (Some(x), true),
-                            None => (None, false),
+                            Some(x) => {
+                                if is_generic_origin_or_parametrization(x, generic_origin)? {
+                                    (Some(x), true, false)
+                                } else {
+                                    (Some(x), false, true)
+                                }
+                            }
+                            None => (None, false, false),
                         }
                     } else {
-                        (None, false)
+                        (None, false, false)
                     }
                 }
             };
@@ -570,6 +573,10 @@ impl Validator for DataclassValidator {
                 self.set_dict_call(py, &dc, val_output, input)?;
                 Ok(dc.into())
             } else {
+                if validate_generic_subclass {
+                    let input_dict = self.dataclass_to_dict(py_input)?;
+                    self.validator.validate(py, input_dict.as_any(), state)?;
+                }
                 Ok(input.to_object(py)?.unbind())
             }
         } else if state.strict_or(self.strict) && state.extra().input_type == InputType::Python {

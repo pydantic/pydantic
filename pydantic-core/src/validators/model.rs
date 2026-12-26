@@ -1,7 +1,7 @@
 use std::ptr::null_mut;
 use std::sync::Arc;
 
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::pybacked::PyBackedStr;
 use pyo3::types::{PyDict, PySet, PyString, PyTuple, PyType};
 use pyo3::{BoundObject, IntoPyObjectExt, ffi};
@@ -134,20 +134,28 @@ impl Validator for ModelValidator {
         // if we're not in strict mode, instances subclasses are okay, as well as dicts, mappings, from attributes etc.
         // if the input is an instance of the class, we "revalidate" it - e.g. we extract and reuse `__pydantic_fields_set__`
         // but use from attributes to create a new instance of the model field type
-        let (py_instance_input, force_revalidate): (Option<&Bound<'_, PyAny>>, bool) =
+        let (py_instance_input, force_revalidate, validate_generic_subclass): (Option<&Bound<'_, PyAny>>, bool, bool) =
             match input_as_python_instance(input, class) {
-                Some(x) => (Some(x), false),
+                Some(x) => (Some(x), false, false),
                 None => {
                     // if the model has a generic origin, we allow input data to be instances of the generic origin rather than the class,
                     // as cases like isinstance(SomeModel[Int], SomeModel[Any]) fail the isinstance check, but are valid, we just have to enforce
-                    // that the data is revalidated, hence we set force_revalidate to true
+                    // that the data is revalidated, hence we set force_revalidate to true.
+                    // User-defined subclasses of the origin are different: they should keep their runtime type, but still
+                    // need to be checked against this parametrization (e.g. a `Model[int]` subclass is invalid for `Model[str]`).
                     if let Some(generic_origin) = generic_origin_class {
                         match input_as_python_instance(input, generic_origin) {
-                            Some(x) => (Some(x), true),
-                            None => (None, false),
+                            Some(x) => {
+                                if is_generic_origin_or_parametrization(x, generic_origin)? {
+                                    (Some(x), true, false)
+                                } else {
+                                    (Some(x), false, true)
+                                }
+                            }
+                            None => (None, false, false),
                         }
                     } else {
-                        (None, false)
+                        (None, false, false)
                     }
                 }
             };
@@ -155,24 +163,13 @@ impl Validator for ModelValidator {
         if let Some(py_input) = py_instance_input {
             if self.revalidate.should_revalidate(py_input, class) || force_revalidate {
                 let fields_set = py_input.getattr(intern!(py, DUNDER_FIELDS_SET_KEY))?;
-                if self.root_model {
-                    let inner_input = py_input.getattr(root_field_py_str(py))?;
-                    self.validate_construct(py, &inner_input, Some(&fields_set), state)
-                } else {
-                    // get dict here so from_attributes logic doesn't apply
-                    let dict = py_input.getattr(intern!(py, DUNDER_DICT))?;
-                    let model_extra = py_input.getattr(intern!(py, DUNDER_MODEL_EXTRA_KEY))?;
-
-                    let inner_input = if PyAnyMethods::is_none(&model_extra) {
-                        dict
-                    } else {
-                        let full_model_dict = dict.cast::<PyDict>()?.copy()?;
-                        full_model_dict.update(model_extra.cast()?)?;
-                        full_model_dict.into_any()
-                    };
-                    self.validate_construct(py, &inner_input, Some(&fields_set), state)
-                }
+                let inner_input = self.instance_validation_input(py, py_input)?;
+                self.validate_construct(py, &inner_input, Some(&fields_set), state)
             } else {
+                if validate_generic_subclass {
+                    let inner_input = self.instance_validation_input(py, py_input)?;
+                    self.validator.validate(py, &inner_input, state)?;
+                }
                 Ok(input.to_object(py)?.unbind())
             }
         } else {
@@ -246,6 +243,30 @@ impl Validator for ModelValidator {
 }
 
 impl ModelValidator {
+    /// Extract the payload used to revalidate an existing model instance.
+    ///
+    /// The instance `__dict__` is used so `from_attributes` does not apply.
+    fn instance_validation_input<'py>(
+        &self,
+        py: Python<'py>,
+        py_input: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if self.root_model {
+            py_input.getattr(root_field_py_str(py))
+        } else {
+            let dict = py_input.getattr(intern!(py, DUNDER_DICT))?;
+            let model_extra = py_input.getattr(intern!(py, DUNDER_MODEL_EXTRA_KEY))?;
+
+            if PyAnyMethods::is_none(&model_extra) {
+                Ok(dict)
+            } else {
+                let full_model_dict = dict.cast::<PyDict>()?.copy()?;
+                full_model_dict.update(model_extra.cast()?)?;
+                Ok(full_model_dict.into_any())
+            }
+        }
+    }
+
     /// Validates against the inner validator, returning the `(dict, extra, fields_set)` components.
     ///
     /// Calls `validate_fields()` directly for a bare `ModelFields` validator to avoid a Python tuple
@@ -359,6 +380,38 @@ impl ModelValidator {
                 .map_err(|e| convert_err(py, e, input))?;
         }
         Ok(instance.into())
+    }
+}
+
+/// Returns true when `input` is an instance of the generic origin itself or of a parametrized
+/// subclass created for that origin (for example `Model[int]`). User-defined subclasses return false
+/// so validation can preserve their runtime type.
+pub(super) fn is_generic_origin_or_parametrization(
+    input: &Bound<'_, PyAny>,
+    generic_origin: &Bound<'_, PyType>,
+) -> PyResult<bool> {
+    let py = input.py();
+    let cls = input.get_type();
+    if cls.is(generic_origin) {
+        return Ok(true);
+    }
+
+    match cls.getattr(intern!(py, "__pydantic_generic_metadata__")) {
+        Ok(metadata) => {
+            let Ok(metadata_dict) = metadata.cast_into::<PyDict>() else {
+                return Ok(true);
+            };
+            match metadata_dict.get_item(intern!(py, "origin"))? {
+                Some(origin) if !PyAnyMethods::is_none(&origin) => Ok(origin.is(generic_origin)),
+                _ => Ok(false),
+            }
+        }
+        Err(err) if err.is_instance_of::<PyAttributeError>(py) => {
+            // Validators built without Pydantic metadata keep the historical behavior of
+            // revalidating any instance of the generic origin.
+            Ok(true)
+        }
+        Err(err) => Err(err),
     }
 }
 

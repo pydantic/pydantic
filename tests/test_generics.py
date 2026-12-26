@@ -3339,3 +3339,122 @@ def test_generics_parameterization_not_hashable() -> None:
     Mint = Model[Annotated[int, NoHash()]]
 
     assert Mint(f='1').f == 1
+
+
+def test_generic_subclass_preserved_for_any_parametrization() -> None:
+    """https://github.com/pydantic/pydantic/issues/12128"""
+    T = TypeVar('T')
+
+    class X(BaseModel, Generic[T]):
+        def do(self, a: T) -> int:
+            raise NotImplementedError('nooooo!')
+
+    class Y(X[str]):
+        def do(self, a: str) -> int:
+            return int(a)
+
+    class Z(X[float]):
+        def do(self, a: float) -> int:
+            return int(a)
+
+    class Thing(BaseModel):
+        a: X[Any]
+        b: X[Any]
+
+    y = Y()
+    z = Z()
+    thing = Thing(a=y, b=z)
+
+    assert thing.a is y
+    assert thing.b is z
+    assert type(thing.a) is Y
+    assert type(thing.b) is Z
+    assert thing.a.do('123') == 123
+    assert thing.b.do(1.23) == 1
+
+
+def test_generic_subclass_preserved_when_nested() -> None:
+    """https://github.com/pydantic/pydantic/issues/12128"""
+
+    T = TypeVar('T')
+
+    class Inner(BaseModel, Generic[T]):
+        value: T
+
+    class Outer(BaseModel, Generic[T]):
+        inner: Inner[T]
+
+    class InnerInt(Inner[int]):
+        label: str = 'inner'
+
+    class OuterInt(Outer[int]):
+        label: str = 'outer'
+
+    class Holder(BaseModel):
+        items: list[Inner[Any]]
+        outer: Outer[Any]
+        wrapped: Outer[Any]
+
+    inner = InnerInt(value=1)
+    outer = OuterInt(inner=inner)
+    parametrized = Outer[int](inner=InnerInt(value=2))
+    holder = Holder(items=[inner, Inner[int](value=3)], outer=outer, wrapped=parametrized)
+
+    assert holder.items[0] is inner
+    assert type(holder.items[0]) is InnerInt
+    assert holder.items[0].label == 'inner'
+    assert type(holder.items[1]) is Inner[Any]
+    assert holder.outer is outer
+    assert type(holder.outer) is OuterInt
+    assert holder.outer.inner is inner
+    assert type(holder.wrapped) is Outer[Any]
+    assert type(holder.wrapped.inner) is InnerInt
+    assert holder.wrapped.inner.label == 'inner'
+
+
+def test_generic_parametrization_coercion_against_any() -> None:
+    """https://github.com/pydantic/pydantic/issues/12128"""
+
+    T = TypeVar('T')
+
+    class GenericModel(BaseModel, Generic[T]):
+        value: T
+
+    class IntModel(GenericModel[int]):
+        label: str = 'int'
+
+    class HolderAny(BaseModel):
+        item: GenericModel[Any]
+
+    class HolderStr(BaseModel):
+        item: GenericModel[str]
+
+    coerced = HolderAny(item=GenericModel[int](value=1))
+    assert type(coerced.item) is GenericModel[Any]
+    assert coerced.item.value == 1
+
+    from_dict = HolderAny(item={'value': 1})
+    assert type(from_dict.item) is GenericModel[Any]
+    assert from_dict.item.value == 1
+
+    preserved = HolderAny(item=GenericModel[Any](value='ok'))
+    assert type(preserved.item) is GenericModel[Any]
+
+    with pytest.raises(ValidationError) as exc_info:
+        HolderStr(item=GenericModel[int](value=1))
+    assert exc_info.value.errors(include_url=False) == [
+        {
+            'type': 'string_type',
+            'loc': ('item', 'value'),
+            'msg': 'Input should be a valid string',
+            'input': 1,
+        }
+    ]
+
+    with pytest.raises(ValidationError) as exc_info:
+        HolderStr(item=IntModel(value=1))
+    assert exc_info.value.errors(include_url=False)[0]['type'] == 'string_type'
+
+    preserved_any = HolderAny(item=IntModel(value=1))
+    assert type(preserved_any.item) is IntModel
+    assert preserved_any.item.label == 'int'
