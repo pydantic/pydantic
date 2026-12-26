@@ -42,6 +42,7 @@ from typing_extensions import (
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     GetCoreSchemaHandler,
     Json,
@@ -3628,3 +3629,90 @@ def test_generic_subclass_validators_run_once() -> None:
     assert type(coerced_root.item) is R[int]
     assert coerced_root.item.root == 123
     assert root_calls == ['root_before']
+
+
+def test_generic_subclass_identity_and_unsafe_equality() -> None:
+    """https://github.com/pydantic/pydantic/issues/12128"""
+    from decimal import Decimal
+
+    T = TypeVar('T')
+
+    class X(BaseModel, Generic[T]):
+        model_config = ConfigDict(arbitrary_types_allowed=True)
+        value: T
+
+    class AnySub(X[Any]):
+        pass
+
+    class ObjSub(X[object]):
+        pass
+
+    class HolderFloat(BaseModel):
+        model_config = ConfigDict(arbitrary_types_allowed=True)
+        item: X[float]
+
+    class HolderAny(BaseModel):
+        model_config = ConfigDict(arbitrary_types_allowed=True)
+        item: X[Any]
+
+    nan = float('nan')
+    nan_input = AnySub(value=nan)
+    nan_result = HolderFloat(item=nan_input)
+    assert nan_result.item is nan_input
+    assert nan_result.item.value is nan
+
+    decimal_nan = Decimal('NaN')
+    decimal_input = ObjSub(value=decimal_nan)
+    decimal_result = HolderAny(item=decimal_input)
+    assert decimal_result.item is decimal_input
+    assert decimal_result.item.value is decimal_nan
+
+    class AmbiguousTruth:
+        def __bool__(self) -> bool:
+            raise ValueError('truth value is ambiguous')
+
+    class NumpyLike:
+        def __eq__(self, other: object) -> AmbiguousTruth:  # type: ignore[override]
+            return AmbiguousTruth()
+
+    class RaisingEq:
+        def __eq__(self, other: object) -> bool:
+            raise RuntimeError('eq boom')
+
+    numpy_like = NumpyLike()
+    numpy_input = ObjSub(value=numpy_like)
+    numpy_result = HolderAny(item=numpy_input)
+    assert numpy_result.item is numpy_input
+    assert numpy_result.item.value is numpy_like
+
+    raising = RaisingEq()
+    raising_input = ObjSub(value=raising)
+    raising_result = HolderAny(item=raising_input)
+    assert raising_result.item is raising_input
+    assert raising_result.item.value is raising
+
+    class XAfter(BaseModel, Generic[T]):
+        model_config = ConfigDict(arbitrary_types_allowed=True)
+        value: T
+
+        @field_validator('value', mode='after')
+        @classmethod
+        def replace_payload(cls, v: Any) -> Any:
+            if isinstance(v, NumpyLike | RaisingEq):
+                return type(v)()
+            return v
+
+    class ObjSubAfter(XAfter[object]):
+        pass
+
+    class HolderAfter(BaseModel):
+        model_config = ConfigDict(arbitrary_types_allowed=True)
+        item: XAfter[Any]
+
+    replaced_numpy = HolderAfter(item=ObjSubAfter(value=NumpyLike()))
+    assert type(replaced_numpy.item) is XAfter[Any]
+    assert isinstance(replaced_numpy.item.value, NumpyLike)
+
+    replaced_raising = HolderAfter(item=ObjSubAfter(value=RaisingEq()))
+    assert type(replaced_raising.item) is XAfter[Any]
+    assert isinstance(replaced_raising.item.value, RaisingEq)

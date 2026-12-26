@@ -462,6 +462,10 @@ pub(super) fn is_generic_origin_or_parametrization(
 ///
 /// This is stricter than Python `==`, so `1` and `1.0` are treated as different.
 fn strictly_same(left: &Bound<'_, PyAny>, right: &Bound<'_, PyAny>) -> PyResult<bool> {
+    if left.is(right) {
+        return Ok(true);
+    }
+
     if !left.get_type().is(right.get_type()) {
         return Ok(false);
     }
@@ -506,7 +510,9 @@ fn strictly_same(left: &Bound<'_, PyAny>, right: &Bound<'_, PyAny>) -> PyResult<
         return Ok(true);
     }
 
-    left.eq(right)
+    // Distinct objects whose equality is undefined or non-bool (`nan`, numpy arrays,
+    // raising `__eq__`) are treated as changed so the target instance can be rebuilt.
+    Ok(left.eq(right).unwrap_or(false))
 }
 
 /// Return true when every validated target field is unchanged from the original instance.
