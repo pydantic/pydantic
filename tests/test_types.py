@@ -2446,3 +2446,34 @@ def test_secret_str_none() -> None:
 
     assert Model().model_dump() == {'f': None}
     assert Model().model_dump_json() == '{"f":null}'
+
+
+def test_strict_after_function_validator_on_definition_ref() -> None:
+    """https://github.com/pydantic/pydantic/issues/14670"""
+    from enum import Enum
+
+    class Item(BaseModel):
+        id: int
+
+    class ItemTD(TypedDict):
+        id: int
+
+    class Color(Enum):
+        RED = 'red'
+
+    for tp in (
+        Annotated[Item, AfterValidator(lambda v: v), Field(strict=True)],
+        Annotated[Item, BeforeValidator(lambda v: v), Field(strict=True)],
+        Annotated[Item, WrapValidator(lambda v, h: h(v)), Field(strict=True)],
+        Annotated[ItemTD, AfterValidator(lambda v: v), Field(strict=True)],
+        Annotated[Color, AfterValidator(lambda v: v), Field(strict=True)],
+    ):
+        TypeAdapter(tp)
+
+    ta_color = TypeAdapter(Annotated[Color, AfterValidator(lambda v: v), Field(strict=True)])
+    assert ta_color.validate_python(Color.RED) is Color.RED
+    with pytest.raises(ValidationError):
+        ta_color.validate_python('red')
+
+    ta_plain = TypeAdapter(Color)
+    assert ta_plain.validate_python('red') is Color.RED
