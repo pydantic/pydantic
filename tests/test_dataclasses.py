@@ -3426,3 +3426,53 @@ def test_bare_final_field_type_inferred_from_dataclass_field(dataclass_decorator
         check=lambda e: [err['type'] for err in e.errors()] == ['int_parsing', 'dict_type'],
     ):
         ta.validate_python({'a': 'not an int', 'b': 'not a dict'})
+
+
+def test_generic_abc_dataclass_get_pydantic_core_schema() -> None:
+    """https://github.com/pydantic/pydantic/issues/14549"""
+    from collections.abc import Iterable, Iterator
+    from typing import get_args
+
+    from pydantic_core import core_schema
+
+    from pydantic import GetCoreSchemaHandler
+
+    T = TypeVar('T')
+
+    @dataclasses.dataclass
+    class Block(Iterable[T]):
+        value: list[T]
+
+        def __iter__(self) -> Iterator[T]:
+            return iter(self.value)
+
+        @classmethod
+        def __get_pydantic_core_schema__(cls, source: Any, handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
+            (item_type,) = get_args(source) or (Any,)
+            return core_schema.no_info_after_validator_function(cls, handler(list[item_type]))
+
+    assert TypeAdapter(Block[int]).validate_python([1, '2', 3]) == Block(value=[1, 2, 3])
+    assert TypeAdapter(Annotated[Block[int], Field()]).validate_python([1, '2', 3]) == Block(value=[1, 2, 3])
+
+    class Model(BaseModel):
+        block: Block[int]
+
+    assert Model.model_validate({'block': [1, '2', 3]}).block == Block(value=[1, 2, 3])
+
+    called = False
+
+    @dataclasses.dataclass
+    class WrappedBlock(Iterable[T]):
+        value: list[T]
+
+        def __iter__(self) -> Iterator[T]:
+            return iter(self.value)
+
+        @classmethod
+        def __get_pydantic_core_schema__(cls, source: Any, handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
+            nonlocal called
+            called = True
+            return handler(source)
+
+    assert TypeAdapter(WrappedBlock[int]).validate_python({'value': [1, 2, 3]}) == WrappedBlock(value=[1, 2, 3])
+    assert called is True

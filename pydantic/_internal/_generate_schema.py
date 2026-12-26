@@ -22,7 +22,7 @@ from inspect import Parameter, _ParameterKind
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network, IPv6Address, IPv6Interface, IPv6Network
 from itertools import chain
 from operator import attrgetter
-from types import EllipsisType, FunctionType, LambdaType, MethodType, NoneType
+from types import EllipsisType, FunctionType, GenericAlias, LambdaType, MethodType, NoneType
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -815,9 +815,11 @@ class GenerateSchema:
 
         origin = get_origin(obj)
         schema: CoreSchema | None = None
-        if origin is None:
-            # If the type has an origin, it is guaranteed to *not* be an ordinary class that could have
-            # a `__get_pydantic_core_schema__()` method:
+        if origin is None or (isinstance(obj, GenericAlias) and dataclasses.is_dataclass(origin)):
+            # If the type has an origin, it is normally not an ordinary class that could have
+            # a `__get_pydantic_core_schema__()` method. However, `types.GenericAlias` proxies
+            # dunder attributes (unlike `typing._GenericAlias`), so a parameterized dataclass
+            # subclassing a `collections.abc` generic (e.g. `Iterable[T]`) exposes it:
             schema = self._generate_schema_from_get_schema_method(obj, obj)
 
         if schema is None:
@@ -2278,9 +2280,11 @@ class GenerateSchema:
 
             origin = get_origin(obj)
             schema: CoreSchema | None = None
-            if origin is None:
-                # If the type has an origin, it is guaranteed to *not* be an ordinary class that could have
-                # a `__get_pydantic_core_schema__()` method:
+            if origin is None or (isinstance(obj, GenericAlias) and dataclasses.is_dataclass(origin)):
+                # If the type has an origin, it is normally not an ordinary class that could have
+                # a `__get_pydantic_core_schema__()` method. However, `types.GenericAlias` proxies
+                # dunder attributes (unlike `typing._GenericAlias`), so a parameterized dataclass
+                # subclassing a `collections.abc` generic (e.g. `Iterable[T]`) exposes it:
                 schema = self._generate_schema_from_get_schema_method(obj, source_type)
 
             if schema is None:
