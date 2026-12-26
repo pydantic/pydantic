@@ -3435,6 +3435,12 @@ def model_fields_schema(
     )
 
 
+class PrivateAttributeSchema(TypedDict, total=False):
+    default: Any
+    default_factory: Callable[[], Any] | Callable[[dict[str, Any]], Any]
+    default_factory_takes_data: bool
+
+
 class ModelSchema(TypedDict, total=False):
     type: Required[Literal['model']]
     cls: Required[type[Any]]
@@ -3443,6 +3449,7 @@ class ModelSchema(TypedDict, total=False):
     custom_init: bool
     root_model: bool
     post_init: str
+    private_attributes: dict[str, PrivateAttributeSchema]
     revalidate_instances: Literal['always', 'never', 'subclass-instances']  # default: 'never'
     strict: bool
     frozen: bool
@@ -3461,6 +3468,7 @@ def model_schema(
     custom_init: bool | None = None,
     root_model: bool | None = None,
     post_init: str | None = None,
+    private_attributes: dict[str, PrivateAttributeSchema] | None = None,
     revalidate_instances: Literal['always', 'never', 'subclass-instances'] | None = None,
     strict: bool | None = None,
     frozen: bool | None = None,
@@ -3509,6 +3517,9 @@ def model_schema(
         custom_init: Whether the model has a custom init method
         root_model: Whether the model is a `RootModel`
         post_init: The call after init to use for the model
+        private_attributes: The private attributes of the model, with their default value or default factory (if any).
+            If provided, the `__pydantic_private__` attribute is set to a dictionary of the private attributes
+            having a default, instead of `None`.
         revalidate_instances: whether instances of models and dataclasses (including subclass instances)
             should re-validate defaults to config.revalidate_instances, else 'never'
         strict: Whether the model is strict
@@ -3527,6 +3538,7 @@ def model_schema(
         custom_init=custom_init,
         root_model=root_model,
         post_init=post_init,
+        private_attributes=private_attributes,
         revalidate_instances=revalidate_instances,
         strict=strict,
         frozen=frozen,
