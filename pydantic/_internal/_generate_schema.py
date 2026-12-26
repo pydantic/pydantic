@@ -110,10 +110,10 @@ from ._mock_val_ser import MockCoreSchema
 from ._namespace_utils import NamespacesTuple, NsResolver
 from ._schema_gather import MissingDefinitionError, gather_schemas_for_cleaning
 from ._schema_generation_shared import CallbackGetCoreSchemaHandler
-from ._utils import IMMUTABLE_NON_COLLECTIONS_TYPES, lenient_issubclass, smart_deepcopy
+from ._utils import lenient_issubclass, smart_deepcopy
 
 if TYPE_CHECKING:
-    from ..fields import ComputedFieldInfo, FieldInfo, ModelPrivateAttr
+    from ..fields import ComputedFieldInfo, FieldInfo
     from ..main import BaseModel
     from ..types import Discriminator
     from ._dataclasses import StandardDataclass
@@ -941,7 +941,6 @@ class GenerateSchema:
                         custom_init=getattr(cls, '__pydantic_custom_init__', None),
                         root_model=True,
                         post_init=getattr(cls, '__pydantic_post_init__', None),
-                        private_attributes=_private_attributes_schema(cls),
                         config=core_config,
                         ref=model_ref,
                         metadata=metadata,
@@ -966,7 +965,6 @@ class GenerateSchema:
                         custom_init=getattr(cls, '__pydantic_custom_init__', None),
                         root_model=False,
                         post_init=getattr(cls, '__pydantic_post_init__', None),
-                        private_attributes=_private_attributes_schema(cls),
                         config=core_config,
                         ref=model_ref,
                     )
@@ -2578,30 +2576,6 @@ def _convert_to_aliases(
         return alias.convert_to_aliases()
     else:
         return alias
-
-
-def _private_attributes_schema(cls: type[BaseModel]) -> dict[str, core_schema.PrivateAttributeSchema] | None:
-    # The attribute is not set on `BaseModel` itself:
-    private_attributes: dict[str, ModelPrivateAttr] | None = getattr(cls, '__private_attributes__', None)
-    if not private_attributes:
-        return None
-
-    schema: dict[str, core_schema.PrivateAttributeSchema] = {}
-    for name, private_attr in private_attributes.items():
-        if private_attr.default_factory is not None:
-            schema[name] = {
-                'default_factory': private_attr.default_factory,
-                'default_factory_takes_data': bool(private_attr.default_factory_takes_validated_data),
-            }
-        elif private_attr.default is PydanticUndefined:
-            schema[name] = {}
-        elif private_attr.default.__class__ in IMMUTABLE_NON_COLLECTIONS_TYPES:
-            schema[name] = {'default': private_attr.default}
-        else:
-            # `pydantic-core` uses defaults as is, so the copy is done using a default factory:
-            schema[name] = {'default_factory': partial(smart_deepcopy, private_attr.default)}
-
-    return schema
 
 
 def apply_model_validators(

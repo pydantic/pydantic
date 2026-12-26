@@ -9,7 +9,6 @@ use pyo3::{intern, prelude::*};
 
 use super::function::convert_err;
 use super::validation_state::Exactness;
-use super::with_default::DefaultType;
 use super::{
     BuildValidator, CombinedValidator, DefinitionsBuilder, Extra, ValidationState, Validator, build_validator,
 };
@@ -55,10 +54,12 @@ impl Revalidate {
 #[derive(Debug)]
 struct PrivateAttribute {
     name: Py<PyString>,
-    default: DefaultType,
+    /// The `ModelPrivateAttr` instance.
+    attribute: Py<PyAny>,
+    default_factory_takes_validated_data: bool,
 }
 
-impl_py_gc_traverse!(PrivateAttribute { default });
+impl_py_gc_traverse!(PrivateAttribute { attribute });
 
 #[derive(Debug)]
 pub struct ModelValidator {
@@ -93,20 +94,31 @@ impl BuildValidator for ModelValidator {
         let validator = build_validator(&sub_schema, config.as_ref(), definitions)?;
         let name = class.getattr(intern!(py, "__name__"))?.extract()?;
 
-        let private_attributes = schema
-            .get_as::<Bound<'_, PyDict>>(intern!(py, "private_attributes"))?
-            .map(|private_attributes| {
-                private_attributes
-                    .iter()
-                    .map(|(name, default_schema)| {
-                        Ok(PrivateAttribute {
-                            name: name.cast_into::<PyString>()?.unbind(),
-                            default: DefaultType::new(default_schema.cast::<PyDict>()?)?,
-                        })
-                    })
-                    .collect::<PyResult<Vec<_>>>()
-            })
-            .transpose()?;
+        // The attribute is not set for classes other than Pydantic models:
+        let private_attributes = match class.getattr_opt(intern!(py, "__private_attributes__"))? {
+            Some(private_attributes) => {
+                let private_attributes = private_attributes.cast_into::<PyDict>()?;
+                if private_attributes.is_empty() {
+                    None
+                } else {
+                    Some(
+                        private_attributes
+                            .iter()
+                            .map(|(name, attribute)| {
+                                Ok(PrivateAttribute {
+                                    name: name.cast_into::<PyString>()?.unbind(),
+                                    default_factory_takes_validated_data: attribute
+                                        .getattr(intern!(py, "default_factory_takes_validated_data"))?
+                                        .is_truthy()?,
+                                    attribute: attribute.unbind(),
+                                })
+                            })
+                            .collect::<PyResult<Vec<_>>>()?,
+                    )
+                }
+            }
+            None => None,
+        };
 
         Ok(CombinedValidator::Model(Self {
             revalidate: Revalidate::from_str(
@@ -392,17 +404,20 @@ impl ModelValidator {
 
         let model_private = PyDict::new(py);
         for private_attribute in private_attributes {
-            let default = if matches!(private_attribute.default, DefaultType::DefaultFactory(_, true)) {
+            let kwargs = PyDict::new(py);
+            kwargs.set_item(intern!(py, "call_default_factory"), true)?;
+            if private_attribute.default_factory_takes_validated_data {
                 // The default factory takes the fields and the private attributes set so far:
-                let data = model_dict.copy()?;
-                data.update(model_private.as_mapping())?;
-                private_attribute.default.default_value(py, Some(&data))?
-            } else {
-                private_attribute.default.default_value(py, None)?
-            };
-            if let Some(default) = default
-                && !default.is(&self.undefined)
-            {
+                let validated_data = model_dict.copy()?;
+                validated_data.update(model_private.as_mapping())?;
+                kwargs.set_item(intern!(py, "validated_data"), validated_data)?;
+            }
+            let default =
+                private_attribute
+                    .attribute
+                    .bind(py)
+                    .call_method(intern!(py, "get_default"), (), Some(&kwargs))?;
+            if !default.is(&self.undefined) {
                 model_private.set_item(&private_attribute.name, default)?;
             }
         }
