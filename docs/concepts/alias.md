@@ -334,10 +334,10 @@ When validating data, you can enable population of attributes by attribute name,
 The `by_alias` and `by_name` flags are available on the [`model_validate()`][pydantic.main.BaseModel.model_validate],
 [`model_validate_json()`][pydantic.main.BaseModel.model_validate_json], and [`model_validate_strings()`][pydantic.main.BaseModel.model_validate_strings] methods, as well as the [`TypeAdapter`][pydantic.type_adapter.TypeAdapter] validation methods.
 
-By default:
-
-* `by_alias` is `True`
-* `by_name` is `False`
+If omitted or set to `None`, `by_alias` and `by_name` use the model's
+[`validate_by_alias`][pydantic.config.ConfigDict.validate_by_alias] and
+[`validate_by_name`][pydantic.config.ConfigDict.validate_by_name] settings, respectively.
+Without model configuration, those settings default to `True` and `False`, respectively.
 
 === "`by_alias`"
 
@@ -416,7 +416,8 @@ which is available on the [`model_dump()`][pydantic.main.BaseModel.model_dump] a
 [`model_dump_json()`][pydantic.main.BaseModel.model_dump_json] methods, as well as
 the [`TypeAdapter`][pydantic.type_adapter.TypeAdapter] ones.
 
-By default, `by_alias` is `False`.
+If omitted or set to `None`, `by_alias` uses the model's
+[`serialize_by_alias`][pydantic.config.ConfigDict.serialize_by_alias] setting, which defaults to `False`.
 
 ```py
 from pydantic import BaseModel, Field
