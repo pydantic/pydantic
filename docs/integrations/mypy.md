@@ -98,7 +98,7 @@ See the [plugin configuration](#configuring-the-plugin) for more details.
 
 ### Respect the type of the `Field`'s `default` and `default_factory`
 
-* Field with both a `default` and a `default_factory` will result in an error during static checking.
+* A field with both a `default` and a `default_factory` will result in an error during static checking.
 * The type of the `default` and `default_factory` value must be compatible with the one of the field.
 
 ### Warn about the use of untyped fields

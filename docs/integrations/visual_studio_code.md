@@ -22,7 +22,7 @@ Pylance is installed as part of the [Python Extension for VS Code](https://marke
 
 Then you need to make sure your editor knows the [Python environment](https://code.visualstudio.com/docs/python/python-tutorial#_install-and-use-packages) (probably a virtual environment) for your Python project.
 
-This would be the environment in where you installed Pydantic.
+This would be the environment where you installed Pydantic.
 
 ### Configure Pylance
 

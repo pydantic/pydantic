@@ -384,7 +384,7 @@ except ValidationError as exc:
 
 ## `date_parsing`
 
-This error is raised when validating JSON where the input value is string that cannot be parsed for a `date` field:
+This error is raised when validating JSON where the input value is a string that cannot be parsed for a `date` field:
 
 ```python
 import json
@@ -784,7 +784,7 @@ except ValidationError as exc:
 
 ## `enum`
 
-This error is raised when the input value does not exist in an `enum` field members:
+This error is raised when the input value is not one of the `enum` field's members:
 
 ```python
 from enum import Enum
@@ -890,7 +890,7 @@ except ValidationError as exc:
 
 ## `fraction_parsing`
 
-This error is raised when the value provided for an input that could not be parsed as a fraction:
+This error is raised when the input value could not be parsed as a fraction:
 
 ```python
 from fractions import Fraction
@@ -1807,7 +1807,7 @@ except ValidationError as exc:
     #> 'recursion_depth_exceeded'
 ```
 
-The maximum allowed depth varies between platform, and may change between releases.
+The maximum allowed depth varies between platforms, and may change between releases.
 
 ## `recursion_loop`
 
@@ -2420,7 +2420,7 @@ except ValidationError as exc:
 
 ## `uuid_type`
 
-This error is raised when the input value's type is not valid instance for a UUID field (str, bytes or UUID):
+This error is raised when the input value's type is not valid for a UUID field (str, bytes or UUID):
 
 ```python
 from uuid import UUID
@@ -2441,7 +2441,7 @@ except ValidationError as exc:
 
 ## `uuid_version`
 
-This error is raised when the input value's type is not match UUID version:
+This error is raised when the input value does not match the expected UUID version:
 
 ```python
 from pydantic import UUID5, BaseModel, ValidationError

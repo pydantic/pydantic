@@ -122,6 +122,6 @@ A couple notes on the implementation:
   field. You may want to tweak this logic to preserve existing defaults.
 
 * You might be tempted to make a copy of the original [`FieldInfo`][pydantic.fields.FieldInfo] instances, add a
-  default and/or perform other mutations, to then reuse it as [`Annotated`][typing.Annotated] metadata. While this
+  default and/or perform other mutations, to then reuse them as [`Annotated`][typing.Annotated] metadata. While this
   may work in some cases, it is **not** a supported pattern, and could break or be deprecated at any point. We strongly
   encourage using the pattern from this example instead.

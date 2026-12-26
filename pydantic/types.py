@@ -2606,8 +2606,8 @@ Note:
 `Base64Bytes` now uses [`base64.b64encode()`][base64.b64encode] and [`base64.b64decode()`][base64.b64decode]
 instead of [`base64.encodebytes()`][base64.encodebytes] and [`base64.decodebytes()`][base64.decodebytes].
 
-These methods are considered legacy implementation. If you'd still like to use these legacy encoders/decoders,
-you can achieve this by creating a custom annotated type, like follows:
+These methods are considered legacy implementations. If you'd still like to use these legacy encoders/decoders,
+you can achieve this by creating a custom annotated type, as follows:
 ```python
 import base64
 from typing import Annotated, Literal
@@ -2682,7 +2682,7 @@ Note:
 `Base64Str` now uses [`base64.b64encode()`][base64.b64encode] and [`base64.b64decode()`][base64.b64decode]
 instead of [`base64.encodebytes()`][base64.encodebytes] and [`base64.decodebytes()`][base64.decodebytes].
 
-These methods are considered legacy implementation. See the documentation about the [`Base64Bytes`][pydantic.types.Base64Bytes] type
+These methods are considered legacy implementations. See the documentation about the [`Base64Bytes`][pydantic.types.Base64Bytes] type
 for more information on how to replicate the old behavior with the legacy encoders/decoders.
 ///
 

@@ -1388,7 +1388,7 @@ Standard library type: [`typing.TypedDict`][] (see also: the [typing specificati
 
 !!! note
     Because of runtime limitations, Pydantic will require using the [`TypedDict`][typing_extensions.TypedDict] type from
-    [`typing_extensions`][] when using Python 3.12 and lower.
+    [`typing_extensions`][] when using Python 3.11 and lower.
 
 [`TypedDict`][typing.TypedDict] declares a dictionary type that expects all of its instances to have a certain set of keys
  where each key is associated with a value of a consistent type.

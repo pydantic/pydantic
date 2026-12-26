@@ -876,7 +876,7 @@ def mod_ser(self, handler: SerializerFunctionWrapHandler): ...
 
 ## Multiple field serializers {#multiple-field-serializers}
 
-This error is raised when multiple `model_serializer` functions are defined for a field.
+This error is raised when multiple `field_serializer` functions are defined for a field.
 
 ```python
 from pydantic import BaseModel, PydanticUserError, field_serializer
@@ -1028,7 +1028,7 @@ This combination is not allowed.
 
 ## Incompatible `init` and `init_var` settings on `dataclass` field {#clashing-init-and-init-var}
 
-The `init=False` and `init_var=True` settings are mutually exclusive. Doing so results in the `PydanticUserError` shown in the example below.
+The `init=False` and `init_var=True` settings are mutually exclusive. Using both results in the `PydanticUserError` shown in the example below.
 
 ```python {test="skip"}
 from pydantic import Field
@@ -1221,7 +1221,7 @@ except PydanticUserError as exc_info:
 
 ## Overlapping unpacked [`TypedDict`][typing.TypedDict] fields and arguments {#overlapping-unpack-typed-dict}
 
-This error is raised when the typed dictionary used to type hint variadic keywords parameters has field names
+This error is raised when the typed dictionary used to type hint variadic keyword parameters has field names
 overlapping with other parameters (unless [positional only][positional-only_parameter]).
 
 For reference, see the [related specification section] and [PEP 692].
@@ -1251,7 +1251,7 @@ except PydanticUserError as exc_info:
 
 ## Invalid `Self` type {#invalid-self-type}
 
-Currently, [`Self`][typing.Self] can only be used to annotate a field of a class (specifically, subclasses of [`BaseModel`][pydantic.BaseModel], [`NamedTuple`][typing.NamedTuple], [`TypedDict`][typing.TypedDict], or dataclasses). Attempting to use [`Self`][typing.Self] in any other ways will raise this error.
+Currently, [`Self`][typing.Self] can only be used to annotate a field of a class (specifically, subclasses of [`BaseModel`][pydantic.BaseModel], [`NamedTuple`][typing.NamedTuple], [`TypedDict`][typing.TypedDict], or dataclasses). Attempting to use [`Self`][typing.Self] in any other way will raise this error.
 
 ```python
 from typing_extensions import Self

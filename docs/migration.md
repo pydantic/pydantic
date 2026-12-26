@@ -147,7 +147,7 @@ to help ease migration, but calling them will emit `DeprecationWarning`s.
 | `construct()`            | `model_construct()`      |
 | `copy()`                 | `model_copy()`           |
 | `dict()`                 | `model_dump()`           |
-| `json_schema()`          | `model_json_schema()`    |
+| `schema()`               | `model_json_schema()`    |
 | `json()`                 | `model_dump_json()`      |
 | `parse_obj()`            | `model_validate()`       |
 | `update_forward_refs()`  | `model_rebuild()`        |
@@ -505,7 +505,7 @@ these attributes, and performance-oriented changes in implementation, we have no
 
 In Pydantic V1 we made great efforts to preserve the types of all field inputs for generic collections when they were
 proper subtypes of the field annotations. For example, given the annotation `Mapping[str, int]` if you passed in a
-`collection.Counter()` you'd get a `collection.Counter()` as the value.
+`collections.Counter()` you'd get a `collections.Counter()` as the value.
 
 Supporting this behavior in V2 would have negative performance implications for the general case
 (we'd have to check types every time) and would add a lot of complexity to validation. Further, even in V1 this behavior
@@ -701,7 +701,7 @@ except ValidationError as e:
 
 Pydantic V1 used Python's regex library. Pydantic V2 uses the Rust [regex crate].
 This crate is not just a "Rust version of regular expressions", it's a completely different approach to regular expressions.
-In particular, it promises linear time searching of strings in exchange for dropping a couple of features (namely look arounds and backreferences).
+In particular, it promises linear time searching of strings in exchange for dropping a couple of features (namely lookarounds and backreferences).
 We believe this is a tradeoff worth making, in particular because Pydantic is used to validate untrusted input where ensuring things don't accidentally run in exponential time depending on the untrusted input is important.
 On the flipside, for anyone not using these features complex regex validation should be orders of magnitude faster because it's done in Rust and in linear time.
 

@@ -28,7 +28,7 @@ Any associated breaking changes in the V3 release will be introduced with care. 
 (e.g. [fixing configuration not following the MRO](https://github.com/pydantic/pydantic/issues/9992)), or changes that don't remove existing functionality or doesn't provide
 proper alternatives.
 
-In V3, it is expected to merged `pydantic-core` as an internal sub-module of Pydantic, meaning it won't be published as a standalone library anymore.
+In V3, it is expected to merge `pydantic-core` as an internal sub-module of Pydantic, meaning it won't be published as a standalone library anymore.
 
 ## Tagging conventions
 
