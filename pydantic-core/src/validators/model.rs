@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::pybacked::PyBackedStr;
-use pyo3::types::{PyDict, PySet, PyString, PyTuple, PyType};
+use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple, PyType};
 use pyo3::{BoundObject, IntoPyObjectExt, ffi};
 use pyo3::{intern, prelude::*};
 
@@ -138,11 +138,11 @@ impl Validator for ModelValidator {
             match input_as_python_instance(input, class) {
                 Some(x) => (Some(x), false, false),
                 None => {
-                    // if the model has a generic origin, we allow input data to be instances of the generic origin rather than the class,
-                    // as cases like isinstance(SomeModel[Int], SomeModel[Any]) fail the isinstance check, but are valid, we just have to enforce
-                    // that the data is revalidated, hence we set force_revalidate to true.
-                    // User-defined subclasses of the origin are different: they should keep their runtime type, but still
-                    // need to be checked against this parametrization (e.g. a `Model[int]` subclass is invalid for `Model[str]`).
+                    // If the model has a generic origin, allow instances of that origin even when
+                    // `isinstance(SomeModel[int](), SomeModel[Any])` is false. Parametrizations of
+                    // the origin still need revalidation so values can be coerced to this target.
+                    // User-defined subclasses keep their runtime type only when current values are
+                    // already strictly valid for this parametrization.
                     if let Some(generic_origin) = generic_origin_class {
                         match input_as_python_instance(input, generic_origin) {
                             Some(x) => {
@@ -165,11 +165,15 @@ impl Validator for ModelValidator {
                 let fields_set = py_input.getattr(intern!(py, DUNDER_FIELDS_SET_KEY))?;
                 let inner_input = self.instance_validation_input(py, py_input)?;
                 self.validate_construct(py, &inner_input, Some(&fields_set), state)
+            } else if validate_generic_subclass
+                && !self.generic_subclass_values_are_strictly_valid(py, py_input, state)?
+            {
+                // Lax validation would otherwise succeed while leaving uncoerced values on the
+                // original subclass instance. Fall back to the usual target reconstruction.
+                let fields_set = py_input.getattr(intern!(py, DUNDER_FIELDS_SET_KEY))?;
+                let inner_input = self.instance_validation_input(py, py_input)?;
+                self.validate_construct(py, &inner_input, Some(&fields_set), state)
             } else {
-                if validate_generic_subclass {
-                    let inner_input = self.instance_validation_input(py, py_input)?;
-                    self.validator.validate(py, &inner_input, state)?;
-                }
                 Ok(input.to_object(py)?.unbind())
             }
         } else {
@@ -243,6 +247,36 @@ impl Validator for ModelValidator {
 }
 
 impl ModelValidator {
+    /// Return true when a generic subclass instance can be preserved as-is.
+    ///
+    /// Current field values must already be strictly valid for this parametrization, and strict
+    /// validation must not coerce those values. Otherwise the caller falls back to reconstructing
+    /// the target class so lax coercion still happens.
+    fn generic_subclass_values_are_strictly_valid<'py>(
+        &self,
+        py: Python<'py>,
+        py_input: &Bound<'py, PyAny>,
+        state: &mut ValidationState<'_, 'py>,
+    ) -> ValResult<bool> {
+        let inner_input = self.instance_validation_input(py, py_input)?;
+        let mut strict_state = state.rebind_extra(|extra| extra.strict = Some(true));
+
+        if self.root_model {
+            match self.validator.validate(py, &inner_input, &mut strict_state) {
+                Ok(validated) => Ok(strictly_same(&inner_input, validated.bind(py))?),
+                Err(_) => Ok(false),
+            }
+        } else {
+            match self.validate_inner_fields(py, &inner_input, &mut strict_state) {
+                Ok((validated_dict, _, _)) => {
+                    let original_dict = py_input.getattr(intern!(py, DUNDER_DICT))?;
+                    Ok(model_fields_strictly_unchanged(&original_dict, &validated_dict)?)
+                }
+                Err(_) => Ok(false),
+            }
+        }
+    }
+
     /// Extract the payload used to revalidate an existing model instance.
     ///
     /// The instance `__dict__` is used so `from_attributes` does not apply.
@@ -383,9 +417,11 @@ impl ModelValidator {
     }
 }
 
-/// Returns true when `input` is an instance of the generic origin itself or of a parametrized
-/// subclass created for that origin (for example `Model[int]`). User-defined subclasses return false
-/// so validation can preserve their runtime type.
+/// Return true when `input` is an instance of the generic origin itself or of a parametrized
+/// subclass created for that origin (for example `Model[int]`).
+///
+/// User-defined subclasses return false so validation can preserve their runtime type when the
+/// current values are already valid for the target parametrization.
 pub(super) fn is_generic_origin_or_parametrization(
     input: &Bound<'_, PyAny>,
     generic_origin: &Bound<'_, PyType>,
@@ -413,6 +449,73 @@ pub(super) fn is_generic_origin_or_parametrization(
         }
         Err(err) => Err(err),
     }
+}
+
+/// Compare two Python values, requiring identical runtime types as well as equality.
+///
+/// This is stricter than Python `==`, so `1` and `1.0` are treated as different.
+fn strictly_same(left: &Bound<'_, PyAny>, right: &Bound<'_, PyAny>) -> PyResult<bool> {
+    if !left.get_type().is(right.get_type()) {
+        return Ok(false);
+    }
+
+    if let Ok(left_dict) = left.cast::<PyDict>() {
+        let right_dict = right.cast::<PyDict>()?;
+        if left_dict.len() != right_dict.len() {
+            return Ok(false);
+        }
+        for (key, left_value) in left_dict.iter() {
+            match right_dict.get_item(key)? {
+                Some(right_value) if strictly_same(&left_value, &right_value)? => {}
+                _ => return Ok(false),
+            }
+        }
+        return Ok(true);
+    }
+
+    if let Ok(left_list) = left.cast::<PyList>() {
+        let right_list = right.cast::<PyList>()?;
+        if left_list.len() != right_list.len() {
+            return Ok(false);
+        }
+        for (left_value, right_value) in left_list.iter().zip(right_list.iter()) {
+            if !strictly_same(&left_value, &right_value)? {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+
+    if let Ok(left_tuple) = left.cast::<PyTuple>() {
+        let right_tuple = right.cast::<PyTuple>()?;
+        if left_tuple.len() != right_tuple.len() {
+            return Ok(false);
+        }
+        for (left_value, right_value) in left_tuple.iter().zip(right_tuple.iter()) {
+            if !strictly_same(&left_value, &right_value)? {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+
+    left.eq(right)
+}
+
+/// Return true when every validated target field is unchanged from the original instance.
+fn model_fields_strictly_unchanged(
+    original_dict: &Bound<'_, PyAny>,
+    validated_dict: &Bound<'_, PyAny>,
+) -> PyResult<bool> {
+    let original_dict = original_dict.cast::<PyDict>()?;
+    let validated_dict = validated_dict.cast::<PyDict>()?;
+    for (key, validated_value) in validated_dict.iter() {
+        match original_dict.get_item(key)? {
+            Some(original_value) if strictly_same(&original_value, &validated_value)? => {}
+            _ => return Ok(false),
+        }
+    }
+    Ok(true)
 }
 
 /// based on the following but with the second argument of new_func set to an empty tuple as required

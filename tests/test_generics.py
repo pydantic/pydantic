@@ -48,6 +48,7 @@ from pydantic import (
     PositiveInt,
     PydanticSchemaGenerationError,
     PydanticUserError,
+    RootModel,
     TypeAdapter,
     ValidationError,
     ValidationInfo,
@@ -3458,3 +3459,95 @@ def test_generic_parametrization_coercion_against_any() -> None:
     preserved_any = HolderAny(item=IntModel(value=1))
     assert type(preserved_any.item) is IntModel
     assert preserved_any.item.label == 'int'
+
+
+def test_generic_subclass_lax_coercion_for_concrete_targets() -> None:
+    """https://github.com/pydantic/pydantic/issues/12128"""
+    T = TypeVar('T')
+
+    class X(BaseModel, Generic[T]):
+        value: T
+
+    class AnySub(X[Any]):
+        pass
+
+    class StrSub(X[str]):
+        pass
+
+    class IntSub(X[int]):
+        pass
+
+    class HolderInt(BaseModel):
+        item: X[int]
+
+    class HolderFloat(BaseModel):
+        item: X[float]
+
+    coerced_any = HolderInt(item=AnySub(value='1'))
+    assert type(coerced_any.item) is X[int]
+    assert coerced_any.item.value == 1
+    assert type(coerced_any.item.value) is int
+
+    coerced_str = HolderInt(item=StrSub(value='1'))
+    assert type(coerced_str.item) is X[int]
+    assert coerced_str.item.value == 1
+    assert type(coerced_str.item.value) is int
+
+    coerced_float = HolderFloat(item=IntSub(value=1))
+    assert type(coerced_float.item) is X[float]
+    assert coerced_float.item.value == 1.0
+    assert type(coerced_float.item.value) is float
+
+    preserved_int = HolderInt(item=AnySub(value=1))
+    assert type(preserved_int.item) is AnySub
+    assert preserved_int.item.value == 1
+    assert type(preserved_int.item.value) is int
+
+    class R(RootModel[T], Generic[T]):
+        pass
+
+    class RStr(R[str]):
+        pass
+
+    class HolderRoot(BaseModel):
+        item: R[int]
+
+    coerced_root = HolderRoot(item=RStr('123'))
+    assert type(coerced_root.item) is R[int]
+    assert coerced_root.item.root == 123
+    assert type(coerced_root.item.root) is int
+
+    preserved_root = HolderRoot(item=R[int](123))
+    assert type(preserved_root.item) is R[int]
+    assert preserved_root.item.root == 123
+
+
+def test_generic_subclass_strict_mode_and_preservation() -> None:
+    """https://github.com/pydantic/pydantic/issues/12128"""
+    T = TypeVar('T')
+
+    class X(BaseModel, Generic[T]):
+        value: T
+
+    class AnySub(X[Any]):
+        pass
+
+    class Y(X[str]):
+        pass
+
+    adapter_int = TypeAdapter(X[int])
+    adapter_any = TypeAdapter(X[Any])
+
+    already_valid = AnySub(value=1)
+    preserved = adapter_int.validate_python(already_valid, strict=True)
+    assert preserved is already_valid
+    assert type(preserved.value) is int
+
+    with pytest.raises(ValidationError) as exc_info:
+        adapter_int.validate_python(AnySub(value='1'), strict=True)
+    assert exc_info.value.errors(include_url=False)[0]['type'] == 'int_type'
+
+    subclass = Y(value='ok')
+    preserved_any = adapter_any.validate_python(subclass, strict=True)
+    assert preserved_any is subclass
+    assert type(preserved_any) is Y
