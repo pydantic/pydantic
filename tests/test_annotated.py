@@ -662,3 +662,47 @@ def test_decimal_constraints_after_annotation(
         with pytest.raises(ValidationError) as exc_info:
             ta.validate_python(Decimal(input_value))
         assert exc_info.value.errors()[0]['type'] == error_type
+
+
+def test_strict_after_function_validator_on_definition_ref() -> None:
+    from enum import Enum
+    from typing import TypedDict
+
+    from pydantic import WrapValidator
+
+    class Item(BaseModel):
+        id: int
+
+    class ItemTD(TypedDict):
+        id: int
+
+    class Color(Enum):
+        RED = 'red'
+
+    for validator in (
+        AfterValidator(lambda v: v),
+        BeforeValidator(lambda v: v),
+        WrapValidator(lambda v, h: h(v)),
+    ):
+        ta_model = TypeAdapter(Annotated[Item, validator, Field(strict=True)])
+        assert ta_model.core_schema['schema'].get('strict') is True
+        assert ta_model.validate_python(Item(id=1)) == Item(id=1)
+
+        # Unannotated model usage must remain non-strict:
+        assert TypeAdapter(Item).core_schema.get('strict') is not True
+
+        ta_td = TypeAdapter(Annotated[ItemTD, validator, Field(strict=True)])
+        assert ta_td.validate_python({'id': 1}) == {'id': 1}
+        assert ta_td.core_schema['schema'].get('strict') is True
+
+        ta_enum = TypeAdapter(Annotated[Color, validator, Field(strict=True)])
+        assert ta_enum.validate_python(Color.RED) is Color.RED
+        with pytest.raises(ValidationError):
+            ta_enum.validate_python('red')
+
+    # Nested function validators wrapping a definition-ref:
+    ta_nested = TypeAdapter(
+        Annotated[Item, AfterValidator(lambda v: v), BeforeValidator(lambda v: v), Field(strict=True)]
+    )
+    assert ta_nested.core_schema['schema']['schema'].get('strict') is True
+    assert ta_nested.validate_python(Item(id=2)) == Item(id=2)
