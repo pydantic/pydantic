@@ -31,7 +31,7 @@ from annotated_types import Interval
 from dirty_equals import HasRepr
 from pydantic_core import CoreSchema, SchemaSerializer, SchemaValidator, core_schema, to_jsonable_python
 from pydantic_core.core_schema import ValidatorFunctionWrapHandler
-from typing_extensions import TypeAliasType, TypedDict, deprecated
+from typing_extensions import NotRequired, Required, TypeAliasType, TypedDict, deprecated
 
 import pydantic
 from pydantic import (
@@ -6598,6 +6598,31 @@ def test_json_schema_serialization_defaults_required():
 
     assert 'required' not in model_schema
     assert sdr_model_schema['required'] == ['a']
+
+
+def test_json_schema_serialization_defaults_required_typed_dict() -> None:
+    """https://github.com/pydantic/pydantic/issues/14682"""
+
+    class TD(TypedDict):
+        a: int
+        b: NotRequired[int]
+        c: Annotated[int, Field(default=1)]
+
+    class PartialTD(TypedDict, total=False):
+        a: int
+        b: Required[int]
+        c: Annotated[int, Field(default=1)]
+
+    class Model(BaseModel):
+        model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+        td: TD
+        partial_td: PartialTD
+
+    defs = Model.model_json_schema(mode='serialization')['$defs']
+
+    assert defs['TD']['required'] == ['a', 'c']
+    assert defs['PartialTD']['required'] == ['b', 'c']
 
 
 def test_json_schema_mode_override():
