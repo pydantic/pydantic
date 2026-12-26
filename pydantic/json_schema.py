@@ -286,6 +286,10 @@ class GenerateJsonSchema:
         self.json_to_defs_refs: dict[JsonRef, DefsRef] = {}
 
         self.definitions: dict[DefsRef, JsonSchemaValue] = {}
+        # Core schemas for shared definitions, keyed by `CoreRef`. Definitions are generated when
+        # first referenced so the active mode and config, including `json_schema_mode_override`, apply.
+        self._core_schema_definitions: dict[CoreRef, CoreSchema] = {}
+        self._defs_being_generated: set[CoreModeRef] = set()
         self._config_wrapper_stack = _config.ConfigWrapperStack(_config.ConfigWrapper({}))
 
         self._mode: JsonSchemaMode = 'validation'
@@ -300,12 +304,8 @@ class GenerateJsonSchema:
 
         self._schema_type_to_method = self.build_schema_type_to_method()
 
-        # When we encounter definitions we need to try to build them immediately
-        # so that they are available schemas that reference them
-        # But it's possible that CoreSchema was never going to be used
-        # (e.g. because the CoreSchema that references short circuits is JSON schema generation without needing
-        #  the reference) so instead of failing altogether if we can't build a definition we
-        # store the error raised and re-throw it if we end up needing that def
+        # Shared definitions are generated when first referenced. If a definition cannot be
+        # represented in JSON Schema, store the error and re-raise it only if that definition is used.
         self._core_defs_invalid_for_json_schema: dict[DefsRef, PydanticInvalidForJsonSchema] = {}
 
         # This changes to True after generating a schema, to prevent issues caused by accidental reuse
@@ -463,19 +463,30 @@ class GenerateJsonSchema:
                 return self._generate_inner(schema)
         return self._generate_inner(schema)
 
-    def _generate_inner(self, schema: CoreSchemaOrField) -> JsonSchemaValue:  # noqa: C901
-        """TODO: the nested function definitions here seem like bad practice, I'd like to unpack these
-        in a future PR. It'd be great if we could shorten the call stack a bit for JSON schema generation,
-        and I think there's potential for that here.
-        """
+    def _generate_inner(self, schema: CoreSchemaOrField) -> JsonSchemaValue:
         # If a schema with the same CoreRef has been handled, just return a reference to it
         # Note that this assumes that it will _never_ be the case that the same CoreRef is used
         # on types that should have different JSON schemas
+        generating_core_mode_ref: CoreModeRef | None = None
         if 'ref' in schema:
             core_ref = CoreRef(schema['ref'])  # type: ignore[typeddict-item]
             core_mode_ref = (core_ref, self.mode)
             if core_mode_ref in self.core_to_defs_refs and self.core_to_defs_refs[core_mode_ref] in self.definitions:
                 return {'$ref': self.core_to_json_refs[core_mode_ref]}
+            generating_core_mode_ref = core_mode_ref
+            self._defs_being_generated.add(core_mode_ref)
+
+        try:
+            return self._generate_inner_schema(schema)
+        finally:
+            if generating_core_mode_ref is not None:
+                self._defs_being_generated.discard(generating_core_mode_ref)
+
+    def _generate_inner_schema(self, schema: CoreSchemaOrField) -> JsonSchemaValue:  # noqa: C901
+        """TODO: the nested function definitions here seem like bad practice, I'd like to unpack these
+        in a future PR. It'd be great if we could shorten the call stack a bit for JSON schema generation,
+        and I think there's potential for that here.
+        """
 
         def populate_defs(core_schema: CoreSchema, json_schema: JsonSchemaValue) -> JsonSchemaValue:
             if 'ref' in core_schema:
@@ -2353,13 +2364,11 @@ class GenerateJsonSchema:
         Returns:
             The generated JSON schema.
         """
+        # Record the core schemas and generate them when a reference is resolved. Generating
+        # definitions up front would bake in the mode (and config) active *before* a surrounding
+        # model applies `json_schema_mode_override`, which leaves later references dangling.
         for definition in schema['definitions']:
-            try:
-                self.generate_inner(definition)
-            except PydanticInvalidForJsonSchema as e:  # noqa: PERF203
-                core_ref: CoreRef = CoreRef(definition['ref'])  # type: ignore
-                self._core_defs_invalid_for_json_schema[self.get_defs_ref((core_ref, self.mode))] = e
-                continue
+            self._core_schema_definitions[CoreRef(definition['ref'])] = definition  # type: ignore[typeddict-item]
         return self.generate_inner(schema['schema'])
 
     def definition_ref_schema(self, schema: core_schema.DefinitionReferenceSchema) -> JsonSchemaValue:
@@ -2372,8 +2381,52 @@ class GenerateJsonSchema:
             The generated JSON schema.
         """
         core_ref = CoreRef(schema['schema_ref'])
-        _, ref_json_schema = self.get_cache_defs_ref_schema(core_ref)
+        mode = self._get_definition_ref_mode(core_ref)
+        self._ensure_definition_generated(core_ref, mode)
+        _, ref_json_schema = self.get_cache_defs_ref_schema(core_ref, mode=mode)
         return ref_json_schema
+
+    def _get_definition_ref_mode(self, core_ref: CoreRef) -> JsonSchemaMode:
+        """Return the JSON Schema mode that should be used for a definition reference.
+
+        Class schemas honor their own `json_schema_mode_override`. Other definitions, including
+        `TypeAliasType` schemas, use the mode currently in effect.
+        """
+        definition = self._core_schema_definitions.get(core_ref)
+        if definition is not None and definition['type'] in ('model', 'dataclass', 'typed-dict'):
+            config = _get_class_config(
+                cast(
+                    'core_schema.ModelSchema | core_schema.DataclassSchema | core_schema.TypedDictSchema',
+                    definition,
+                )
+            )
+            if config is not None:
+                override = config.get('json_schema_mode_override')
+                if override is not None:
+                    return override
+        return self.mode
+
+    def _ensure_definition_generated(self, core_ref: CoreRef, mode: JsonSchemaMode) -> None:
+        """Generate a shared definition for `mode` if a reference needs it and it is still missing."""
+        core_mode_ref: CoreModeRef = (core_ref, mode)
+        defs_ref = self.core_to_defs_refs.get(core_mode_ref)
+        if defs_ref is not None and (
+            defs_ref in self.definitions or defs_ref in self._core_defs_invalid_for_json_schema
+        ):
+            return
+        if core_mode_ref in self._defs_being_generated:
+            return
+        definition = self._core_schema_definitions.get(core_ref)
+        if definition is None:
+            return
+
+        # Reserve the cache entry before generating the body so recursive references can resolve:
+        self.get_cache_defs_ref_schema(core_ref, mode=mode)
+        try:
+            self.generate_inner(definition)
+        except PydanticInvalidForJsonSchema as e:
+            defs_ref = self.core_to_defs_refs.get(core_mode_ref, self.get_defs_ref(core_mode_ref))
+            self._core_defs_invalid_for_json_schema[defs_ref] = e
 
     def ser_schema(
         self, schema: core_schema.SerSchema | core_schema.IncExSeqSerSchema | core_schema.IncExDictSerSchema
@@ -2525,17 +2578,20 @@ class GenerateJsonSchema:
 
         return module_qualname_occurrence_mode
 
-    def get_cache_defs_ref_schema(self, core_ref: CoreRef) -> tuple[DefsRef, JsonSchemaValue]:
+    def get_cache_defs_ref_schema(
+        self, core_ref: CoreRef, mode: JsonSchemaMode | None = None
+    ) -> tuple[DefsRef, JsonSchemaValue]:
         """This method wraps the get_defs_ref method with some cache-lookup/population logic,
         and returns both the produced defs_ref and the JSON schema that will refer to the right definition.
 
         Args:
             core_ref: The core reference to get the definitions reference for.
+            mode: The JSON Schema mode to use for the cache lookup. Defaults to the current mode.
 
         Returns:
             A tuple of the definitions reference and the JSON schema that will refer to it.
         """
-        core_mode_ref = (core_ref, self.mode)
+        core_mode_ref = (core_ref, self.mode if mode is None else mode)
         maybe_defs_ref = self.core_to_defs_refs.get(core_mode_ref)
         if maybe_defs_ref is not None:
             json_ref = self.core_to_json_refs[core_mode_ref]

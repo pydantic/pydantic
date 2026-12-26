@@ -6527,6 +6527,208 @@ def test_json_schema_mode_override():
     assert SerializationModel.model_json_schema(mode='validation') == Model.model_json_schema(mode='serialization')
 
 
+@pytest.mark.parametrize('mode', ['validation', 'serialization'])
+def test_shared_type_alias_json_schema_mode_override(mode: JsonSchemaMode) -> None:
+    """https://github.com/pydantic/pydantic/issues/12057"""
+    ObjectId = TypeAliasType('ObjectId', UUID4)
+
+    class Model(BaseModel):
+        model_config = ConfigDict(title='Model')
+
+        object1_id: ObjectId
+        object2_id: ObjectId
+
+    class OverrideModel(BaseModel):
+        model_config = ConfigDict(json_schema_mode_override=mode, title='Model')
+
+        object1_id: ObjectId
+        object2_id: ObjectId
+
+    opposite_mode: JsonSchemaMode = 'serialization' if mode == 'validation' else 'validation'
+    expected = Model.model_json_schema(mode=mode)
+
+    assert OverrideModel.model_json_schema() == expected
+    assert OverrideModel.model_json_schema(mode=opposite_mode) == expected
+    assert TypeAdapter(OverrideModel).json_schema(mode=opposite_mode) == expected
+
+
+@pytest.mark.parametrize('mode', ['validation', 'serialization'])
+def test_shared_type_alias_json_schema_without_mode_override(mode: JsonSchemaMode) -> None:
+    """https://github.com/pydantic/pydantic/issues/12057"""
+    ObjectId = TypeAliasType('ObjectId', UUID4)
+
+    class Model(BaseModel):
+        object1_id: ObjectId
+        object2_id: ObjectId
+
+    schema = Model.model_json_schema(mode=mode)
+    assert schema['properties']['object1_id'] == {'$ref': '#/$defs/ObjectId'}
+    assert schema['properties']['object2_id'] == {'$ref': '#/$defs/ObjectId'}
+    assert schema['$defs']['ObjectId'] == {'type': 'string', 'format': 'uuid4'}
+
+
+def test_shared_type_alias_serialization_schema_differs_by_mode() -> None:
+    """https://github.com/pydantic/pydantic/issues/12057"""
+    SerInt = TypeAliasType('SerInt', Annotated[int, PlainSerializer(lambda v: str(v), return_type=str)])
+
+    class Model(BaseModel):
+        model_config = ConfigDict(title='Model')
+
+        a: SerInt
+        b: SerInt
+
+    class SerializationModel(BaseModel):
+        model_config = ConfigDict(json_schema_mode_override='serialization', title='Model')
+
+        a: SerInt
+        b: SerInt
+
+    class ValidationModel(BaseModel):
+        model_config = ConfigDict(json_schema_mode_override='validation', title='Model')
+
+        a: SerInt
+        b: SerInt
+
+    assert SerializationModel.model_json_schema() == Model.model_json_schema(mode='serialization')
+    assert SerializationModel.model_json_schema()['$defs']['SerInt'] == {'type': 'string'}
+    assert ValidationModel.model_json_schema(mode='serialization') == Model.model_json_schema(mode='validation')
+    assert ValidationModel.model_json_schema()['$defs']['SerInt'] == {'type': 'integer'}
+
+
+def test_shared_recursive_type_alias_json_schema_mode_override() -> None:
+    """https://github.com/pydantic/pydantic/issues/12057"""
+    JsonValue = TypeAliasType('JsonValue', list['JsonValue'] | dict[str, 'JsonValue'] | str | int | float | bool | None)
+
+    class Model(BaseModel):
+        model_config = ConfigDict(title='Model')
+
+        a: JsonValue
+        b: JsonValue
+
+    class SerializationModel(BaseModel):
+        model_config = ConfigDict(json_schema_mode_override='serialization', title='Model')
+
+        a: JsonValue
+        b: JsonValue
+
+    class ValidationModel(BaseModel):
+        model_config = ConfigDict(json_schema_mode_override='validation', title='Model')
+
+        a: JsonValue
+        b: JsonValue
+
+    assert SerializationModel.model_json_schema() == Model.model_json_schema(mode='serialization')
+    assert ValidationModel.model_json_schema(mode='serialization') == Model.model_json_schema(mode='validation')
+
+
+def test_shared_generic_type_alias_json_schema_mode_override() -> None:
+    """https://github.com/pydantic/pydantic/issues/12057"""
+    MyList = TypeAliasType('MyList', list[T], type_params=(T,))
+
+    class Model(BaseModel):
+        model_config = ConfigDict(title='Model')
+
+        a: MyList[int]
+        b: MyList[int]
+
+    class SerializationModel(BaseModel):
+        model_config = ConfigDict(json_schema_mode_override='serialization', title='Model')
+
+        a: MyList[int]
+        b: MyList[int]
+
+    class ValidationModel(BaseModel):
+        model_config = ConfigDict(json_schema_mode_override='validation', title='Model')
+
+        a: MyList[int]
+        b: MyList[int]
+
+    assert SerializationModel.model_json_schema() == Model.model_json_schema(mode='serialization')
+    assert ValidationModel.model_json_schema(mode='serialization') == Model.model_json_schema(mode='validation')
+    assert SerializationModel.model_json_schema()['$defs']['MyList_int_'] == {
+        'type': 'array',
+        'items': {'type': 'integer'},
+    }
+
+
+def test_shared_type_alias_json_schema_mode_override_non_default_config() -> None:
+    """https://github.com/pydantic/pydantic/issues/12057"""
+    BytesAlias = TypeAliasType('BytesAlias', bytes)
+
+    class SerializationModel(BaseModel):
+        model_config = ConfigDict(
+            json_schema_mode_override='serialization', ser_json_bytes='base64', val_json_bytes='base64'
+        )
+
+        a: BytesAlias
+        b: BytesAlias
+
+    class ValidationModel(BaseModel):
+        model_config = ConfigDict(
+            json_schema_mode_override='validation', ser_json_bytes='base64', val_json_bytes='base64'
+        )
+
+        a: BytesAlias
+        b: BytesAlias
+
+    serialization_schema = SerializationModel.model_json_schema()
+    validation_schema = ValidationModel.model_json_schema(mode='serialization')
+
+    assert serialization_schema == SerializationModel.model_json_schema(mode='serialization')
+    assert validation_schema == ValidationModel.model_json_schema(mode='validation')
+    assert serialization_schema['properties']['a'] == {'$ref': '#/$defs/BytesAlias'}
+    assert serialization_schema['properties']['b'] == {'$ref': '#/$defs/BytesAlias'}
+    assert validation_schema['properties']['a'] == {'$ref': '#/$defs/BytesAlias'}
+    assert validation_schema['properties']['b'] == {'$ref': '#/$defs/BytesAlias'}
+    assert serialization_schema['$defs']['BytesAlias']['type'] == 'string'
+    assert validation_schema['$defs']['BytesAlias']['type'] == 'string'
+
+    ref_template = '#/components/schemas/{model}'
+    custom_ref_schema = SerializationModel.model_json_schema(ref_template=ref_template)
+    assert custom_ref_schema['properties']['a'] == {'$ref': '#/components/schemas/BytesAlias'}
+    assert custom_ref_schema['properties']['b'] == {'$ref': '#/components/schemas/BytesAlias'}
+    assert custom_ref_schema['$defs']['BytesAlias'] == serialization_schema['$defs']['BytesAlias']
+
+
+def test_shared_type_alias_json_schema_mode_override_nested_models() -> None:
+    """https://github.com/pydantic/pydantic/issues/12057"""
+    ObjectId = TypeAliasType('ObjectId', UUID4)
+
+    class Inner(BaseModel):
+        model_config = ConfigDict(json_schema_mode_override='serialization')
+
+        object1_id: ObjectId
+        object2_id: ObjectId
+
+    class Outer(BaseModel):
+        inner: Inner
+        other: Inner
+
+    schema = Outer.model_json_schema()
+    inner_schema = Inner.model_json_schema()
+    assert schema['$defs']['Inner'] == {k: v for k, v in inner_schema.items() if k != '$defs'}
+    assert schema['$defs']['ObjectId'] == {'type': 'string', 'format': 'uuid4'}
+    assert schema['properties']['inner'] == {'$ref': '#/$defs/Inner'}
+    assert schema['properties']['other'] == {'$ref': '#/$defs/Inner'}
+
+
+def test_shared_type_alias_models_json_schema_mode_override() -> None:
+    """https://github.com/pydantic/pydantic/issues/12057"""
+    ObjectId = TypeAliasType('ObjectId', UUID4)
+
+    class Model(BaseModel):
+        model_config = ConfigDict(json_schema_mode_override='serialization')
+
+        object1_id: ObjectId
+        object2_id: ObjectId
+
+    mapping, schema = models_json_schema([(Model, 'validation')])
+    assert mapping[(Model, 'validation')] == {'$ref': '#/$defs/Model'}
+    assert schema['$defs']['Model']['properties']['object1_id'] == {'$ref': '#/$defs/ObjectId'}
+    assert schema['$defs']['Model']['properties']['object2_id'] == {'$ref': '#/$defs/ObjectId'}
+    assert schema['$defs']['ObjectId'] == {'type': 'string', 'format': 'uuid4'}
+
+
 @pytest.mark.parametrize('reverse', [False, True])
 def test_json_schema_mode_override_nested_cache_key(reverse: bool) -> None:
     """https://github.com/pydantic/pydantic/issues/13971"""
