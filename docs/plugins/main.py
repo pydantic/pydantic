@@ -155,48 +155,184 @@ MIN_MINOR_VERSION = 11
 MAX_MINOR_VERSION = 15
 
 
+_ANNOTATION_COMMENT_RE = re.compile(r'#\s*\(\d+\)!')
+_FENCE_OPEN_RE = re.compile(r'^(?P<indent>[ \t]*)(?P<fence>`{3,})(?P<info>[ \t]*py[^\n]*)\n?$')
+_LIST_ITEM_RE = re.compile(r'^(?P<indent>[ \t]*)\d+\.[ \t]+')
+
+
+def _extract_annotation_block(lines: list[str], start_idx: int, base_indent: str) -> tuple[str, int]:
+    """
+    Starting at `start_idx` (immediately after a closing code fence), extract any trailing
+    whitespace followed by a Markdown ordered list of MkDocs code annotations (`1. ...`),
+    including multi-line items, blank lines between items, and indented continuation blocks.
+    Returns `(annotation_text, next_line_index)`.
+    """
+    n = len(lines)
+    idx = start_idx
+
+    while idx < n and lines[idx].strip() == '':
+        idx += 1
+
+    if idx >= n:
+        return '', start_idx
+
+    first_item = _LIST_ITEM_RE.match(lines[idx])
+    if not first_item or len(first_item.group('indent')) < len(base_indent):
+        return '', start_idx
+
+    list_indent_len = len(first_item.group('indent'))
+    last_content_idx = idx
+
+    while idx < n:
+        line = lines[idx]
+        if line.strip() == '':
+            idx += 1
+            continue
+
+        item_match = _LIST_ITEM_RE.match(line)
+        line_indent_len = len(line) - len(line.lstrip(' \t'))
+
+        if item_match and len(item_match.group('indent')) == list_indent_len:
+            last_content_idx = idx
+            idx += 1
+        elif line_indent_len > list_indent_len:
+            last_content_idx = idx
+            idx += 1
+        elif line_indent_len == list_indent_len and idx > 0 and lines[idx - 1].strip() != '':
+            last_content_idx = idx
+            idx += 1
+        else:
+            break
+
+    end_idx = last_content_idx + 1
+    while end_idx < n and lines[end_idx].strip() == '':
+        end_idx += 1
+
+    return ''.join(lines[start_idx:end_idx]), end_idx
+
+
+def _upgrade_code_preserving_annotations(code: str, min_version: int) -> str:
+    upgraded = pyupgrade_main._fix_plugins(
+        code,
+        settings=pyupgrade_main.Settings(
+            min_version=(3, min_version),
+            keep_percent_format=True,
+            keep_mock=False,
+            keep_runtime_typing=True,
+        ),
+    )
+    if _ANNOTATION_COMMENT_RE.search(upgraded):
+        lines = upgraded.splitlines(keepends=True)
+        annotated_lines = {i: line for i, line in enumerate(lines) if _ANNOTATION_COMMENT_RE.search(line)}
+        cleaned = _upgrade_code(code, min_version)
+        if all(
+            _ANNOTATION_COMMENT_RE.search(line).group(0) in cleaned  # type: ignore[union-attr]
+            for line in annotated_lines.values()
+        ):
+            return cleaned
+        return upgraded
+    return _upgrade_code(code, min_version)
+
+
 def upgrade_python(markdown: str) -> str:
     """
     Apply pyupgrade to all Python code blocks, unless explicitly skipped, create a tab for each version.
     """
+    lines = markdown.splitlines(keepends=True)
+    result: list[str] = []
+    idx = 0
+    n = len(lines)
 
-    def add_tabs(match: re.Match[str]) -> str:
-        prefix = match.group(1)
-        if 'upgrade="skip"' in prefix:
-            return match.group(0)
+    while idx < n:
+        open_match = _FENCE_OPEN_RE.match(lines[idx])
+        if not open_match:
+            result.append(lines[idx])
+            idx += 1
+            continue
+
+        base_indent = open_match.group('indent')
+        fence = open_match.group('fence')
+        info = open_match.group('info')
+        prefix = f'{fence}{info}'
+        close_fence_re = re.compile(rf'^{re.escape(base_indent)}{re.escape(fence)}[ \t]*\n?$')
+
+        code_start = idx + 1
+        close_idx = code_start
+        while close_idx < n and not close_fence_re.match(lines[close_idx]):
+            close_idx += 1
+
+        if close_idx >= n:
+            result.append(lines[idx])
+            idx += 1
+            continue
+
+        closing_line = lines[close_idx]
+        raw_code_lines = lines[code_start:close_idx]
+        if base_indent:
+            dedented_lines = [
+                line[len(base_indent) :] if line.startswith(base_indent) else line for line in raw_code_lines
+            ]
+        else:
+            dedented_lines = raw_code_lines
+        py_code = ''.join(dedented_lines)
+
+        annotations, next_idx = _extract_annotation_block(lines, close_idx + 1, base_indent)
+        if annotations and base_indent:
+            dedented_ann_lines = [
+                line[len(base_indent) :] if line.startswith(base_indent) else line
+                for line in annotations.splitlines(keepends=True)
+            ]
+            annotations_dedented = ''.join(dedented_ann_lines)
+        else:
+            annotations_dedented = annotations
+
+        original_block = ''.join(lines[idx:next_idx])
+
+        if 'upgrade="skip"' in prefix or not py_code.strip():
+            result.append(original_block)
+            idx = next_idx
+            continue
 
         if m := re.search(r'requires="3.(\d+)"', prefix):
             min_minor_version = int(m.group(1))
         else:
             min_minor_version = MIN_MINOR_VERSION
 
-        py_code = match.group(2)
-        numbers = match.group(3)
-        # import devtools
-        # devtools.debug(numbers)
-        output = []
+        output: list[str] = []
         last_code = py_code
         for minor_version in range(min_minor_version, MAX_MINOR_VERSION + 1):
             if minor_version == min_minor_version:
                 tab_code = py_code
             else:
-                tab_code = _upgrade_code(py_code, minor_version)
+                tab_code = _upgrade_code_preserving_annotations(py_code, minor_version)
                 if tab_code == last_code:
                     continue
                 last_code = tab_code
 
-            content = indent(f'{prefix}\n{tab_code}```{numbers}', ' ' * 4)
-            output.append(f'=== "Python 3.{minor_version} and above"\n\n{content}')
+            if not tab_code.endswith('\n'):
+                tab_code += '\n'
 
-        if len(output) == 1:
-            return match.group(0)
+            closing_fence = closing_line.strip()
+            block_text = f'{prefix}\n{tab_code}{closing_fence}\n{annotations_dedented}'.rstrip('\n')
+            content = indent(block_text, ' ' * 4)
+            tab_block = f'=== "Python 3.{minor_version} and above"\n\n{content}'
+            if base_indent:
+                tab_block = indent(tab_block, base_indent)
+            output.append(tab_block)
+
+        if len(output) <= 1:
+            result.append(original_block)
         else:
-            return '\n\n'.join(output)
+            trailing_newlines = ''
+            if original_block.endswith('\n\n'):
+                trailing_newlines = '\n\n'
+            elif original_block.endswith('\n'):
+                trailing_newlines = '\n'
+            result.append('\n\n'.join(output) + trailing_newlines)
 
-    # Note: we should move away from this regex approach. It does not handle edge cases (indented code blocks inside
-    # other blocks, etc) and can lead to bugs in the rendering of annotations. Edit with care and make sure the rendered
-    # documentation does not break:
-    return re.sub(r'(``` *py.*?)\n(.+?)^```(\s+(?:^\d+\. (?:[^\n][\n]?)+\n?)*)', add_tabs, markdown, flags=re.M | re.S)
+        idx = next_idx
+
+    return ''.join(result)
 
 
 def _upgrade_code(code: str, min_version: int) -> str:
