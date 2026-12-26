@@ -2376,6 +2376,16 @@ class GenerateSchema:
                 schema['schema'] = inner
             return schema
 
+        if schema['type'] in {'function-before', 'function-wrap', 'function-after'}:
+            from ..types import Strict
+
+            if isinstance(metadata, Strict):
+                # Recurse through _apply_single_annotation so inner definition-ref schemas
+                # are resolved and copied with a unique ref before applying strict.
+                schema = schema.copy()
+                schema['schema'] = self._apply_single_annotation(schema['schema'], metadata)  # type: ignore[typeddict-item]
+                return schema
+
         original_schema = schema
         ref = schema.get('ref')
         if ref is not None:
