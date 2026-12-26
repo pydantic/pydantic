@@ -35,7 +35,7 @@ User(id=42, name='John Doe', signup_ts=datetime.datetime(2032, 6, 21, 12, 0))
 
 Similarities between Pydantic dataclasses and models include support for:
 
-* [Configuration](#dataclass-config) support (note that dataclasses doesn't support the `model_config` attribute as with Pydantic models)
+* [Configuration](#dataclass-config) support (note that dataclasses don't support the `model_config` attribute as with Pydantic models)
 * [Nested](./models.md#nested-models) classes
 * Arguments used to instantiate the dataclass are also [copied](./models.md#attribute-copies).
 
@@ -111,7 +111,7 @@ Some differences between Pydantic dataclasses and models include:
 
     Instead, you can wrap the `Foo[int]` parameterized class with a [`TypeAdapter`][pydantic.type_adapter.TypeAdapter].
 
-You can use both the Pydantic's [`Field()`][pydantic.Field] and the stdlib's [`field()`][dataclasses.field] functions:
+You can use both Pydantic's [`Field()`][pydantic.Field] and the stdlib's [`field()`][dataclasses.field] functions:
 
 ```python
 import dataclasses

@@ -19,7 +19,7 @@ class Model(BaseModel):
 
 !!! note
     Even though `name` is assigned a value, it is still required and has no default value. If you want
-    to emphasize on the fact that a value must be provided, you can use the [ellipsis][Ellipsis]:
+    to emphasize the fact that a value must be provided, you can use the [ellipsis][Ellipsis]:
 
     ```python {lint="skip" test="skip"}
     class Model(BaseModel):
@@ -78,7 +78,7 @@ assignment form instead.
         # Invalid: [-1, 2]
     ```
 
-    Be careful not mixing *field* and *type* metadata:
+    Be careful not to mix *field* and *type* metadata:
 
     ```python {test="skip" lint="skip"}
     class Model(BaseModel):
@@ -86,7 +86,7 @@ assignment form instead.
         field_ok: Annotated[int | None, Field(deprecated=True)] = None  # (2)!
     ```
 
-      1. The [`Field()`][pydantic.fields.Field] function is applied to `int` type, hence the
+      1. The [`Field()`][pydantic.fields.Field] function is applied to the `int` type, hence the
          `deprecated` flag won't have any effect. While this may be confusing given that the name of
          the [`Field()`][pydantic.fields.Field] function would imply it should apply to the field,
          the API was designed when this function was the only way to provide metadata. You can
@@ -281,7 +281,7 @@ print(user.model_dump(by_alias=True))  # (2)!
     You can also use [`ConfigDict.serialize_by_alias`][pydantic.config.ConfigDict.serialize_by_alias] to
     configure this behavior at the model level.
 
-    When `by_alias=True`, the alias `'username'` used during serialization.
+    When `by_alias=True`, the alias `'username'` is used during serialization.
 
 If you want to use an alias *only* for validation, you can use the `validation_alias` parameter:
 

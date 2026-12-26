@@ -77,7 +77,7 @@ print(m.model_dump(by_alias=True))
 #> {'banana': 3.14, 'foo_alias': 'hello', 'bar': {'whatever': (1, 2)}}
 ```
 
-Notice that the value of `whatever` was dumped as tuple, which isn't a known JSON type. The `mode` argument can be set to `'json'`
+Notice that the value of `whatever` was dumped as a tuple, which isn't a known JSON type. The `mode` argument can be set to `'json'`
 to ensure JSON-compatible types are used:
 
 ```python {group="python-dump"}
@@ -182,7 +182,7 @@ print(dict(m))
 ```
 
 !!! note
-    [Root models](models.md#rootmodel-and-custom-root-types) *does* get converted to a dictionary with the key `'root'`.
+    [Root models](models.md#rootmodel-and-custom-root-types) *do* get converted to a dictionary with the key `'root'`.
 
 <!-- old anchor added for backwards compatibility -->
 <!-- markdownlint-disable-next-line no-empty-links -->
@@ -492,7 +492,7 @@ As with [field serializers](#field-serializers), **two** different types of mode
 
 ## Serialization info
 
-Both the field and model serializers callables (in all modes) can optionally take an extra `info` argument,
+Both the field and model serializer callables (in all modes) can optionally take an extra `info` argument,
 providing useful extra information, such as:
 
 * [user defined context](#serialization-context)
@@ -619,7 +619,7 @@ applies to Pydantic models and Pydantic dataclasses.
 ///
 
 Polymorphic serialization is the behavior of serializing a model (or [Pydantic dataclass](./dataclasses.md)) instance
-according to the serialization schema of such instance, rather that the schema of the class used as the type.
+according to the serialization schema of such instance, rather than the schema of the class used as the type.
 This will expose all the data defined on the subclass in the serialized payload.
 
 This behavior can be configured in the following ways:
@@ -636,7 +636,7 @@ This behavior can be configured in the following ways:
     to as duck-typed serialization. This was a misnomer; it did not function like
     [duck typing](https://en.wikipedia.org/wiki/Duck_typing) in the conventional programming language sense.
 
-!!! warning Polymorphic serialization of standard library dataclasses
+!!! warning "Polymorphic serialization of standard library dataclasses"
     Polymorphic serialization is only supported for Pydantic models and [Pydantic dataclasses](./dataclasses.md).
     When using [standard library dataclasses][dataclasses], polymorphic serialization is *not* supported,
     even if the dataclass is a subclass of a Pydantic dataclass. This may be fixed in a future Pydantic release.
@@ -872,7 +872,7 @@ print(t.model_dump(include={'id': True, 'user': {'id'}}))
 
 Note that using `False` to *include* a field in `exclude` (or to *exclude* a field in `include`) is not supported.
 
-It is also possible to exclude or include specific items from sequence and dictionaries:
+It is also possible to exclude or include specific items from sequences and dictionaries:
 
 ```python {group="advanced-include-exclude"}
 from pydantic import BaseModel

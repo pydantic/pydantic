@@ -12,7 +12,7 @@ We also encourage you to read through existing feedback and add your thoughts to
 
 ## Pipeline API
 
-Pydantic v2.8.0 introduced an experimental "pipeline" API that allows composing of parsing (validation), constraints and transformations in a more type-safe manner than existing APIs. This API is subject to change or removal, we are looking for feedback and suggestions before making it a permanent part of Pydantic.
+Pydantic v2.8.0 introduced an experimental "pipeline" API that allows composing parsing (validation), constraints and transformations in a more type-safe manner than existing APIs. This API is subject to change or removal, we are looking for feedback and suggestions before making it a permanent part of Pydantic.
 
 ??? api "API Documentation"
     [`pydantic.experimental.pipeline`][pydantic.experimental.pipeline]<br>
@@ -245,7 +245,7 @@ print(v)
 #> [{'a': 1, 'b': 1.0, 'c': 'abcdefg'}]
 ```
 
-1. The TypedDict `Foobar` has three field, but only `a` is required, that means that a valid instance of `Foobar` can be created even if the `b` and `c` fields are missing.
+1. The TypedDict `Foobar` has three fields, but only `a` is required, that means that a valid instance of `Foobar` can be created even if the `b` and `c` fields are missing.
 2. Parsing JSON, the input is valid JSON up to the point where the string is truncated.
 3. In this case truncation of the input means the value of `c` (`abcd`) is invalid as input to `c` field, hence it's omitted.
 4. The `a` field is required, so validation on the only item in the list fails and is dropped.
@@ -275,8 +275,8 @@ For example:
 
 * if a string has a constraint `MinLen(5)`, when you only see part of the input, validation might fail because part of the string is missing (e.g. `{"name": "Sam` instead of `{"name": "Samuel"}`)
 * if an `int` field has a constraint `Ge(10)`, when you only see part of the input, validation might fail because the number is too small (e.g. `1` instead of `10`)
-* if a `TypedDict` field has 3 required fields, but the partial input only has two of the fields, validation would fail because some field are missing
-* etc. etc. — there are lost more cases like this
+* if a `TypedDict` field has 3 required fields, but the partial input only has two of the fields, validation would fail because some fields are missing
+* etc. etc. — there are lots more cases like this
 
 The point is that if you only see part of some valid input data, validation errors can often occur in the last element of a sequence or last value of mapping.
 
@@ -318,13 +318,13 @@ Right now only a subset of collection validators know how to handle partial vali
 * `set`
 * `frozenset`
 * `dict` (as in `dict[X, Y]`)
-* `TypedDict` — only non-required fields may be missing, e.g. via [`NotRequired`][typing.NotRequired] or [`total=False`][typing.TypedDict.__total__])
+* `TypedDict` — only non-required fields may be missing, e.g. via [`NotRequired`][typing.NotRequired] or [`total=False`][typing.TypedDict.__total__]
 
 While you can use `experimental_allow_partial` while validating against types that include other collection validators, those types will be validated "all or nothing", and partial validation will not work on more nested types.
 
 E.g. in the [above](#2-ignore-errors-in-last) example partial validation works although the second item in the list is dropped completely since `BaseModel` doesn't (yet) support partial validation.
 
-But partial validation won't work at all in the follow example because `BaseModel` doesn't support partial validation so it doesn't forward the `allow_partial` instruction down to the list validator in `b`:
+But partial validation won't work at all in the following example because `BaseModel` doesn't support partial validation so it doesn't forward the `allow_partial` instruction down to the list validator in `b`:
 
 ```python
 from typing import Annotated
