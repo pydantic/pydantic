@@ -2363,6 +2363,7 @@ class GenerateSchema:
 
         if schema['type'] == 'nullable':
             # for nullable schemas, metadata is automatically applied to the inner schema
+            schema = schema.copy()
             inner = schema.get('schema', core_schema.any_schema())
             inner = self._apply_single_annotation(inner, metadata)
             if inner:
@@ -2371,6 +2372,7 @@ class GenerateSchema:
 
         if schema['type'] == 'missing-sentinel' and (inner := schema.get('schema')) is not None:
             # Same behavior as for nullable schemas: metadata is automatically applied to the inner schema
+            schema = schema.copy()
             inner = self._apply_single_annotation(inner, metadata)
             if inner:
                 schema['schema'] = inner
@@ -2392,6 +2394,16 @@ class GenerateSchema:
                 if (existing := self.defs.get_schema_from_ref(new_ref)) is not None:
                     return existing
                 schema['ref'] = new_ref  # pyright: ignore[reportGeneralTypeIssues]
+
+        if schema['type'] in {'function-before', 'function-wrap', 'function-after'}:
+            schema_update, other_metadata = _known_annotated_metadata.collect_known_metadata([metadata])
+            if schema_update.keys() == {'strict'} and not other_metadata:
+                schema = schema.copy()
+                schema['schema'] = self._apply_single_annotation(
+                    schema['schema'],  # pyright: ignore[reportGeneralTypeIssues]
+                    metadata,
+                )
+                return schema
 
         maybe_updated_schema = _known_annotated_metadata.apply_known_metadata(metadata, schema)
 
