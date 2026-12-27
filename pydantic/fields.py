@@ -206,6 +206,7 @@ class FieldInfo(_repr.Representation):
         '_original_assignment',
         '_original_annotation',
         '_final',
+        '_default_factory_takes_validated_data',
     )
 
     # used to convert kwargs to metadata/constraints,
@@ -299,6 +300,7 @@ class FieldInfo(_repr.Representation):
         else:
             attributes_set['default_factory'] = default_factory
         self.default_factory = default_factory
+        self._default_factory_takes_validated_data: bool | None = _Unset
 
         if default is not PydanticUndefined and default_factory is not None:
             raise TypeError('cannot specify both default and default_factory')
@@ -831,8 +833,15 @@ class FieldInfo(_repr.Representation):
 
         Returns `None` if no default factory is set.
         """
+        if self._default_factory_takes_validated_data is not _Unset:
+            return self._default_factory_takes_validated_data
+
+        value: bool | None = None
         if self.default_factory is not None:
-            return _fields.takes_validated_data_argument(self.default_factory)
+            value = _fields.takes_validated_data_argument(self.default_factory)
+
+        self._default_factory_takes_validated_data = value
+        return value
 
     @overload
     def get_default(
@@ -1467,6 +1476,7 @@ class ModelPrivateAttr(_repr.Representation):
         else:
             self.default = default
         self.default_factory = default_factory
+        self._default_factory_takes_validated_data: bool | None = _Unset
         self._default_factory_takes_validated_data: bool | None = _Unset
 
     if not TYPE_CHECKING:
