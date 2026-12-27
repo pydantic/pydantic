@@ -662,3 +662,80 @@ def test_decimal_constraints_after_annotation(
         with pytest.raises(ValidationError) as exc_info:
             ta.validate_python(Decimal(input_value))
         assert exc_info.value.errors()[0]['type'] == error_type
+
+
+def test_strict_after_function_validator_on_definition_ref() -> None:
+    """Regression test for https://github.com/pydantic/pydantic/issues/14670."""
+    from enum import Enum
+
+    from typing_extensions import TypedDict
+
+    from pydantic import Strict, TypeAdapter, WrapValidator
+
+    class Item(BaseModel):
+        id: int
+
+    class ItemTD(TypedDict):
+        id: int
+
+    class Color(Enum):
+        RED = 'red'
+
+    def _unwrap_functions(schema: dict[str, Any]) -> dict[str, Any]:
+        while schema['type'] in {'function-before', 'function-wrap', 'function-after'}:
+            schema = schema['schema']
+        return schema
+
+    for validator in (
+        AfterValidator(lambda v: v),
+        BeforeValidator(lambda v: v),
+        WrapValidator(lambda v, h: h(v)),
+    ):
+        for strict_meta in (Field(strict=True), Strict()):
+            model_ta = TypeAdapter(Annotated[Item, validator, strict_meta])
+            model_inner = _unwrap_functions(model_ta.core_schema)
+            assert model_inner['type'] == 'model'
+            assert model_inner['strict'] is True
+            assert model_ta.validate_python(Item(id=1)) == Item(id=1)
+
+            td_ta = TypeAdapter(Annotated[ItemTD, validator, strict_meta])
+            td_inner = _unwrap_functions(td_ta.core_schema)
+            assert td_inner['type'] == 'typed-dict'
+            assert td_inner['strict'] is True
+            assert td_ta.validate_python({'id': 1}) == {'id': 1}
+
+            enum_ta = TypeAdapter(Annotated[Color, validator, strict_meta])
+            enum_inner = _unwrap_functions(enum_ta.core_schema)
+            assert enum_inner['type'] == 'enum'
+            assert enum_inner['strict'] is True
+            assert enum_ta.validate_python(Color.RED) is Color.RED
+            with pytest.raises(ValidationError):
+                enum_ta.validate_python('red')
+
+    # Stacked validators followed by strict=True
+    stacked_ta = TypeAdapter(
+        Annotated[Item, BeforeValidator(lambda v: v), AfterValidator(lambda v: v), Field(strict=True)]
+    )
+    assert _unwrap_functions(stacked_ta.core_schema)['strict'] is True
+
+    # Type alias with inner validator wrapped later with Field(strict=True)
+    ValidatedItem = Annotated[Item, AfterValidator(lambda v: v)]
+    alias_ta = TypeAdapter(Annotated[ValidatedItem, Field(strict=True)])
+    assert _unwrap_functions(alias_ta.core_schema)['strict'] is True
+
+    # Overriding strict back to False after a validator
+    lax_ta = TypeAdapter(Annotated[ValidatedItem, Field(strict=True), Field(strict=False)])
+    assert _unwrap_functions(lax_ta.core_schema)['strict'] is False
+
+    # Original unannotated model schema must remain non-strict
+    assert TypeAdapter(Item).core_schema.get('strict') is None
+
+    # Mixing strict-after and plain fields in the same model
+    class Outer(BaseModel):
+        lax: Item
+        strict_after: Annotated[Item, AfterValidator(lambda v: v), Field(strict=True)]
+
+    outer = Outer(lax={'id': 1}, strict_after=Item(id=2))
+    assert outer.lax == Item(id=1)
+    assert outer.strict_after == Item(id=2)
+    Outer.model_json_schema()
