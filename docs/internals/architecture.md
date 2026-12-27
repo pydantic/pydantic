@@ -126,7 +126,7 @@ and will return the following JSON Schema:
 
 ```json
 {
-    {"type": "boolean"}
+    "type": "boolean"
 }
 ```
 
