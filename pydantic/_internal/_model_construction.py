@@ -380,9 +380,12 @@ def get_model_post_init(namespace: dict[str, Any], bases: tuple[type[Any], ...])
 
     BaseModel = import_cached_base_model()
 
-    model_post_init = get_attribute_from_bases(bases, 'model_post_init')
-    if model_post_init is not BaseModel.model_post_init:
-        return model_post_init
+    for base in bases:
+        for cls in base.__mro__:
+            attr = cls.__dict__.get('model_post_init')
+            if attr is not None and attr is not BaseModel.model_post_init and attr is not init_private_attributes:
+                return attr
+    return None
 
 
 def inspect_namespace(
