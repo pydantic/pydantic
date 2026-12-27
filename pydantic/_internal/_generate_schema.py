@@ -2376,6 +2376,15 @@ class GenerateSchema:
                 schema['schema'] = inner
             return schema
 
+        if schema['type'] in {'function-before', 'function-wrap', 'function-after'} and 'strict' in (
+            _known_annotated_metadata.collect_known_metadata([metadata])[0]
+        ):
+            # `strict` is applied to the inner schema, so route through this method to resolve
+            # any `definition-ref` instead of applying it to the reference directly.
+            schema = schema.copy()
+            schema['schema'] = self._apply_single_annotation(schema['schema'], metadata)  # type: ignore
+            return schema
+
         original_schema = schema
         ref = schema.get('ref')
         if ref is not None:

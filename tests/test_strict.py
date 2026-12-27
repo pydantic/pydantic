@@ -1,8 +1,18 @@
-from typing import Annotated, Any
+from enum import Enum
+from typing import Annotated, Any, TypedDict
 
 import pytest
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    WrapValidator,
+)
 
 
 @pytest.fixture(scope='session', name='ModelWithStrictField')
@@ -85,3 +95,26 @@ def test_parse_model_with_strict_config_disabled(ModelWithStrictConfig: type[Bas
         Model(a=1, b=2, c=3, d=4),
     ]
     assert all(v.model_dump() == {'a': 1, 'b': 2, 'c': 3, 'd': 4} for v in values)
+
+
+@pytest.mark.parametrize(
+    'validator',
+    [
+        pytest.param(AfterValidator(lambda value: value), id='after'),
+        pytest.param(BeforeValidator(lambda value: value), id='before'),
+        pytest.param(WrapValidator(lambda value, handler: handler(value)), id='wrap'),
+    ],
+)
+def test_strict_after_function_validator(validator: Any) -> None:
+    class Item(BaseModel):
+        id: int
+
+    class ItemTD(TypedDict):
+        id: int
+
+    class Color(Enum):
+        RED = 'red'
+
+    for base in (Item, ItemTD, Color):
+        adapter = TypeAdapter(Annotated[base, validator, Field(strict=True)])
+        assert adapter.core_schema['type'].startswith('function-')
