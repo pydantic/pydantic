@@ -1103,6 +1103,8 @@ class GenerateSchema:
         BaseModel = import_cached_base_model()
 
         if lenient_issubclass(obj, BaseModel):
+            if self.model_type_stack.get() is not None:
+                obj = _resolve_unparametrized_generic_model(obj)
             with self.model_type_stack.push(obj):
                 return self._model_schema(obj)
 
@@ -2889,3 +2891,49 @@ class _ModelTypeStack:
             return self._stack[-1]
         else:
             return None
+
+
+_NO_DEFAULT = object()
+
+
+def _typevar_default(tv: TypeVar) -> Any:
+    try:
+        has_default = tv.has_default()  # pyright: ignore[reportAttributeAccessIssue]
+    except AttributeError:
+        has_default = False
+    if has_default:
+        return tv.__default__  # pyright: ignore[reportAttributeAccessIssue]
+    return _NO_DEFAULT
+
+
+def _resolve_unparametrized_generic_model(cls: type[BaseModel]) -> type[BaseModel]:
+    """Return the generic origin when `cls` is a generic specialization whose arguments are
+    distinct `TypeVar`s equivalent to the origin's own type parameters.
+
+    This avoids generating a synthetic `Origin[TypeVar]` schema for nested generic fields when
+    only the `TypeVar` identity differs from the origin's parameter, preserving subclass
+    instances during validation.
+    """
+    generic_metadata = getattr(cls, '__pydantic_generic_metadata__', None)
+    if generic_metadata is None:
+        return cls
+    origin = generic_metadata['origin']
+    if origin is None:
+        return cls
+    args = generic_metadata['args']
+    origin_metadata = getattr(origin, '__pydantic_generic_metadata__', None)
+    if origin_metadata is None:
+        return cls
+    origin_params = origin_metadata['parameters']
+    if not args or len(args) != len(origin_params) or len(set(args)) != len(args):
+        return cls
+    for param, arg in zip(origin_params, args):
+        if not isinstance(param, TypeVar) or not isinstance(arg, TypeVar):
+            return cls
+        if (
+            arg.__bound__ != param.__bound__
+            or arg.__constraints__ != param.__constraints__
+            or _typevar_default(arg) != _typevar_default(param)
+        ):
+            return cls
+    return origin

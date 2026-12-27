@@ -3339,3 +3339,65 @@ def test_generics_parameterization_not_hashable() -> None:
     Mint = Model[Annotated[int, NoHash()]]
 
     assert Mint(f='1').f == 1
+
+
+def test_nested_generic_preserves_subclass_with_separate_typevar() -> None:
+    """https://github.com/pydantic/pydantic/issues/14568"""
+    T = TypeVar('T', bound=int)
+    U = TypeVar('U', bound=int)
+
+    class Box(BaseModel, Generic[T], extra='forbid'):
+        value: T
+
+    class LabeledBox(Box[int]):
+        label: str
+
+    class Shared(BaseModel, Generic[T]):
+        box: Box[T]
+
+    class Separate(BaseModel, Generic[U]):
+        box: Box[U]
+        boxes: list[Box[U]] = []
+
+    box = LabeledBox(value=1, label='one')
+    assert Shared(box=box).box is box
+    assert Shared[int](box=box).box is box
+    assert Separate[int](box=box).box is box
+    sep = Separate(box=box, boxes=[box])
+    assert sep.box is box
+    assert sep.box.label == 'one'
+    assert sep.boxes[0] is box
+
+    # Also verify default extra='ignore' does not silently strip subclass fields
+    class LaxBox(BaseModel, Generic[T]):
+        value: T
+
+    class LabeledLaxBox(LaxBox[int]):
+        label: str
+
+    class LaxSeparate(BaseModel, Generic[U]):
+        box: LaxBox[U]
+
+    lax_box = LabeledLaxBox(value=1, label='one')
+    assert LaxSeparate(box=lax_box).box is lax_box
+
+    # Direct instantiation of Box[U] preserves its synthetic class identity
+    direct = Box[U](value=1)
+    assert type(direct) is Box[U]
+
+
+def test_nested_generic_does_not_collapse_stricter_typevar_bound() -> None:
+    T = TypeVar('T', bound=int)
+    U_bool = TypeVar('U_bool', bound=bool)
+
+    class Box(BaseModel, Generic[T]):
+        value: T
+
+    class StricterSeparate(BaseModel, Generic[U_bool]):
+        box: Box[U_bool]
+
+    with pytest.raises(ValidationError):
+        StricterSeparate(box={'value': 2})
+
+    valid = StricterSeparate(box={'value': True})
+    assert valid.box.value is True
