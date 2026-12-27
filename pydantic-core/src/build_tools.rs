@@ -8,7 +8,7 @@ use pyo3::types::{PyDict, PyList, PyString};
 use pyo3::{PyErrArguments, PyTraverseError, PyVisit, intern};
 
 use crate::ValidationError;
-use crate::errors::{PyLineError, ValError};
+use crate::errors::{ErrorInputConverter, PyLineError, ValError};
 use crate::input::InputType;
 use crate::py_gc::PyGcTraverse;
 use crate::tools::SchemaDict;
@@ -87,9 +87,10 @@ impl SchemaError {
     pub fn from_val_error(py: Python, error: ValError) -> PyErr {
         match error {
             ValError::LineErrors(raw_errors) => {
+                let mut converter = ErrorInputConverter::default();
                 let line_errors = match raw_errors
                     .into_iter()
-                    .map(|e| PyLineError::from_val_line_error(py, e))
+                    .map(|e| PyLineError::from_val_line_error(py, e, &mut converter))
                     .collect::<PyResult<_>>()
                 {
                     Ok(errors) => errors,

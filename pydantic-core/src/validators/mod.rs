@@ -13,8 +13,8 @@ use pyo3::{PyTraverseError, PyVisit, intern};
 
 use crate::build_tools::{ExtraBehavior, py_schema_error_type};
 use crate::definitions::{Definitions, DefinitionsBuilder};
-use crate::errors::{LocItem, ValError, ValResult, ValidationError};
-use crate::input::{Input, InputType, StringMapping};
+use crate::errors::{JsonErrorInputs, LocItem, ValError, ValResult, ValidationError};
+use crate::input::{Input, InputType, JsonInput, StringMapping};
 use crate::py_gc::PyGcTraverse;
 use crate::recursion_guard::RecursionState;
 use crate::tools::SchemaDict;
@@ -483,10 +483,11 @@ impl SchemaValidator {
     ) -> ValResult<Py<PyAny>> {
         let json_value = jiter::JsonValue::parse_with_config(json_data, true, allow_partial)
             .map_err(|e| json::map_json_err(input, e, json_data))?;
+        let error_inputs = JsonErrorInputs::default();
         #[allow(clippy::used_underscore_items)]
         self._validate(
             py,
-            &json_value,
+            &JsonInput::new(&json_value, &error_inputs),
             InputType::Json,
             strict,
             extra_behavior,

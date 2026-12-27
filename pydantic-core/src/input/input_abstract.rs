@@ -1,7 +1,6 @@
 use std::convert::Infallible;
 use std::fmt;
 
-use jiter::JsonValue;
 use pyo3::exceptions::PyValueError;
 use pyo3::types::{PyDict, PyList, PyString};
 use pyo3::{IntoPyObjectExt, intern, prelude::*};
@@ -12,6 +11,7 @@ use crate::tools::py_err;
 use crate::validators::{TemporalUnitMode, ValBytesMode};
 
 use super::datetime::{EitherDate, EitherDateTime, EitherTime, EitherTimedelta};
+use super::input_json::JsonInput;
 use super::return_enums::{EitherBytes, EitherComplex, EitherInt, EitherString};
 use super::{EitherFloat, GenericIterator, ValidationMatch};
 
@@ -79,7 +79,7 @@ pub(crate) trait Input<'py>: fmt::Debug {
     /// Inputs without an identity (e.g. JSON) can't be cyclic.
     fn identity(&self) -> Option<usize>;
 
-    fn as_json(&self) -> Option<&JsonValue<'_>> {
+    fn as_json(&self) -> Option<JsonInput<'_, '_>> {
         None
     }
 

@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::fmt;
 
 use jiter::{JsonArray, JsonObject, JsonValue};
 use num_traits::cast::ToPrimitive;
@@ -8,7 +9,7 @@ use pyo3::types::{PyDict, PyList, PyString};
 use speedate::MicrosecondsPrecisionOverflowBehavior;
 use strum::EnumMessage;
 
-use crate::errors::{ErrorType, ErrorTypeDefaults, InputValue, ValError, ValResult};
+use crate::errors::{ErrorType, ErrorTypeDefaults, InputValue, JsonErrorInputs, ValError, ValResult};
 use crate::input::return_enums::EitherComplex;
 use crate::lookup_key::LookupPath;
 use crate::validators::complex::string_to_complex;
@@ -28,9 +29,55 @@ use super::{
     KeywordArgs, PositionalArgs, ValidatedDict, ValidatedList, ValidatedSet, ValidatedTuple,
 };
 
-impl<'py, 'data> Input<'py> for JsonValue<'data> {
-    fn as_json(&self) -> Option<&JsonValue<'_>> {
-        Some(self)
+/// A JSON value to validate.
+///
+/// An error can't keep a reference to its input (the JSON value borrows the JSON data), so it takes an
+/// owned copy of it. `error_inputs` holds the copies already made of the arrays and objects of the JSON
+/// value being validated, so that errors with the same input share one copy of it.
+#[derive(Clone, Copy)]
+pub struct JsonInput<'a, 'data> {
+    value: &'a JsonValue<'data>,
+    error_inputs: &'a JsonErrorInputs,
+}
+
+impl<'a, 'data> JsonInput<'a, 'data> {
+    /// `error_inputs` must only be used for `value` (and the values inside it).
+    pub fn new(value: &'a JsonValue<'data>, error_inputs: &'a JsonErrorInputs) -> Self {
+        Self { value, error_inputs }
+    }
+
+    pub fn value(&self) -> &'a JsonValue<'data> {
+        self.value
+    }
+
+    /// The input for `value`, which must be part of the same JSON value as `self`.
+    pub fn with_value(&self, value: &'a JsonValue<'data>) -> Self {
+        Self {
+            value,
+            error_inputs: self.error_inputs,
+        }
+    }
+}
+
+impl<'py> IntoPyObject<'py> for JsonInput<'_, '_> {
+    type Target = PyAny;
+    type Output = Bound<'py, PyAny>;
+    type Error = PyErr;
+
+    fn into_pyobject(self, py: Python<'py>) -> PyResult<Self::Output> {
+        self.value.into_pyobject(py)
+    }
+}
+
+impl fmt::Debug for JsonInput<'_, '_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.value.fmt(f)
+    }
+}
+
+impl<'py, 'data> Input<'py> for JsonInput<'_, 'data> {
+    fn as_json(&self) -> Option<JsonInput<'_, '_>> {
+        Some(*self)
     }
 
     fn identity(&self) -> Option<usize> {
@@ -40,20 +87,19 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
 
     #[inline]
     fn py_converter(&self) -> impl IntoPyObject<'py> + '_ {
-        self
+        self.value
     }
 
     fn as_error_value(&self) -> InputValue {
-        // cloning JsonValue is cheap due to use of Arc
-        InputValue::Json(self.to_static())
+        InputValue::Json(self.error_inputs.get_or_copy(self.value))
     }
 
     fn is_none(&self) -> bool {
-        matches!(self, JsonValue::Null)
+        matches!(self.value, JsonValue::Null)
     }
 
     fn as_kwargs(&self, py: Python<'py>) -> Option<Bound<'py, PyDict>> {
-        let JsonValue::Object(object) = self else {
+        let JsonValue::Object(object) = self.value else {
             return None;
         };
 
@@ -90,9 +136,9 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
         Self: 'a;
 
     fn validate_args(&self) -> ValResult<JsonArgs<'_, 'data>> {
-        match self {
-            JsonValue::Object(object) => Ok(JsonArgs::new(None, Some(object))),
-            JsonValue::Array(array) => Ok(JsonArgs::new(Some(array), None)),
+        match self.value {
+            JsonValue::Object(object) => Ok(JsonArgs::new(None, Some(object), self.error_inputs)),
+            JsonValue::Array(array) => Ok(JsonArgs::new(Some(array), None, self.error_inputs)),
             _ => Err(ValError::new(ErrorTypeDefaults::ArgumentsType, self)),
         }
     }
@@ -103,8 +149,8 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
     }
 
     fn validate_dataclass_args<'a>(&'a self, class_name: &str) -> ValResult<JsonArgs<'a, 'data>> {
-        match self {
-            JsonValue::Object(object) => Ok(JsonArgs::new(None, Some(object))),
+        match self.value {
+            JsonValue::Object(object) => Ok(JsonArgs::new(None, Some(object), self.error_inputs)),
             _ => {
                 let class_name = class_name.to_string();
                 Err(ValError::new(
@@ -128,7 +174,7 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
         // converting input
         // TODO: in V3 we may want to make JSON str always win if in union, for consistency,
         // see https://github.com/pydantic/pydantic-core/pull/867#discussion_r1386582501
-        match self {
+        match self.value {
             JsonValue::Str(s) => Ok(ValidationMatch::strict(s.as_ref().into())),
             JsonValue::Int(i) if !strict && coerce_numbers_to_str => Ok(ValidationMatch::lax(i.to_string().into())),
             JsonValue::BigInt(b) if !strict && coerce_numbers_to_str => Ok(ValidationMatch::lax(b.to_string().into())),
@@ -142,7 +188,7 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
         _strict: bool,
         mode: ValBytesMode,
     ) -> ValResult<ValidationMatch<EitherBytes<'a, 'py>>> {
-        match self {
+        match self.value {
             JsonValue::Str(s) => match mode.deserialize_string(s) {
                 Ok(b) => Ok(ValidationMatch::strict(b)),
                 Err(e) => Err(ValError::new(e, self)),
@@ -152,7 +198,7 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
     }
 
     fn validate_bool(&self, strict: bool) -> ValResult<ValidationMatch<bool>> {
-        match self {
+        match self.value {
             JsonValue::Bool(b) => Ok(ValidationMatch::exact(*b)),
             JsonValue::Str(s) if !strict => str_as_bool(self, s).map(ValidationMatch::lax),
             JsonValue::Int(int) if !strict => int_as_bool(self, *int).map(ValidationMatch::lax),
@@ -168,7 +214,7 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
     }
 
     fn validate_int(&self, strict: bool) -> ValResult<ValidationMatch<EitherInt<'_>>> {
-        match self {
+        match self.value {
             JsonValue::Int(i) => Ok(ValidationMatch::exact(EitherInt::I64(*i))),
             JsonValue::BigInt(b) => Ok(ValidationMatch::exact(EitherInt::BigInt(b.clone()))),
             JsonValue::Bool(b) if !strict => Ok(ValidationMatch::lax(EitherInt::I64((*b).into()))),
@@ -179,14 +225,14 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
     }
 
     fn exact_str(&self) -> ValResult<EitherString<'_, 'py>> {
-        match self {
+        match self.value {
             JsonValue::Str(s) => Ok(s.as_ref().into()),
             _ => Err(ValError::new(ErrorTypeDefaults::StringType, self)),
         }
     }
 
     fn validate_float(&self, strict: bool) -> ValResult<ValidationMatch<EitherFloat<'_>>> {
-        match self {
+        match self.value {
             JsonValue::Float(f) => Ok(ValidationMatch::exact(EitherFloat::F64(*f))),
             JsonValue::Int(i) => Ok(ValidationMatch::strict(EitherFloat::F64(*i as f64))),
             JsonValue::BigInt(b) => Ok(ValidationMatch::strict(EitherFloat::F64(
@@ -199,15 +245,15 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
     }
 
     fn validate_decimal(&self, strict: bool, py: Python<'py>) -> ValMatch<Bound<'py, PyAny>> {
-        match self {
+        match self.value {
             JsonValue::Float(f) => {
                 create_decimal(&PyString::new(py, &f.to_string()), self).map(ValidationMatch::strict)
             }
             JsonValue::Str(..) | JsonValue::Int(..) | JsonValue::BigInt(..) => {
-                create_decimal(&self.into_pyobject(py)?, self).map(ValidationMatch::strict)
+                create_decimal(&self.value.into_pyobject(py)?, self).map(ValidationMatch::strict)
             }
-            JsonValue::Array(array) if !strict && ValidatedTuple::len(&array) == Some(3) => {
-                create_decimal(&self.into_pyobject(py)?, self)
+            JsonValue::Array(array) if !strict && array.len() == 3 => {
+                create_decimal(&self.value.into_pyobject(py)?, self)
                     .map(ValidationMatch::lax)
                     .map_err(|_| ValError::new(ErrorTypeDefaults::DecimalType, self))
             }
@@ -216,25 +262,25 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
     }
 
     fn validate_fraction(&self, _strict: bool, py: Python<'py>) -> ValMatch<Bound<'py, PyAny>> {
-        match self {
+        match self.value {
             JsonValue::Float(f) => {
                 create_fraction(&PyString::new(py, &f.to_string()), self).map(ValidationMatch::strict)
             }
             JsonValue::Str(..) | JsonValue::Int(..) | JsonValue::BigInt(..) => {
-                create_fraction(&self.into_pyobject(py)?, self).map(ValidationMatch::strict)
+                create_fraction(&self.value.into_pyobject(py)?, self).map(ValidationMatch::strict)
             }
             _ => Err(ValError::new(ErrorTypeDefaults::FractionType, self)),
         }
     }
 
     type Dict<'a>
-        = &'a JsonObject<'data>
+        = JsonObjectInput<'a, 'data>
     where
         Self: 'a;
 
     fn validate_dict(&self, _strict: bool) -> ValResult<Self::Dict<'_>> {
-        match self {
-            JsonValue::Object(dict) => Ok(dict),
+        match self.value {
+            JsonValue::Object(dict) => Ok(self.object(dict)),
             _ => Err(ValError::new(ErrorTypeDefaults::DictType, self)),
         }
     }
@@ -244,84 +290,84 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
     }
 
     fn strict_frozendict(&self) -> ValMatch<Self::Dict<'_>> {
-        match self {
-            JsonValue::Object(dict) => Ok(ValidationMatch::strict(dict)),
+        match self.value {
+            JsonValue::Object(dict) => Ok(ValidationMatch::strict(self.object(dict))),
             _ => Err(ValError::new(ErrorTypeDefaults::FrozenDictType, self)),
         }
     }
 
     fn strict_ordered_dict(&self) -> ValMatch<Self::Dict<'_>> {
         // we allow an object here since otherwise it would be impossible to create an OrderedDict from JSON
-        match self {
-            JsonValue::Object(dict) => Ok(ValidationMatch::strict(dict)),
+        match self.value {
+            JsonValue::Object(dict) => Ok(ValidationMatch::strict(self.object(dict))),
             _ => Err(ValError::new(ErrorTypeDefaults::OrderedDictType, self)),
         }
     }
 
     fn strict_counter(&self) -> ValMatch<Self::Dict<'_>> {
         // we allow an object here since otherwise it would be impossible to create a Counter from JSON
-        match self {
-            JsonValue::Object(dict) => Ok(ValidationMatch::strict(dict)),
+        match self.value {
+            JsonValue::Object(dict) => Ok(ValidationMatch::strict(self.object(dict))),
             _ => Err(ValError::new(ErrorTypeDefaults::CounterType, self)),
         }
     }
 
     type List<'a>
-        = &'a JsonArray<'data>
+        = JsonArrayInput<'a, 'data>
     where
         Self: 'a;
 
-    fn validate_list(&self, _strict: bool) -> ValMatch<&JsonArray<'data>> {
-        match self {
-            JsonValue::Array(a) => Ok(ValidationMatch::exact(a)),
+    fn validate_list(&self, _strict: bool) -> ValMatch<JsonArrayInput<'_, 'data>> {
+        match self.value {
+            JsonValue::Array(a) => Ok(ValidationMatch::exact(self.array(a))),
             _ => Err(ValError::new(ErrorTypeDefaults::ListType, self)),
         }
     }
 
-    fn validate_deque(&self, _strict: bool) -> ValMatch<(&JsonArray<'data>, Option<usize>)> {
+    fn validate_deque(&self, _strict: bool) -> ValMatch<(JsonArrayInput<'_, 'data>, Option<usize>)> {
         // we allow a list here since otherwise it would be impossible to create a deque from JSON
-        match self {
-            JsonValue::Array(a) => Ok(ValidationMatch::strict((a, None))),
+        match self.value {
+            JsonValue::Array(a) => Ok(ValidationMatch::strict((self.array(a), None))),
             _ => Err(ValError::new(ErrorTypeDefaults::DequeType, self)),
         }
     }
 
     type Tuple<'a>
-        = &'a JsonArray<'data>
+        = JsonArrayInput<'a, 'data>
     where
         Self: 'a;
 
-    fn validate_tuple(&self, _strict: bool) -> ValMatch<&JsonArray<'data>> {
+    fn validate_tuple(&self, _strict: bool) -> ValMatch<JsonArrayInput<'_, 'data>> {
         // just as in set's case, List has to be allowed
-        match self {
-            JsonValue::Array(a) => Ok(ValidationMatch::strict(a)),
+        match self.value {
+            JsonValue::Array(a) => Ok(ValidationMatch::strict(self.array(a))),
             _ => Err(ValError::new(ErrorTypeDefaults::TupleType, self)),
         }
     }
 
     type Set<'a>
-        = &'a JsonArray<'data>
+        = JsonArrayInput<'a, 'data>
     where
         Self: 'a;
 
-    fn validate_set(&self, _strict: bool) -> ValMatch<&JsonArray<'data>> {
+    fn validate_set(&self, _strict: bool) -> ValMatch<JsonArrayInput<'_, 'data>> {
         // we allow a list here since otherwise it would be impossible to create a set from JSON
-        match self {
-            JsonValue::Array(a) => Ok(ValidationMatch::strict(a)),
+        match self.value {
+            JsonValue::Array(a) => Ok(ValidationMatch::strict(self.array(a))),
             _ => Err(ValError::new(ErrorTypeDefaults::SetType, self)),
         }
     }
 
-    fn validate_frozenset(&self, _strict: bool) -> ValMatch<&JsonArray<'data>> {
+    fn validate_frozenset(&self, _strict: bool) -> ValMatch<JsonArrayInput<'_, 'data>> {
         // we allow a list here since otherwise it would be impossible to create a frozenset from JSON
-        match self {
-            JsonValue::Array(a) => Ok(ValidationMatch::strict(a)),
+        match self.value {
+            JsonValue::Array(a) => Ok(ValidationMatch::strict(self.array(a))),
             _ => Err(ValError::new(ErrorTypeDefaults::FrozenSetType, self)),
         }
     }
 
     fn validate_iter(&self) -> ValResult<GenericIterator<'static>> {
-        match self {
+        match self.value {
             JsonValue::Array(a) => Ok(GenericIterator::from(a.clone()).into_static()),
             JsonValue::Str(s) => Ok(string_to_vec(s).into()),
             JsonValue::Object(object) => {
@@ -341,7 +387,7 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
     }
 
     fn validate_date(&self, _strict: bool, mode: TemporalUnitMode) -> ValResult<ValidationMatch<EitherDate<'py>>> {
-        match self {
+        match self.value {
             JsonValue::Str(v) => bytes_as_date(self, v.as_bytes(), mode).map(ValidationMatch::strict),
             _ => Err(ValError::new(ErrorTypeDefaults::DateType, self)),
         }
@@ -351,7 +397,7 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
         strict: bool,
         microseconds_overflow_behavior: MicrosecondsPrecisionOverflowBehavior,
     ) -> ValResult<ValidationMatch<EitherTime<'py>>> {
-        match self {
+        match self.value {
             JsonValue::Str(v) => {
                 bytes_as_time(self, v.as_bytes(), microseconds_overflow_behavior).map(ValidationMatch::strict)
             }
@@ -378,7 +424,7 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
         microseconds_overflow_behavior: speedate::MicrosecondsPrecisionOverflowBehavior,
         mode: TemporalUnitMode,
     ) -> ValResult<ValidationMatch<EitherDateTime<'py>>> {
-        match self {
+        match self.value {
             JsonValue::Str(v) => {
                 bytes_as_datetime(self, v.as_bytes(), microseconds_overflow_behavior, mode).map(ValidationMatch::strict)
             }
@@ -393,7 +439,7 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
         strict: bool,
         microseconds_overflow_behavior: speedate::MicrosecondsPrecisionOverflowBehavior,
     ) -> ValResult<ValidationMatch<EitherTimedelta<'py>>> {
-        match self {
+        match self.value {
             JsonValue::Str(v) => {
                 bytes_as_timedelta(self, v.as_bytes(), microseconds_overflow_behavior).map(ValidationMatch::strict)
             }
@@ -408,7 +454,7 @@ impl<'py, 'data> Input<'py> for JsonValue<'data> {
     }
 
     fn validate_complex(&self, strict: bool, py: Python<'py>) -> ValResult<ValidationMatch<EitherComplex<'py>>> {
-        match self {
+        match self.value {
             JsonValue::Str(s) => Ok(ValidationMatch::strict(EitherComplex::Py(string_to_complex(
                 &PyString::new(py, s),
                 self,
@@ -628,8 +674,24 @@ impl BorrowInput<'_> for String {
     }
 }
 
-impl<'data> BorrowInput<'_> for JsonValue<'data> {
-    type Input = JsonValue<'data>;
+impl<'a, 'data> JsonInput<'a, 'data> {
+    fn object(&self, object: &'a JsonObject<'data>) -> JsonObjectInput<'a, 'data> {
+        JsonObjectInput {
+            object,
+            error_inputs: self.error_inputs,
+        }
+    }
+
+    fn array(&self, array: &'a [JsonValue<'data>]) -> JsonArrayInput<'a, 'data> {
+        JsonArrayInput {
+            array,
+            error_inputs: self.error_inputs,
+        }
+    }
+}
+
+impl BorrowInput<'_> for JsonInput<'_, '_> {
+    type Input = Self;
     fn borrow_input(&self) -> &Self::Input {
         self
     }
@@ -639,131 +701,174 @@ fn string_to_vec(s: &str) -> JsonArray<'static> {
     JsonArray::new(s.chars().map(|c| JsonValue::Str(c.to_string().into())).collect())
 }
 
-impl<'data> ValidatedDict<'_> for &'_ JsonObject<'data> {
+/// The items of a JSON object to validate, see [`JsonInput`].
+#[derive(Clone, Copy)]
+pub struct JsonObjectInput<'a, 'data> {
+    object: &'a JsonObject<'data>,
+    error_inputs: &'a JsonErrorInputs,
+}
+
+impl<'a, 'data> JsonObjectInput<'a, 'data> {
+    fn item(&self, value: &'a JsonValue<'data>) -> JsonInput<'a, 'data> {
+        JsonInput::new(value, self.error_inputs)
+    }
+}
+
+impl<'data> ValidatedDict<'_> for JsonObjectInput<'_, 'data> {
     type Key<'a>
         = &'a str
     where
         Self: 'a;
 
     type Item<'a>
-        = &'a JsonValue<'data>
+        = JsonInput<'a, 'data>
     where
         Self: 'a;
 
     fn get_item(&self, key: &LookupPath) -> ValResult<Option<Self::Item<'_>>> {
-        key.json_get(self)
+        Ok(key.json_get(self.object)?.map(|value| self.item(value)))
     }
 
     fn iterate<'a, R>(
         &'a self,
         consumer: impl ConsumeIterator<ValResult<(Self::Key<'a>, Self::Item<'a>)>, Output = R>,
     ) -> ValResult<R> {
-        Ok(consumer.consume_iterator(self.as_slice().iter().map(|(k, v)| Ok((k.as_ref(), v)))))
+        Ok(consumer.consume_iterator(
+            self.object
+                .as_slice()
+                .iter()
+                .map(|(k, v)| Ok((k.as_ref(), self.item(v)))),
+        ))
     }
 
     fn last_key(&self) -> Option<Self::Key<'_>> {
-        self.last().map(|(k, _)| k.as_ref())
+        self.object.last().map(|(k, _)| k.as_ref())
     }
 }
 
-impl<'a, 'py, 'data> ValidatedList<'py> for &'a JsonArray<'data> {
-    type Item = &'a JsonValue<'data>;
+/// The items of a JSON array to validate, see [`JsonInput`].
+#[derive(Clone, Copy)]
+pub struct JsonArrayInput<'a, 'data> {
+    array: &'a [JsonValue<'data>],
+    error_inputs: &'a JsonErrorInputs,
+}
+
+impl<'a, 'data> JsonArrayInput<'a, 'data> {
+    fn items(self) -> impl Iterator<Item = JsonInput<'a, 'data>> {
+        let error_inputs = self.error_inputs;
+        self.array.iter().map(move |value| JsonInput::new(value, error_inputs))
+    }
+}
+
+impl<'a, 'py, 'data> ValidatedList<'py> for JsonArrayInput<'a, 'data> {
+    type Item = JsonInput<'a, 'data>;
 
     fn len(&self) -> Option<usize> {
-        Some(Vec::len(self))
+        Some(self.array.len())
     }
     fn iterate<R>(self, consumer: impl ConsumeIterator<PyResult<Self::Item>, Output = R>) -> ValResult<R> {
-        Ok(consumer.consume_iterator(self.iter().map(Ok)))
+        Ok(consumer.consume_iterator(self.items().map(Ok)))
     }
     fn as_py_list(&self) -> Option<&Bound<'py, PyList>> {
         None
     }
 }
 
-impl<'a, 'data> ValidatedTuple<'_> for &'a JsonArray<'data> {
-    type Item = &'a JsonValue<'data>;
+impl<'a, 'data> ValidatedTuple<'_> for JsonArrayInput<'a, 'data> {
+    type Item = JsonInput<'a, 'data>;
 
     fn len(&self) -> Option<usize> {
-        Some(Vec::len(self))
+        Some(self.array.len())
     }
     fn try_for_each(self, mut f: impl FnMut(PyResult<Self::Item>) -> ValResult<()>) -> ValResult<()> {
-        for item in self.iter() {
+        for item in self.items() {
             f(Ok(item))?;
         }
         Ok(())
     }
     fn iterate<R>(self, consumer: impl ConsumeIterator<PyResult<Self::Item>, Output = R>) -> ValResult<R> {
-        Ok(consumer.consume_iterator(self.iter().map(Ok)))
+        Ok(consumer.consume_iterator(self.items().map(Ok)))
     }
 }
 
-impl<'a, 'data> ValidatedSet<'_> for &'a JsonArray<'data> {
-    type Item = &'a JsonValue<'data>;
+impl<'a, 'data> ValidatedSet<'_> for JsonArrayInput<'a, 'data> {
+    type Item = JsonInput<'a, 'data>;
 
     fn iterate<R>(self, consumer: impl ConsumeIterator<PyResult<Self::Item>, Output = R>) -> ValResult<R> {
-        Ok(consumer.consume_iterator(self.iter().map(Ok)))
+        Ok(consumer.consume_iterator(self.items().map(Ok)))
     }
 }
 
-#[cfg_attr(debug_assertions, derive(Debug))]
 pub struct JsonArgs<'a, 'data> {
-    args: Option<&'a [JsonValue<'data>]>,
-    kwargs: Option<&'a JsonObject<'data>>,
+    args: Option<JsonArrayInput<'a, 'data>>,
+    kwargs: Option<JsonObjectInput<'a, 'data>>,
 }
 
 impl<'a, 'data> JsonArgs<'a, 'data> {
-    fn new(args: Option<&'a [JsonValue<'data>]>, kwargs: Option<&'a JsonObject<'data>>) -> Self {
-        Self { args, kwargs }
+    fn new(
+        args: Option<&'a [JsonValue<'data>]>,
+        kwargs: Option<&'a JsonObject<'data>>,
+        error_inputs: &'a JsonErrorInputs,
+    ) -> Self {
+        Self {
+            args: args.map(|array| JsonArrayInput { array, error_inputs }),
+            kwargs: kwargs.map(|object| JsonObjectInput { object, error_inputs }),
+        }
     }
 }
 
-impl<'data> Arguments<'_> for JsonArgs<'_, 'data> {
-    type Args = [JsonValue<'data>];
-    type Kwargs = JsonObject<'data>;
+impl<'a, 'data> Arguments<'_> for JsonArgs<'a, 'data> {
+    type Args = JsonArrayInput<'a, 'data>;
+    type Kwargs = JsonObjectInput<'a, 'data>;
 
     fn args(&self) -> Option<&Self::Args> {
-        self.args
+        self.args.as_ref()
     }
 
     fn kwargs(&self) -> Option<&Self::Kwargs> {
-        self.kwargs
+        self.kwargs.as_ref()
     }
 }
 
-impl<'data> PositionalArgs<'_> for [JsonValue<'data>] {
+impl<'data> PositionalArgs<'_> for JsonArrayInput<'_, 'data> {
     type Item<'a>
-        = &'a JsonValue<'data>
+        = JsonInput<'a, 'data>
     where
         Self: 'a;
 
     fn len(&self) -> usize {
-        <[JsonValue]>::len(self)
+        self.array.len()
     }
     fn get_item(&self, index: usize) -> Option<Self::Item<'_>> {
-        self.get(index)
+        self.array
+            .get(index)
+            .map(|value| JsonInput::new(value, self.error_inputs))
     }
     fn iter(&self) -> impl Iterator<Item = Self::Item<'_>> {
-        <[JsonValue]>::iter(self)
+        self.items()
     }
 }
 
-impl<'data> KeywordArgs<'_> for JsonObject<'data> {
+impl<'data> KeywordArgs<'_> for JsonObjectInput<'_, 'data> {
     type Key<'a>
         = &'a str
     where
         Self: 'a;
     type Item<'a>
-        = &'a JsonValue<'data>
+        = JsonInput<'a, 'data>
     where
         Self: 'a;
 
     fn len(&self) -> usize {
-        Vec::len(self)
+        self.object.len()
     }
     fn get_item<'k>(&self, key: &LookupPath) -> ValResult<Option<Self::Item<'_>>> {
-        key.json_get(self)
+        Ok(key.json_get(self.object)?.map(|value| self.item(value)))
     }
     fn iter(&self) -> impl Iterator<Item = ValResult<(Self::Key<'_>, Self::Item<'_>)>> {
-        self.as_slice().iter().map(|(k, v)| Ok((k.as_ref(), v)))
+        self.object
+            .as_slice()
+            .iter()
+            .map(|(k, v)| Ok((k.as_ref(), self.item(v))))
     }
 }

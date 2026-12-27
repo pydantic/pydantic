@@ -17,13 +17,14 @@ use serde::{Serialize, Serializer, ser::Error};
 use smallvec::SmallVec;
 
 use crate::errors::{
-    ErrorType, ErrorTypeDefaults, InputValue, ToErrorValue, ValError, ValLineError, ValResult, py_err_string,
+    ErrorType, ErrorTypeDefaults, InputValue, JsonErrorInputs, ToErrorValue, ValError, ValLineError, ValResult,
+    py_err_string,
 };
 use crate::py_gc::PyGcTraverse;
 use crate::tools::new_py_string;
 use crate::validators::{CombinedValidator, Exactness, ValidationState, Validator};
 
-use super::{BorrowInput, Input, py_error_on_minusone};
+use super::{BorrowInput, Input, JsonInput, py_error_on_minusone};
 
 pub struct ValidationMatch<T>(T, Exactness);
 
@@ -352,7 +353,11 @@ impl GenericIterator<'_> {
 
 impl<'data> From<JsonArray<'data>> for GenericIterator<'data> {
     fn from(array: JsonArray<'data>) -> Self {
-        let json_iter = GenericJsonIterator { array, index: 0 };
+        let json_iter = GenericJsonIterator {
+            array,
+            index: 0,
+            error_inputs: JsonErrorInputs::default(),
+        };
         Self::JsonArray(json_iter)
     }
 }
@@ -405,14 +410,16 @@ impl_py_gc_traverse!(GenericPyIterator { obj, iter });
 pub struct GenericJsonIterator<'data> {
     array: JsonArray<'data>,
     index: usize,
+    /// The copies of the arrays and objects of `array` made for errors
+    error_inputs: JsonErrorInputs,
 }
 
 impl<'data> GenericJsonIterator<'data> {
-    pub fn next(&mut self, _py: Python) -> PyResult<Option<(&JsonValue<'data>, usize)>> {
+    pub fn next(&mut self, _py: Python) -> PyResult<Option<(JsonInput<'_, 'data>, usize)>> {
         if self.index < self.array.len() {
             // panic here is impossible due to bounds check above; compiler should be
             // able to optimize it away even
-            let next = &self.array[self.index];
+            let next = JsonInput::new(&self.array[self.index], &self.error_inputs);
             let a = (next, self.index);
             self.index += 1;
             Ok(Some(a))
@@ -422,7 +429,7 @@ impl<'data> GenericJsonIterator<'data> {
     }
 
     pub fn input_as_error_value(&self, _py: Python<'_>) -> InputValue {
-        InputValue::Json(JsonValue::Array(self.array.clone()).into_static())
+        InputValue::Json(self.error_inputs.get_or_copy(&JsonValue::Array(self.array.clone())))
     }
 
     pub fn index(&self) -> usize {
@@ -431,8 +438,10 @@ impl<'data> GenericJsonIterator<'data> {
 
     pub fn into_static(self) -> GenericJsonIterator<'static> {
         GenericJsonIterator {
+            // the array is copied, so the copies made for errors of the original one can't be reused
             array: JsonArray::new(self.array.iter().map(JsonValue::to_static).collect()),
             index: self.index,
+            error_inputs: JsonErrorInputs::default(),
         }
     }
 }

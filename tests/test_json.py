@@ -17,12 +17,15 @@ from pydantic import (
     AfterValidator,
     BaseModel,
     ConfigDict,
+    Field,
     GetCoreSchemaHandler,
     GetJsonSchemaHandler,
+    Json,
     NameEmail,
     PlainSerializer,
     RootModel,
     TypeAdapter,
+    ValidationError,
 )
 from pydantic._internal._config import ConfigWrapper
 from pydantic._internal._generate_schema import GenerateSchema
@@ -520,3 +523,81 @@ def test_json_ensure_ascii() -> None:
         f: str
 
     assert Model(f='à').model_dump_json(ensure_ascii=True) == '{"f":"\\u00e0"}'
+
+
+def test_json_errors_share_input_of_missing_fields(container_class) -> None:
+    """https://github.com/pydantic/pydantic/issues/14412"""
+
+    class Container(container_class):
+        a: int
+        b: int
+        c: int
+
+    def check(exc: ValidationError) -> bool:
+        errors = exc.errors()
+        assert [e['type'] for e in errors] == ['missing', 'missing', 'missing']
+        assert errors[0]['input'] == {'pad': [1, 2, 3]}
+        return all(e['input'] is errors[0]['input'] for e in errors)
+
+    with pytest.raises(ValidationError, check=check):
+        TypeAdapter(Container).validate_json('{"pad": [1, 2, 3]}')
+
+
+def test_json_errors_share_nested_inputs(container_class) -> None:
+    """https://github.com/pydantic/pydantic/issues/14412"""
+
+    class Inner(container_class):
+        x: int
+
+    class Middle(container_class):
+        x: int
+        child: Inner
+
+    class Outer(container_class):
+        x: int
+        child: Middle
+
+    def check(exc: ValidationError) -> bool:
+        outer, middle, inner = (e['input'] for e in exc.errors())
+        assert outer == {'child': {'child': {'pad': [1, 2, 3]}}}
+        return outer['child'] is middle and middle['child'] is inner
+
+    with pytest.raises(ValidationError, check=check):
+        TypeAdapter(Outer).validate_json('{"child": {"child": {"pad": [1, 2, 3]}}}')
+
+
+@pytest.mark.parametrize('mode', ['smart', 'left_to_right'])
+def test_json_errors_share_input_of_union_members(mode) -> None:
+    """https://github.com/pydantic/pydantic/issues/14412"""
+
+    ta = TypeAdapter(Annotated[int | str | dict[str, int], Field(union_mode=mode)])
+
+    def check(exc: ValidationError) -> bool:
+        errors = exc.errors()
+        assert [e['loc'] for e in errors] == [('int',), ('str',), ('dict[str,int]',)]
+        assert errors[0]['input'] == [1, 2, 3]
+        return all(e['input'] is errors[0]['input'] for e in errors)
+
+    with pytest.raises(ValidationError, check=check):
+        ta.validate_json('[1, 2, 3]')
+
+
+def test_json_errors_inputs_of_json_fields_not_mixed_up() -> None:
+    """https://github.com/pydantic/pydantic/issues/14412
+
+    Each JSON string of a `Json` field is parsed (and freed) on its own during the validation.
+    """
+
+    class Item(BaseModel):
+        a: int
+        b: int
+
+    items = [json.dumps({'pad': [i] * 8}) for i in range(200)]
+
+    def check(exc: ValidationError) -> bool:
+        errors = exc.errors()
+        assert len(errors) == 400
+        return all(e['input'] == {'pad': [e['loc'][0]] * 8} for e in errors)
+
+    with pytest.raises(ValidationError, check=check):
+        TypeAdapter(list[Json[Item]]).validate_json(json.dumps(items))
