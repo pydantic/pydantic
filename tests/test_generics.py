@@ -3590,3 +3590,89 @@ def test_nested_generic_distinct_typevars_model_validator_and_model_construct() 
     constructed = LabeledBox.model_construct(label='one')
     assert Shared(box=constructed).box is constructed
     assert Separate(box=constructed).box is constructed
+
+
+def test_direct_validation_of_reparametrized_generic_preserves_model_type() -> None:
+    T = TypeVar('T', bound=int)
+    U = TypeVar('U', bound=int)
+
+    class Box(BaseModel, Generic[T], extra='forbid'):
+        value: T
+
+    class LabeledBox(Box[int]):
+        label: str
+
+    class Separate(BaseModel, Generic[U]):
+        box: Box[U]
+
+    direct = Box[U].model_validate({'value': 1})
+    assert type(direct) is Box[U]
+    assert isinstance(direct, Box[U])
+
+    adapted = TypeAdapter(Box[U]).validate_python({'value': 1})
+    assert type(adapted) is Box[U]
+    assert isinstance(adapted, Box[U])
+
+    # Nested validation still delegates to Box so subclass instances are preserved.
+    labeled = LabeledBox(value=1, label='one')
+    assert Separate(box=labeled).box is labeled
+
+    # Recursive generic models also preserve their own type on direct validation.
+    class Node(BaseModel, Generic[T]):
+        value: T
+        child: Optional['Node[T]'] = None
+
+    class SeparateNode(BaseModel, Generic[U]):
+        node: Node[U]
+
+    direct_node = Node[U].model_validate({'value': 1, 'child': {'value': 2}})
+    assert type(direct_node) is Node[U]
+    assert type(direct_node.child) is Node[U]
+
+    node_instance = Node[int](value=1, child=Node[int](value=2))
+    assert SeparateNode(node=node_instance).node is node_instance
+
+
+def test_nested_generic_repeated_typevar_not_folded_into_distinct_origin_params() -> None:
+    T = TypeVar('T', bound=int)
+    S = TypeVar('S', bound=int)
+    U = TypeVar('U', bound=int)
+    V = TypeVar('V', bound=int)
+
+    class Pair(BaseModel, Generic[T, S]):
+        first: T
+        second: S
+
+    class SubPair(Pair[int, int]):
+        extra_label: str
+
+    class SamePairHolder(BaseModel, Generic[U]):
+        pair: Pair[U, U]
+
+    class DistinctPairHolder(BaseModel, Generic[U, V]):
+        pair: Pair[U, V]
+
+    direct = Pair[U, U].model_validate({'first': 1, 'second': 2})
+    assert type(direct) is Pair[U, U]
+    assert isinstance(direct, Pair[U, U])
+
+    # Pair[U, U] is not a bijection of (T, S), so it must not be folded into Pair.
+    same_pair_schema = SamePairHolder.__pydantic_core_schema__['schema']['fields']['pair']['schema']
+    assert same_pair_schema['type'] == 'model'
+    assert same_pair_schema['cls'] is Pair[U, U]
+
+    nested_same = SamePairHolder(pair={'first': 1, 'second': 2})
+    assert type(nested_same.pair) is Pair[U, U]
+
+    # Concrete specialization still enforces the shared type parameter.
+    assert SamePairHolder[int](pair={'first': 1, 'second': 2}).pair == Pair[int, int](first=1, second=2)
+    with pytest.raises(ValidationError):
+        SamePairHolder[int](pair={'first': 1, 'second': 'not-an-int'})
+
+    # Distinct equivalent TypeVars (U, V) DO form a bijection and delegate to Pair.
+    distinct_pair_schema = DistinctPairHolder.__pydantic_core_schema__['schema']['fields']['pair']['schema']
+    assert distinct_pair_schema['type'] == 'model'
+    assert distinct_pair_schema['cls'] is Pair
+
+    sub = SubPair(first=1, second=2, extra_label='x')
+    assert DistinctPairHolder(pair=sub).pair is sub

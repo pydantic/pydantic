@@ -375,10 +375,14 @@ def _is_equivalent_typevar_parametrization(generic_origin: type[Any], args: tupl
     origin_params = generic_origin.__pydantic_generic_metadata__['parameters']
     if not origin_params or len(origin_params) != len(args):
         return False
-    return all(
-        isinstance(param, TypeVar) and isinstance(arg, TypeVar) and _typevars_equivalent(param, arg)
-        for param, arg in zip(origin_params, args)
-    )
+    seen_args: set[TypeVar] = set()
+    for param, arg in zip(origin_params, args):
+        if not (isinstance(param, TypeVar) and isinstance(arg, TypeVar) and _typevars_equivalent(param, arg)):
+            return False
+        if arg in seen_args:
+            return False
+        seen_args.add(arg)
+    return True
 
 
 class InvalidSchemaError(Exception):
@@ -876,14 +880,19 @@ class GenerateSchema:
         BaseModel_ = import_cached_base_model()
 
         generic_metadata = getattr(cls, '__pydantic_generic_metadata__', None)
-        if generic_metadata is not None:
+        if (
+            generic_metadata is not None
+            and self.model_type_stack._stack
+            and self.model_type_stack._stack[0] is not cls
+        ):
             generic_origin = generic_metadata['origin']
             if generic_origin is not None and _is_equivalent_typevar_parametrization(
                 generic_origin, generic_metadata['args']
             ):
-                # Re-parametrizing a generic model with semantically equivalent `TypeVar`s
+                # Re-parametrizing a nested generic model with semantically equivalent `TypeVar`s
                 # (e.g. `Box[U]` where `U` has the same bound/constraints/default as `Box`'s `T`)
-                # should validate identically to the origin `Box` (just like `Box[T]`).
+                # should validate identically to the origin `Box` (just like `Box[T]`), while
+                # top-level `Box[U]` keeps its own schema so `Box[U].model_validate(...)` returns `Box[U]`.
                 # See https://github.com/pydantic/pydantic/issues/14568.
                 with self.model_type_stack.push(generic_origin):
                     return self._model_schema(generic_origin)
