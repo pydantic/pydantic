@@ -2361,6 +2361,17 @@ class GenerateSchema:
                 schema = self._apply_discriminator_to_union(schema, metadata.discriminator)
             return schema
 
+        if schema['type'] in {'function-before', 'function-wrap', 'function-after'}:
+            # `apply_known_metadata()` recurses into function-validator schemas for
+            # `strict`, but it cannot resolve a nested `definition-ref` (e.g. a model,
+            # TypedDict or Enum). Recurse here instead, so the `definition-ref`
+            # handling below applies to the inner schema:
+            known_metadata, _ = _known_annotated_metadata.collect_known_metadata([metadata])
+            if set(known_metadata) == {'strict'}:
+                schema = schema.copy()
+                schema['schema'] = self._apply_single_annotation(schema['schema'], metadata)  # type: ignore[typeddict-item]
+                return schema
+
         if schema['type'] == 'nullable':
             # for nullable schemas, metadata is automatically applied to the inner schema
             inner = schema.get('schema', core_schema.any_schema())

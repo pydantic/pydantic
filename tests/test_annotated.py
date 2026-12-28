@@ -2,7 +2,8 @@ import datetime as dt
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Annotated, Any, Generic, TypeVar
+from enum import Enum
+from typing import Annotated, Any, Generic, TypedDict, TypeVar
 
 import pytest
 import pytz
@@ -18,6 +19,7 @@ from pydantic import (
     PydanticUserError,
     TypeAdapter,
     ValidationError,
+    WrapValidator,
 )
 from pydantic.errors import PydanticSchemaGenerationError
 from pydantic.fields import PrivateAttr
@@ -662,3 +664,32 @@ def test_decimal_constraints_after_annotation(
         with pytest.raises(ValidationError) as exc_info:
             ta.validate_python(Decimal(input_value))
         assert exc_info.value.errors()[0]['type'] == error_type
+
+
+def test_strict_after_function_validator_on_definition_ref_types() -> None:
+    """https://github.com/pydantic/pydantic/issues/14670"""
+
+    class Item(BaseModel):
+        id: int
+
+    class ItemTD(TypedDict):
+        id: int
+
+    class Color(Enum):
+        RED = 'red'
+
+    for annotation in [
+        Annotated[Item, AfterValidator(lambda v: v), Field(strict=True)],
+        Annotated[Item, BeforeValidator(lambda v: v), Field(strict=True)],
+        Annotated[Item, WrapValidator(lambda v, h: h(v)), Field(strict=True)],
+        Annotated[ItemTD, AfterValidator(lambda v: v), Field(strict=True)],
+        Annotated[Color, AfterValidator(lambda v: v), Field(strict=True)],
+    ]:
+        TypeAdapter(annotation)  # should not raise RuntimeError
+
+    assert TypeAdapter(Annotated[Item, AfterValidator(lambda v: v), Field(strict=True)]).validate_python(
+        {'id': 1}
+    ) == Item(id=1)
+    assert TypeAdapter(Annotated[Color, AfterValidator(lambda v: v), Field(strict=True)]).validate_python(
+        Color.RED
+    ) is Color.RED
