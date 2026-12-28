@@ -3339,3 +3339,29 @@ def test_generics_parameterization_not_hashable() -> None:
     Mint = Model[Annotated[int, NoHash()]]
 
     assert Mint(f='1').f == 1
+
+
+def test_equivalent_generic_parameterizations_share_cached_class() -> None:
+    """https://github.com/pydantic/pydantic/issues/14699"""
+    from types import NoneType
+
+    T = TypeVar('T')
+    U = TypeVar('U')
+
+    class Pair(BaseModel, Generic[T, U]):
+        first: T
+        second: U
+
+    class Page(BaseModel, Generic[T]):
+        value: T
+
+    assert Pair[T, str][int] is Pair[int, str]
+    assert Page[T | None][int] is Page[int | None]
+    assert Page[T | None][None] is Page[None]
+    assert Page[T | None][None] is Page[NoneType]
+
+    class Holder(BaseModel):
+        page: Page[int | None]
+
+    page = Page[T | None][int](value=1)
+    assert Holder(page=page).page is page

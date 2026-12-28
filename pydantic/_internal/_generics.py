@@ -9,7 +9,7 @@ from collections.abc import Generator, Mapping
 from contextvars import ContextVar
 from functools import reduce
 from itertools import zip_longest
-from types import prepare_class
+from types import NoneType, prepare_class
 from typing import TYPE_CHECKING, Annotated, Any, TypedDict, TypeVar, cast
 from weakref import WeakValueDictionary
 
@@ -503,7 +503,7 @@ def get_cached_generic_type_late(
     parent: type[BaseModel], typevar_values: Any, origin: type[BaseModel], args: tuple[Any, ...]
 ) -> type[BaseModel] | None:
     """See the docstring of `get_cached_generic_type_early` for more information about the two-stage cache lookup."""
-    cached = _generic_cache_get(_late_cache_key(origin, args, typevar_values))
+    cached = _generic_cache_get(_late_cache_key(origin, args))
     if cached is not None:
         set_cached_generic_type(parent, typevar_values, cached, origin, args)
     return cached
@@ -523,7 +523,7 @@ def set_cached_generic_type(
     if len(typevar_values) == 1:
         _generic_cache_set(_early_cache_key(parent, typevar_values[0]), type_)
     if origin and args:
-        _generic_cache_set(_late_cache_key(origin, args, typevar_values), type_)
+        _generic_cache_set(_late_cache_key(origin, args), type_)
 
 
 def _union_orderings_key(typevar_values: Any) -> Any:
@@ -541,7 +541,7 @@ def _union_orderings_key(typevar_values: Any) -> Any:
     """
     if isinstance(typevar_values, tuple):
         return tuple(_union_orderings_key(value) for value in typevar_values)
-    elif typing_objects.is_union(typing_extensions.get_origin(typevar_values)):
+    elif is_union_origin(typing_extensions.get_origin(typevar_values)):
         return get_args(typevar_values)
     else:
         return ()
@@ -559,13 +559,19 @@ def _early_cache_key(cls: type[BaseModel], typevar_values: Any) -> GenericTypesC
     return cls, typevar_values, _union_orderings_key(typevar_values)
 
 
-def _late_cache_key(origin: type[BaseModel], args: tuple[Any, ...], typevar_values: Any) -> GenericTypesCacheKey:
+def _late_cache_key(origin: type[BaseModel], args: tuple[Any, ...]) -> GenericTypesCacheKey:
     """This is intended for use later in the process of creating a new type, when we have more information
     about the exact args that will be passed. If it turns out that a different set of inputs to
     __class_getitem__ resulted in the same inputs to the generic type creation process, we can still
     return the cached type, and update the cache with the _early_cache_key as well.
     """
+    # `None` is normalized to `NoneType` while resolving generic arguments, so normalize it here too
+    # to avoid building distinct classes for equivalent spellings such as `Page[None]` and
+    # `Page[T | None][None]`.
+    args = tuple(NoneType if arg is None else arg for arg in args)
     # The _union_orderings_key is placed at the start here to ensure there cannot be a collision with an
     # _early_cache_key, as that function will always produce a BaseModel subclass as the first item in the key,
     # whereas this function will always produce a tuple as the first item in the key.
-    return _union_orderings_key(typevar_values), origin, args
+    # It must be computed from the final `args`, not the last brackets' `typevar_values`: a union or a
+    # partially filled parameter can be introduced in an earlier parameterization step.
+    return _union_orderings_key(args), origin, args
