@@ -79,6 +79,7 @@ things are heading.
 
 * Speed up what real use shows is hot: validation, serialization and building classes. There, small local gains are welcome even if they repeat
   a few lines. Elsewhere, prefer code that is consistent and well typed.
+* Memory kept for every field or class counts too. One SDK can define ten thousand fields.
 * A feature or a fix for a rare case must cost nothing for those who don't need it. Do the extra work after the fast path has failed.
 * Measure real code with a release build: the SDK models in `tests/benchmarks/test_model_corpus.py`, or the import of a real package.
   One synthetic benchmark, or CodSpeed's simulation alone, isn't enough. Report what gets slower too, especially the first build.

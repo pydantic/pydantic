@@ -7,8 +7,8 @@ Read the [root guide](../AGENTS.md) first. These are things that the code doesn'
 * **Validation happens once, on the way in.** Defaults, existing instances, `model_copy()`, `model_construct()` and changes to mutable values are
   trusted. That is a choice, not a bug.
 * **Classes are fixed once built.** Changing `model_config`, `model_fields` or a `FieldInfo` afterwards isn't supported, even where it works.
-  Point users to `create_model()`. The special cases for `FieldInfo` mutation and subclassing exist for FastAPI. Keep them, but don't build
-  on them.
+  Point users to `create_model()`. The special cases for `FieldInfo` mutation and subclassing exist for FastAPI and other libraries. Keep them,
+  but don't build on them, nor on the private `_attributes_set`, which should go away.
 * **Configuration belongs to the class that sets it.** Pydantic models and dataclasses never inherit it from a class that contains them. Standard
   library dataclasses and `TypedDict`s without their own do. Don't add global switches or environment variables: they would change other
   libraries' models.
