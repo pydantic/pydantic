@@ -3,7 +3,7 @@ Pydantic will raise a [`ValidationError`][pydantic_core.ValidationError] wheneve
 
 !!! note
     Validation code should not raise the [`ValidationError`][pydantic_core.ValidationError] itself,
-    but rather raise a [`ValueError`][] or a [`AssertionError`][] (or subclass thereof) which will
+    but rather raise a [`ValueError`][] or an [`AssertionError`][] (or subclass thereof) which will
     be caught and used to populate the final [`ValidationError`][pydantic_core.ValidationError].
 
     For more details, refer to the [dedicated section](../concepts/validators.md#raising-validation-errors)
@@ -17,7 +17,7 @@ You can access these errors in several ways:
 |--------------------------------------------------------------|------------------------------------------------------------------------------------------------|
 | [`errors()`][pydantic_core.ValidationError.errors]           | Returns a list of [`ErrorDetails`][pydantic_core.ErrorDetails] errors found in the input data. |
 | [`error_count()`][pydantic_core.ValidationError.error_count] | Returns the number of errors.                                                                  |
-| [`json()`][pydantic_core.ValidationError.json]               | Returns a JSON representation of the list errors.                                              |
+| [`json()`][pydantic_core.ValidationError.json]               | Returns a JSON representation of the list of errors.                                           |
 | `str(e)`                                                     | Returns a human-readable representation of the errors.                                         |
 
 The [`ErrorDetails`][pydantic_core.ErrorDetails] object is a dictionary. It contains the following:
@@ -26,16 +26,16 @@ The [`ErrorDetails`][pydantic_core.ErrorDetails] object is a dictionary. It cont
 |---------------------------------------------|--------------------------------------------------------------------------------|
 | [`ctx`][pydantic_core.ErrorDetails.ctx]     | An optional object which contains values required to render the error message. |
 | [`input`][pydantic_core.ErrorDetails.input] | The input provided for validation.                                             |
-| [`loc`][pydantic_core.ErrorDetails.loc]     | The error's location as a list.                                                |
+| [`loc`][pydantic_core.ErrorDetails.loc]     | The error's location as a tuple.                                               |
 | [`msg`][pydantic_core.ErrorDetails.msg]     | A human-readable explanation of the error.                                     |
 | [`type`][pydantic_core.ErrorDetails.type]   | A computer-readable identifier of the error type.                              |
 | [`url`][pydantic_core.ErrorDetails.url]     | The documentation URL giving information about the error.                      |
 
-The first item in the [`loc`][pydantic_core.ErrorDetails.loc] list will be the field where the error occurred, and if the field is a
+The first item in the [`loc`][pydantic_core.ErrorDetails.loc] tuple will be the field where the error occurred, and if the field is a
 [sub-model](../concepts/models.md#nested-models), subsequent items will be present to indicate the nested location of the error.
 
-!!! tip "Logfire integration"
-    [Logfire](troubleshooting.md) can be used to record validation errors, with the input that produced it.
+For validations spread across a running service, [Logfire](troubleshooting.md) records this same
+structured error list and surrounding trace context, without wrapping each call in `try`/`except`.
 
 As a demonstration:
 

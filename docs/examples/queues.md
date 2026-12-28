@@ -1,16 +1,18 @@
 Pydantic is quite helpful for validating data that goes into and comes out of queues. Below,
 we'll explore how to validate / serialize data with various queue systems.
 
-!!! tip "Logfire integration"
-    Setting up observability for your queue system can be beneficial. Using [Logfire](../integrations/logfire.md),
-    validation and serialization errors will be recorded, alongside the rest of your queue logic.
-
 ## Redis queue
 
 Redis is a popular in-memory data structure store.
 
 In order to run this example locally, you'll first need to [install Redis](https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/)
 and start your server up locally.
+
+Install the Python dependencies, including Pydantic's `email` extra for `EmailStr`:
+
+```bash
+pip install 'pydantic[email]' redis
+```
 
 Here's a simple example of how you can use Pydantic to:
 
@@ -74,6 +76,12 @@ pop_from_queue()
 RabbitMQ is a popular message broker that implements the AMQP protocol.
 
 In order to run this example locally, you'll first need to [install RabbitMQ](https://www.rabbitmq.com/download.html) and start your server.
+
+Install the Python dependencies, including Pydantic's `email` extra for `EmailStr`:
+
+```bash
+pip install 'pydantic[email]' pika
+```
 
 Here's a simple example of how you can use Pydantic to:
 
@@ -168,12 +176,31 @@ To test this example:
 1. Run the receiver script in one terminal to start the consumer.
 2. Run the sender script in another terminal to send messages.
 
+One thing to keep in mind with consumers like this: if `model_validate_json` raises a
+[`ValidationError`][pydantic_core.ValidationError], the message that caused it may no longer be on the
+queue by the time you investigate, making the failure hard to reproduce. It's worth recording failed
+validations as they happen, for example with [Logfire](../errors/troubleshooting.md), which captures
+their field locations and rejected values in structured errors:
+
+```python {test="skip"}
+import logfire
+
+logfire.configure()
+logfire.instrument_pydantic(record='failure')
+```
+
 ## ARQ
 
 ARQ is a fast Redis-based job queue for Python.
 It's built on top of Redis and provides a simple way to handle background tasks.
 
-In order to run this example locally, you’ll need to [Install Redis](https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/) and start your server.
+In order to run this example locally, you’ll need to [install Redis](https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/) and start your server.
+
+Install the Python dependencies, including Pydantic's `email` extra for `EmailStr`:
+
+```bash
+pip install 'pydantic[email]' arq
+```
 
 Here's a simple example of how you can use Pydantic with ARQ to:
 

@@ -5,10 +5,12 @@ from __future__ import annotations as _annotations
 import base64
 import dataclasses as _dataclasses
 import re
+import secrets
+import sys
 from collections.abc import Callable, Hashable, Iterator
 from datetime import date, datetime
 from decimal import Decimal
-from enum import Enum
+from fractions import Fraction
 from pathlib import Path
 from re import Pattern
 from types import ModuleType
@@ -19,6 +21,7 @@ from typing import (
     ClassVar,
     Generic,
     Literal,
+    Protocol,
     TypeAlias,
     TypeVar,
     cast,
@@ -29,19 +32,15 @@ import annotated_types
 from annotated_types import BaseMetadata, MaxLen, MinLen
 from pydantic_core import CoreSchema, PydanticCustomError, SchemaSerializer, core_schema
 from typing_extensions import (  # noqa: UP035 (for `get_args` and `get_origin`)
-    Protocol,
     TypeAliasType,
-    deprecated,
     get_args,
     get_origin,
 )
 
 from ._internal import _fields, _utils, _validators
-from ._migration import getattr_migration
 from .annotated_handlers import GetCoreSchemaHandler, GetJsonSchemaHandler
 from .errors import PydanticUserError
 from .json_schema import JsonSchemaValue
-from .warnings import PydanticDeprecatedSince20
 
 if TYPE_CHECKING:
     from ._internal._core_metadata import CoreMetadata
@@ -86,7 +85,6 @@ __all__ = (
     'StrictBytes',
     'StrictInt',
     'StrictFloat',
-    'PaymentCardNumber',
     'ByteSize',
     'PastDate',
     'FutureDate',
@@ -887,7 +885,6 @@ def conlist(
     *,
     min_length: int | None = None,
     max_length: int | None = None,
-    unique_items: bool | None = None,
 ) -> type[list[AnyItemType]]:
     """A wrapper around [`list`][] that adds validation.
 
@@ -895,22 +892,10 @@ def conlist(
         item_type: The type of the items in the list.
         min_length: The minimum length of the list. Defaults to None.
         max_length: The maximum length of the list. Defaults to None.
-        unique_items: Whether the items in the list must be unique. Defaults to None.
-            !!! warning Deprecated
-                The `unique_items` parameter is deprecated, use `Set` instead.
-                See [this issue](https://github.com/pydantic/pydantic-core/issues/296) for more details.
 
     Returns:
         The wrapped list type.
     """
-    if unique_items is not None:
-        raise PydanticUserError(
-            (
-                '`unique_items` is removed, use `Set` instead'
-                '(this feature is discussed in https://github.com/pydantic/pydantic-core/issues/296)'
-            ),
-            code='removed-kwargs',
-        )
     return Annotated[list[item_type], annotated_types.Len(min_length or 0, max_length)]  # pyright: ignore[reportReturnType]
 
 
@@ -1337,7 +1322,7 @@ class PathType:
     def validate_new(path: Path, _: core_schema.ValidationInfo) -> Path:
         if path.exists():
             raise PydanticCustomError('path_exists', 'Path already exists')
-        elif not path.parent.exists():
+        elif not path.parent.is_dir():
             raise PydanticCustomError('parent_does_not_exist', 'Parent directory does not exist')
         else:
             return path
@@ -1583,7 +1568,7 @@ class Secret(_SecretBase[SecretType]):
     """A generic base class used for defining a field with sensitive information that you do not want to be visible in logging or tracebacks.
 
     You may either directly parametrize `Secret` with a type, or subclass from `Secret` with a parametrized type. The benefit of subclassing
-    is that you can define a custom `_display` method, which will be used for `repr()` and `str()` methods. The examples below demonstrate both
+    is that you can define a custom `_display()` method, which will be used for [`repr()`][repr] and [`str()`][str] methods. The examples below demonstrate both
     ways of using `Secret` to create a new secret type.
 
     1. Directly parametrizing `Secret` with a type:
@@ -1632,7 +1617,7 @@ class Secret(_SecretBase[SecretType]):
     #> 2022-01-01
     ```
 
-    The value returned by the `_display` method will be used for `repr()` and `str()`.
+    The value returned by the `_display()` method will be used for [`repr()`][repr] and [`str()`][str].
 
     You can enforce constraints on the underlying type through annotations:
     For example:
@@ -1683,6 +1668,11 @@ class Secret(_SecretBase[SecretType]):
 
     1. The input value is not greater than 0, so it raises a validation error.
     2. The input value is not an integer, so it raises a validation error because the `SecretPosInt` type has strict mode enabled.
+
+    Two `Secret` types compare equal if the secret values are equal. For the [`SecretStr`][pydantic.types.SecretStr] and
+    [`SecretBytes`][pydantic.types.SecretBytes] implementations, constant-time comparison is achieved
+    (using [`secrets.compare_digest()`][secrets.compare_digest]). If you need constant-time comparison on your `Secret`
+    subclass, you can do so by overriding [`__eq__()`][object.__eq__].
     """
 
     def _display(self) -> str | bytes:
@@ -1788,7 +1778,7 @@ class _SecretField(_SecretBase[SecretType]):
                 serialization=core_schema.plain_serializer_function_ser_schema(
                     _serialize_secret_field,
                     info_arg=True,
-                    when_used='always',
+                    when_used='unless-none',
                 ),
             )
 
@@ -1813,7 +1803,10 @@ class SecretStr(_SecretField[str]):
     """A string used for storing sensitive information that you do not want to be visible in logging or tracebacks.
 
     When the secret value is nonempty, it is displayed as `'**********'` instead of the underlying value in
-    calls to `repr()` and `str()`. If the value _is_ empty, it is displayed as `''`.
+    calls to [`repr()`][repr] and [`str()`][str]. If the value _is_ empty, it is displayed as `''`.
+
+    Two `SecretStr` types compare equal if the secret values are equal. Constant-time comparison is achieved
+    (using [`secrets.compare_digest()`][secrets.compare_digest]).
 
     ```python
     from pydantic import BaseModel, SecretStr
@@ -1835,7 +1828,7 @@ class SecretStr(_SecretField[str]):
     As seen above, by default, [`SecretStr`][pydantic.types.SecretStr] (and [`SecretBytes`][pydantic.types.SecretBytes])
     will be serialized as `**********` when serializing to json.
 
-    You can use the [`field_serializer`][pydantic.functional_serializers.field_serializer] to dump the
+    You can use a [field serializer](../concepts/serialization.md#field-serializers) to dump the
     secret as plain-text when serializing to json.
 
     ```python
@@ -1872,6 +1865,19 @@ class SecretStr(_SecretField[str]):
     def __len__(self) -> int:
         return len(self._secret_value)
 
+    def __hash__(self) -> int:
+        return hash(self.get_secret_value())
+
+    def __eq__(self, other: Any) -> bool:
+        if not isinstance(other, self.__class__):
+            return False
+
+        # `secrets.compare_digest()` only supports ASCII strings, so encode to bytes first:
+        return secrets.compare_digest(
+            self.get_secret_value().encode('utf-8', errors='surrogatepass'),
+            other.get_secret_value().encode('utf-8', errors='surrogatepass'),
+        )
+
     def _display(self) -> str:
         return _secret_display(self._secret_value)
 
@@ -1879,9 +1885,11 @@ class SecretStr(_SecretField[str]):
 class SecretBytes(_SecretField[bytes]):
     """A bytes used for storing sensitive information that you do not want to be visible in logging or tracebacks.
 
-    It displays `b'**********'` instead of the string value on `repr()` and `str()` calls.
     When the secret value is nonempty, it is displayed as `b'**********'` instead of the underlying value in
-    calls to `repr()` and `str()`. If the value _is_ empty, it is displayed as `b''`.
+    calls to [`repr()`][repr] and [`str()`][str]. If the value _is_ empty, it is displayed as `b''`.
+
+    Two `SecretBytes` types compare equal if the secret values are equal. Constant-time comparison is achieved
+    (using [`secrets.compare_digest()`][secrets.compare_digest]).
 
     ```python
     from pydantic import BaseModel, SecretBytes
@@ -1905,129 +1913,17 @@ class SecretBytes(_SecretField[bytes]):
     def __len__(self) -> int:
         return len(self._secret_value)
 
+    def __hash__(self) -> int:
+        return hash(self.get_secret_value())
+
+    def __eq__(self, other: Any) -> bool:
+        if not isinstance(other, self.__class__):
+            return False
+
+        return secrets.compare_digest(self.get_secret_value(), other.get_secret_value())
+
     def _display(self) -> bytes:
         return _secret_display(self._secret_value).encode()
-
-
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ PAYMENT CARD TYPES ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-
-class PaymentCardBrand(str, Enum):
-    amex = 'American Express'
-    mastercard = 'Mastercard'
-    visa = 'Visa'
-    other = 'other'
-
-    def __str__(self) -> str:
-        return self.value
-
-
-@deprecated(
-    'The `PaymentCardNumber` class is deprecated, use `pydantic_extra_types` instead. '
-    'See https://pydantic.dev/docs/validation/latest/api/pydantic-extra-types/pydantic_extra_types_payment/#pydantic_extra_types.payment.PaymentCardNumber.',
-    category=PydanticDeprecatedSince20,
-)
-class PaymentCardNumber(str):
-    """Based on: https://en.wikipedia.org/wiki/Payment_card_number."""
-
-    strip_whitespace: ClassVar[bool] = True
-    min_length: ClassVar[int] = 12
-    max_length: ClassVar[int] = 19
-    bin: str
-    last4: str
-    brand: PaymentCardBrand
-
-    def __init__(self, card_number: str):
-        self.validate_digits(card_number)
-
-        card_number = self.validate_luhn_check_digit(card_number)
-
-        self.bin = card_number[:6]
-        self.last4 = card_number[-4:]
-        self.brand = self.validate_brand(card_number)
-
-    @classmethod
-    def __get_pydantic_core_schema__(cls, source: type[Any], handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
-        return core_schema.with_info_after_validator_function(
-            cls.validate,
-            core_schema.str_schema(
-                min_length=cls.min_length, max_length=cls.max_length, strip_whitespace=cls.strip_whitespace
-            ),
-        )
-
-    @classmethod
-    def validate(cls, input_value: str, /, _: core_schema.ValidationInfo) -> PaymentCardNumber:
-        """Validate the card number and return a `PaymentCardNumber` instance."""
-        return cls(input_value)
-
-    @property
-    def masked(self) -> str:
-        """Mask all but the last 4 digits of the card number.
-
-        Returns:
-            A masked card number string.
-        """
-        num_masked = len(self) - 10  # len(bin) + len(last4) == 10
-        return f'{self.bin}{"*" * num_masked}{self.last4}'
-
-    @classmethod
-    def validate_digits(cls, card_number: str) -> None:
-        """Validate that the card number is all digits."""
-        if not card_number.isdigit():
-            raise PydanticCustomError('payment_card_number_digits', 'Card number is not all digits')
-
-    @classmethod
-    def validate_luhn_check_digit(cls, card_number: str) -> str:
-        """Based on: https://en.wikipedia.org/wiki/Luhn_algorithm."""
-        sum_ = int(card_number[-1])
-        length = len(card_number)
-        parity = length % 2
-        for i in range(length - 1):
-            digit = int(card_number[i])
-            if i % 2 == parity:
-                digit *= 2
-            if digit > 9:
-                digit -= 9
-            sum_ += digit
-        valid = sum_ % 10 == 0
-        if not valid:
-            raise PydanticCustomError('payment_card_number_luhn', 'Card number is not luhn valid')
-        return card_number
-
-    @staticmethod
-    def validate_brand(card_number: str) -> PaymentCardBrand:
-        """Validate length based on BIN for major brands:
-        https://en.wikipedia.org/wiki/Payment_card_number#Issuer_identification_number_(IIN).
-        """
-        if card_number[0] == '4':
-            brand = PaymentCardBrand.visa
-        elif 51 <= int(card_number[:2]) <= 55:
-            brand = PaymentCardBrand.mastercard
-        elif card_number[:2] in {'34', '37'}:
-            brand = PaymentCardBrand.amex
-        else:
-            brand = PaymentCardBrand.other
-
-        required_length: None | int | str = None
-        if brand in PaymentCardBrand.mastercard:
-            required_length = 16
-            valid = len(card_number) == required_length
-        elif brand == PaymentCardBrand.visa:
-            required_length = '13, 16 or 19'
-            valid = len(card_number) in {13, 16, 19}
-        elif brand == PaymentCardBrand.amex:
-            required_length = 15
-            valid = len(card_number) == required_length
-        else:
-            valid = True
-
-        if not valid:
-            raise PydanticCustomError(
-                'payment_card_number_brand',
-                'Length for a {brand} card must be {required_length}',
-                {'brand': brand, 'required_length': required_length},
-            )
-        return brand
 
 
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ BYTE SIZE TYPE ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -2070,7 +1966,7 @@ class ByteSize(int):
     ```
     """
 
-    byte_sizes = {
+    byte_sizes: ClassVar[dict[str, float]] = {
         'b': 1,
         'kb': 10**3,
         'mb': 10**6,
@@ -2100,8 +1996,8 @@ class ByteSize(int):
     }
     byte_sizes.update({k.lower()[0]: v for k, v in byte_sizes.items() if 'i' not in k})
 
-    byte_string_pattern = r'^\s*(\d*\.?\d+)\s*(\w+)?'
-    byte_string_re = re.compile(byte_string_pattern, re.IGNORECASE)
+    byte_string_pattern: ClassVar[str] = r'^\s*(\d*\.?\d+)\s*(\w+)?'
+    byte_string_re: ClassVar[Pattern[str]] = re.compile(byte_string_pattern, re.IGNORECASE)
 
     @classmethod
     def __get_pydantic_core_schema__(cls, source: type[Any], handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
@@ -2140,7 +2036,15 @@ class ByteSize(int):
         except KeyError:
             raise PydanticCustomError('byte_size_unit', 'could not interpret byte unit: {unit}', {'unit': unit})
 
-        return cls(int(float(scalar) * unit_mult))
+        # Matches the default `default_max_str_digits` value (https://docs.python.org/3/library/sys.html#sys.int_info.default_max_str_digits)
+        # to avoid potential DoS issues from the `Fraction()` constructor:
+        if len(scalar) > 4300:
+            raise PydanticCustomError('byte_size', 'could not parse value and unit from byte string')
+
+        # `Fraction` keeps the computation exact (using `float(scalar)` would turn `'1.005 KB'` into 1004 bytes).
+        # All the `unit_mult` are exactly representable as floats, so `Fraction(unit_mult)` is exact as well
+        # (see https://docs.python.org/3/tutorial/floatingpoint.html#representation-error).
+        return cls(int(Fraction(scalar) * Fraction(unit_mult)))
 
     def human_readable(self, decimal: bool = False, separator: str = '') -> str:
         """Converts a byte size to a human readable string.
@@ -2164,7 +2068,8 @@ class ByteSize(int):
 
         num = float(self)
         for unit in units:
-            if abs(num) < divisor:
+            # Check the rounded value, so that e.g. 1023.99KiB is shown as 1.0MiB and not 1024.0KiB:
+            if round(abs(num), 1) < divisor:
                 if unit == 'B':
                     return f'{num:0.0f}{separator}{unit}'
                 else:
@@ -2439,6 +2344,9 @@ class Base64Encoder(EncoderProtocol):
         return 'base64'
 
 
+_urlsafe_translation = bytes.maketrans(b'+/', b'-_')
+
+
 class Base64UrlEncoder(EncoderProtocol):
     """URL-safe Base64 encoder."""
 
@@ -2453,7 +2361,15 @@ class Base64UrlEncoder(EncoderProtocol):
             The decoded data.
         """
         try:
-            return base64.urlsafe_b64decode(data)
+            if sys.version_info >= (3, 15):
+                # In Python >= 3.15, `urlsafe_b64decode()` doesn't require padded input anymore.
+                # It also raises a `FutureWarning` if '+' or '/' is found in input (and translates it
+                # to '-' and '_'). We can't have this warning raised while validating, so we do the translation
+                # ourselves.
+                data = data.translate(_urlsafe_translation)
+                return base64.urlsafe_b64decode(data, padded=True)
+            else:
+                return base64.urlsafe_b64decode(data)
         except ValueError as e:
             raise PydanticCustomError('base64_decode', "Base64 decoding error: '{error}'", {'error': str(e)})
 
@@ -2690,8 +2606,8 @@ Note:
 `Base64Bytes` now uses [`base64.b64encode()`][base64.b64encode] and [`base64.b64decode()`][base64.b64decode]
 instead of [`base64.encodebytes()`][base64.encodebytes] and [`base64.decodebytes()`][base64.decodebytes].
 
-These methods are considered legacy implementation. If you'd still like to use these legacy encoders/decoders,
-you can achieve this by creating a custom annotated type, like follows:
+These methods are considered legacy implementations. If you'd still like to use these legacy encoders/decoders,
+you can achieve this by creating a custom annotated type, as follows:
 ```python
 import base64
 from typing import Annotated, Literal
@@ -2766,7 +2682,7 @@ Note:
 `Base64Str` now uses [`base64.b64encode()`][base64.b64encode] and [`base64.b64decode()`][base64.b64decode]
 instead of [`base64.encodebytes()`][base64.encodebytes] and [`base64.decodebytes()`][base64.decodebytes].
 
-These methods are considered legacy implementation. See the documentation about the [`Base64Bytes`][pydantic.types.Base64Bytes] type
+These methods are considered legacy implementations. See the documentation about the [`Base64Bytes`][pydantic.types.Base64Bytes] type
 for more information on how to replicate the old behavior with the legacy encoders/decoders.
 ///
 
@@ -2804,11 +2720,8 @@ Base64UrlBytes = Annotated[bytes, EncodedBytes(encoder=Base64UrlEncoder)]
 """A bytes type that is encoded and decoded using the URL-safe base64 encoder.
 
 Note:
-    Under the hood, `Base64UrlBytes` use standard library `base64.urlsafe_b64encode` and `base64.urlsafe_b64decode`
-    functions.
-
-    As a result, the `Base64UrlBytes` type can be used to faithfully decode "vanilla" base64 data
-    (using `'+'` and `'/'`).
+    Under the hood, `Base64UrlBytes` uses the standard library [`base64.urlsafe_b64encode()`][base64.urlsafe_b64encode]
+    and [`base64.urlsafe_b64decode()`][base64.urlsafe_b64decode] functions.
 
 ```python
 from pydantic import Base64UrlBytes, BaseModel
@@ -2826,10 +2739,8 @@ Base64UrlStr = Annotated[str, EncodedStr(encoder=Base64UrlEncoder)]
 """A str type that is encoded and decoded using the URL-safe base64 encoder.
 
 Note:
-    Under the hood, `Base64UrlStr` use standard library `base64.urlsafe_b64encode` and `base64.urlsafe_b64decode`
-    functions.
-
-    As a result, the `Base64UrlStr` type can be used to faithfully decode "vanilla" base64 data (using `'+'` and `'/'`).
+    Under the hood, `Base64UrlStr` uses the standard library [`base64.urlsafe_b64encode()`][base64.urlsafe_b64encode]
+    and [`base64.urlsafe_b64decode()`][base64.urlsafe_b64decode] functions.
 
 ```python
 from pydantic import Base64UrlStr, BaseModel
@@ -2843,9 +2754,6 @@ print(m)
 #> base64url_str='Hw?tw>Mw'
 ```
 """
-
-
-__getattr__ = getattr_migration(__name__)
 
 
 @_dataclasses.dataclass(slots=True)
@@ -3072,13 +2980,29 @@ class Discriminator:
             return self._convert_schema(original_schema, handler)
 
     def _convert_schema(
-        self, original_schema: core_schema.CoreSchema, handler: GetCoreSchemaHandler | None = None
+        self,
+        original_schema: core_schema.CoreSchema,
+        handler: GetCoreSchemaHandler | None = None,
+        definitions: dict[str, core_schema.CoreSchema] | None = None,
     ) -> core_schema.TaggedUnionSchema:
-        if handler is not None and original_schema['type'] == 'definition-ref':
+        def _resolve_ref(schema: core_schema.CoreSchema) -> core_schema.CoreSchema | None:
+            # `handler` is set when this method is called while generating the schema for the field
+            # (e.g. via `Annotated[<type>, Discriminator(...)]`). `definitions` is set instead when
+            # this method is called from `apply_discriminator()` (deferred/callable discriminators).
+            if handler is not None:
+                try:
+                    return handler.resolve_ref_schema(schema)
+                except LookupError:  # pragma: no cover
+                    return None
+            elif definitions is not None:
+                schema_ref = cast(core_schema.DefinitionReferenceSchema, schema)['schema_ref']
+                return definitions.get(schema_ref)
+            return None
+
+        if original_schema['type'] == 'definition-ref':
             # Same logic as `_ApplyInferredDiscriminator._apply_to_root()`
-            try:
-                def_schema = handler.resolve_ref_schema(original_schema)
-            except LookupError:  # pragma: no cover
+            def_schema = _resolve_ref(original_schema)
+            if def_schema is None:
                 from pydantic._internal._discriminated_union import MissingDefinitionForUnionRef
 
                 raise MissingDefinitionForUnionRef(original_schema['schema_ref'])
@@ -3104,14 +3028,11 @@ class Discriminator:
             if metadata is not None:
                 tag = metadata.get('pydantic_internal_union_tag_key') or tag
             if tag is None:
-                # `handler` is None when this method is called from `apply_discriminator()` (deferred discriminators)
-                if handler is not None and choice['type'] == 'definition-ref':
+                if choice['type'] == 'definition-ref':
                     # If choice was built from a PEP 695 type alias, try to resolve the def:
-                    try:
-                        choice = handler.resolve_ref_schema(choice)
-                    except LookupError:
-                        pass
-                    else:
+                    resolved_choice = _resolve_ref(choice)
+                    if resolved_choice is not None:
+                        choice = resolved_choice
                         metadata = cast('CoreMetadata | None', choice.get('metadata'))
                         if metadata is not None:
                             tag = metadata.get('pydantic_internal_union_tag_key')
@@ -3178,7 +3099,13 @@ class _AllowAnyJson:
     @classmethod
     def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
         python_schema = handler(source_type)
-        return core_schema.json_or_python_schema(json_schema=core_schema.any_schema(), python_schema=python_schema)
+        return core_schema.json_or_python_schema(
+            json_schema=core_schema.any_schema(),
+            python_schema=python_schema,
+            # Valid JSON values are serialized identically by inference, which avoids the overhead
+            # of the tagged union serializer (and its Python discriminator function) in Python mode:
+            serialization=core_schema.simple_ser_schema('any'),
+        )
 
 
 if TYPE_CHECKING:
@@ -3258,22 +3185,72 @@ class _OnErrorOmit:
 
 
 OnErrorOmit = Annotated[T, _OnErrorOmit]
-"""
-When used as an item in a list, the key type in a dict, optional values of a TypedDict, etc.
-this annotation omits the item from the iteration if there is any error validating it.
-That is, instead of a [`ValidationError`][pydantic_core.ValidationError] being propagated up and the entire iterable being discarded
-any invalid items are discarded and the valid ones are returned.
+"""Discard the invalid items of a collection instead of failing validation.
+
+/// version-added | v2.6
+///
+
+By default, when an item of a collection (such as a list, a dictionary or a [`TypedDict`][typing.TypedDict])
+fails validation, a [`ValidationError`][pydantic_core.ValidationError] is raised and the whole collection is
+discarded. This annotation changes this behavior: any item failing validation is silently omitted from the
+result, and the valid ones are kept.
+
+It can be applied to:
+
+* the item type of an iterable (e.g. `list[OnErrorOmit[int]]`, `tuple[OnErrorOmit[int], ...]`).
+* the key and/or value types of a mapping (e.g. `dict[OnErrorOmit[int], str]`). If either the key or the value of
+  an entry fails validation, the whole entry is omitted.
+* the value type of a [*not required*][typing.NotRequired] [`TypedDict`][typing.TypedDict] key.
+  Using it on a required key is not allowed, as it would make the key effectively optional.
+
+```python
+from typing_extensions import NotRequired, TypedDict
+
+from pydantic import BaseModel, OnErrorOmit
+
+OmittableInt = OnErrorOmit[int]
+
+class Settings(TypedDict):
+    timeout: NotRequired[OmittableInt]
+
+class Model(BaseModel):
+    ids: list[OmittableInt]
+    scores: dict[str, OnErrorOmit[float]]
+    settings: Settings
+
+model = Model(
+    ids=[1, 2, 'a', 3],
+    scores={'a': 1.5, 'b': 'invalid'},
+    settings={'timeout': 'invalid'},
+)
+print(model)
+#> ids=[1, 2, 3] scores={'a': 1.5} settings={}
+```
+
+!!! note
+    The omitted items are discarded silently: no error is reported and there is no way to know
+    which items were invalid. If you need to keep track of them, use a
+    [wrap validator](../concepts/validators.md#field-wrap-validator) instead.
+
+!!! warning
+    `OnErrorOmit` is only meaningful when the annotated type is part of a collection.
+    Using it on a top-level type (e.g. `TypeAdapter(OnErrorOmit[int])`) or on a model field is not supported.
 """
 
 
 @_dataclasses.dataclass
 class FailFast(_fields.PydanticMetadata, BaseMetadata):
-    """A `FailFast` annotation can be used to specify that validation should stop at the first error.
+    """Stop validating a collection at the first invalid item, instead of collecting the errors of every item.
 
-    This can be useful when you want to validate a large amount of data and you only need to know if it's valid or not.
+    /// version-added | v2.8
+    ///
 
-    You might want to enable this setting if you want to validate your data faster (basically, if you use this,
-    validation will be more performant with the caveat that you get less information).
+    By default, when validating a collection, Pydantic validates every item and reports all the errors
+    at once. This annotation can be applied to a collection type (such as a [`list`][], a [`tuple`][],
+    a [`set`][] or a [`dict`][]) to stop as soon as an item fails validation.
+
+    This can be useful when you want to validate a large amount of data and you only need to know if it's valid or not:
+    validation will be faster, with the caveat that you get less information about the errors.
 
     ```python
     from typing import Annotated
@@ -3297,6 +3274,3 @@ class FailFast(_fields.PydanticMetadata, BaseMetadata):
     """
 
     fail_fast: bool = True
-
-    def __hash__(self) -> int:
-        return hash(self.fail_fast)

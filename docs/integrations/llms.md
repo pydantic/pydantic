@@ -5,12 +5,12 @@ Two formats are available:
 
 * [llms.txt](https://pydantic.dev/docs/validation/latest/llms.txt): a file containing a brief description
   of the project, along with links to the different sections of the documentation. The structure
-  of this file is described in details in the [format documentation](https://llmstxt.org/#format).
+  of this file is described in detail in the [format documentation](https://llmstxt.org/#format).
 * [llms-full.txt](https://pydantic.dev/docs/validation/latest/llms-full.txt): Similar to the `llms.txt` file,
   but every link content is included. Note that this file may be too large for some LLMs.
 
 As of today, these files *cannot* be natively leveraged by LLM frameworks or IDEs. Alternatively,
-a [MCP server](https://modelcontextprotocol.io/) can be implemented to properly parse the `llms.txt`
+an [MCP server](https://modelcontextprotocol.io/) can be implemented to properly parse the `llms.txt`
 file.
 
 Where `llms.txt` gives an AI tool the Pydantic *documentation*, the

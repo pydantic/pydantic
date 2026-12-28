@@ -1,4 +1,36 @@
-"""The networks module contains types for common network-related fields."""
+"""The networks module contains types for common network-related fields.
+
+/// version-added | v2.12
+By default, validation of URL types adds a trailing slash if no path is present:
+
+```python
+from pydantic import AnyUrl, BaseModel
+
+class Model(BaseModel):
+    url: AnyUrl
+
+m = Model(url='https://example.com')
+print(m.url)
+#> https://example.com/
+```
+
+The [`url_preserve_empty_path`][pydantic.ConfigDict.url_preserve_empty_path] config option can be used
+to control this behavior:
+
+```python
+from pydantic import AnyUrl, BaseModel, ConfigDict
+
+class Model(BaseModel):
+    model_config = ConfigDict(url_preserve_empty_path=True)
+
+    url: AnyUrl
+
+m = Model(url='https://example.com')
+print(m.url)
+#> https://example.com
+```
+///
+"""
 
 from __future__ import annotations as _annotations
 
@@ -8,7 +40,7 @@ from dataclasses import fields
 from functools import lru_cache
 from importlib.metadata import version
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network, IPv6Address, IPv6Interface, IPv6Network
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, TypeAlias, overload
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Self, TypeAlias, overload
 
 from pydantic_core import (
     MultiHostHost,
@@ -19,12 +51,10 @@ from pydantic_core import (
 )
 from pydantic_core import MultiHostUrl as _CoreMultiHostUrl
 from pydantic_core import Url as _CoreUrl
-from typing_extensions import Self
 
 from pydantic.errors import PydanticUserError
 
 from ._internal import _repr, _schema_generation_shared
-from ._migration import getattr_migration
 from .annotated_handlers import GetCoreSchemaHandler
 from .json_schema import JsonSchemaValue
 from .type_adapter import TypeAdapter
@@ -238,7 +268,9 @@ class _BaseUrl:
         return self.__class__(self._url)
 
     def __eq__(self, other: Any) -> bool:
-        return self.__class__ is other.__class__ and self._url == other._url
+        if self.__class__ is not other.__class__:
+            return NotImplemented
+        return self._url == other._url
 
     def __lt__(self, other: Any) -> bool:
         if self.__class__ is not other.__class__:
@@ -438,7 +470,9 @@ class _BaseMultiHostUrl:
         return self.__class__(self._url)
 
     def __eq__(self, other: Any) -> bool:
-        return self.__class__ is other.__class__ and self._url == other._url
+        if self.__class__ is not other.__class__:
+            return NotImplemented
+        return self._url == other._url
 
     def __hash__(self) -> int:
         return hash(self._url)
@@ -1334,7 +1368,7 @@ def validate_email(value: str) -> tuple[str, str]:
 
         * Raw IP address (literal) domain parts are not allowed.
         * `"John Doe <local_part@domain.com>"` style "pretty" email addresses are processed.
-        * Spaces are striped from the beginning and end of addresses, but no error is raised.
+        * Spaces are stripped from the beginning and end of addresses, but no error is raised.
     """
     if email_validator is None:
         import_email_validator()
@@ -1344,6 +1378,17 @@ def validate_email(value: str) -> tuple[str, str]:
             'value_error',
             'value is not a valid email address: {reason}',
             {'reason': f'Length must not exceed {MAX_EMAIL_LENGTH} characters'},
+        )
+
+    # Carriage returns and line feeds are only allowed in a header field body as part of "folding"
+    # (a CRLF immediately followed by whitespace), which is unfolded before the value is parsed
+    # (see https://www.rfc-editor.org/info/rfc5322/#section-2.2). A `NameEmail` is a standalone value
+    # rather than a folded header line, so any CR or LF is rejected.
+    if '\r' in value or '\n' in value:
+        raise PydanticCustomError(
+            'value_error',
+            'value is not a valid email address: {reason}',
+            {'reason': 'Carriage return and line feed characters are not allowed'},
         )
 
     m = pretty_email_regex.fullmatch(value)
@@ -1365,6 +1410,3 @@ def validate_email(value: str) -> tuple[str, str]:
     assert email is not None
     name = name or parts.local_part
     return name, email
-
-
-__getattr__ = getattr_migration(__name__)

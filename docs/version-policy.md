@@ -1,13 +1,3 @@
-First of all, we recognize that the transitions from Pydantic V1 to V2 has been and will be painful for some users.
-We're sorry about this pain :pray:, it was an unfortunate but necessary step to correct design mistakes of V1.
-
-**There will not be another breaking change of this magnitude!**
-
-## Pydantic V1
-
-Active development of V1 has already stopped, however critical bug fixes and security vulnerabilities will be fixed in V1 until
-the release of Pydantic V3.
-
 ## Pydantic V2
 
 We will not intentionally make breaking changes in minor releases of V2.
@@ -38,7 +28,7 @@ Any associated breaking changes in the V3 release will be introduced with care. 
 (e.g. [fixing configuration not following the MRO](https://github.com/pydantic/pydantic/issues/9992)), or changes that don't remove existing functionality or doesn't provide
 proper alternatives.
 
-In V3, it is expected to merged `pydantic-core` as an internal sub-module of Pydantic, meaning it won't be published as a standalone library anymore.
+In V3, it is expected to merge `pydantic-core` as an internal sub-module of Pydantic, meaning it won't be published as a standalone library anymore.
 
 ## Tagging conventions
 

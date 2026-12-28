@@ -4,11 +4,6 @@
 If you don't want to use Pydantic's [`BaseModel`][pydantic.BaseModel] you can instead get the same data validation
 on standard [dataclasses][dataclasses].
 
-!!! tip "Logfire integration"
-    Because a Pydantic dataclass validates its inputs just like a model, the same observability applies: if
-    you use [Logfire](../integrations/logfire.md), validations of Pydantic dataclasses are
-    [recorded alongside model validations](../errors/troubleshooting.md), input included.
-
 ```python
 from datetime import datetime
 
@@ -40,7 +35,7 @@ User(id=42, name='John Doe', signup_ts=datetime.datetime(2032, 6, 21, 12, 0))
 
 Similarities between Pydantic dataclasses and models include support for:
 
-* [Configuration](#dataclass-config) support (note that dataclasses doesn't support the `model_config` attribute as with Pydantic models)
+* [Configuration](#dataclass-config) support (note that dataclasses don't support the `model_config` attribute as with Pydantic models)
 * [Nested](./models.md#nested-models) classes
 * Arguments used to instantiate the dataclass are also [copied](./models.md#attribute-copies).
 
@@ -73,7 +68,7 @@ Some differences between Pydantic dataclasses and models include:
     * There is no way to customize validation of extra values [using the `__pydantic_extra__` attribute](./models.md#extra-data).
 * Generic dataclasses are supported, but as with other standard library generic types, using a parameterized dataclass won't work as expected:
 
-    === "Python 3.10 and above"
+    === "Python 3.11"
 
         ```python {upgrade="skip"}
         from typing import Generic, TypeVar
@@ -116,7 +111,7 @@ Some differences between Pydantic dataclasses and models include:
 
     Instead, you can wrap the `Foo[int]` parameterized class with a [`TypeAdapter`][pydantic.type_adapter.TypeAdapter].
 
-You can use both the Pydantic's [`Field()`][pydantic.Field] and the stdlib's [`field()`][dataclasses.field] functions:
+You can use both Pydantic's [`Field()`][pydantic.Field] and the stdlib's [`field()`][dataclasses.field] functions:
 
 ```python
 import dataclasses
@@ -222,6 +217,11 @@ except pydantic.ValidationError as e:
       Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='pika', input_type=str]
     """
 ```
+
+Because a Pydantic dataclass validates its inputs just like a model, the same observability applies: if
+you use [Logfire](../integrations/logfire.md), validations of Pydantic dataclasses are
+[recorded alongside model validations](../errors/troubleshooting.md), with rejected values in their
+structured errors.
 
 The decorator can also be applied directly on a stdlib dataclass, in which case a new subclass will be created:
 

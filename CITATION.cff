@@ -35,7 +35,7 @@ abstract: >-
 
   Fast and extensible, Pydantic Validation plays nicely with your
   linters/IDE/brain. Define how data should be in pure,
-  canonical Python 3.10+; validate it with Pydantic Validation.
+  canonical Python 3.11+; validate it with Pydantic Validation.
 keywords:
   - python
   - validation
@@ -44,5 +44,4 @@ keywords:
   - hints
   - typing
 license: MIT
-version: v2.14.0a1
-date-released: 2026-05-22
+version: v2.15.0a0+dev

@@ -2,20 +2,16 @@
 
 from __future__ import annotations as _annotations
 
-import warnings
 from collections.abc import Callable
 from re import Pattern
-from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypeVar, Union, cast, overload
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypeVar, Union, Unpack, cast, overload
 
-from typing_extensions import TypedDict, Unpack, deprecated
+from typing_extensions import TypedDict
 
-from ._migration import getattr_migration
 from .aliases import AliasGenerator
 from .errors import PydanticUserError
-from .warnings import PydanticDeprecatedSince211
 
 if TYPE_CHECKING:
-    from ._internal._generate_schema import GenerateSchema as _GenerateSchema
     from .fields import ComputedFieldInfo, FieldInfo
 
 __all__ = ('ConfigDict', 'with_config')
@@ -41,7 +37,7 @@ class ConfigDict(TypedDict, total=False):
     """A callable that takes a model class and returns the title for it. Defaults to `None`."""
 
     field_title_generator: Callable[[str, FieldInfo | ComputedFieldInfo], str] | None
-    """A callable that takes a field's name and info and returns title for it. Defaults to `None`."""
+    """A callable that takes a field's name and info and returns a title for it. Defaults to `None`."""
 
     str_to_lower: bool
     """Whether to convert all characters to lowercase for str types. Defaults to `False`."""
@@ -53,7 +49,7 @@ class ConfigDict(TypedDict, total=False):
     """Whether to strip leading and trailing whitespace for str types."""
 
     str_min_length: int
-    """The minimum length for str types. Defaults to `None`."""
+    """The minimum length for str types. Defaults to `0`."""
 
     str_max_length: int | None
     """The maximum length for str types. Defaults to `None`."""
@@ -179,9 +175,6 @@ class ConfigDict(TypedDict, total=False):
     Whether models are faux-immutable, i.e. whether `__setattr__` is allowed, and also generates
     a `__hash__()` method for the model. This makes instances of the model potentially hashable if all the
     attributes are hashable. Defaults to `False`.
-
-    Note:
-        On V1, the inverse of this setting was called `allow_mutation`, and was `True` by default.
     """
 
     populate_by_name: bool
@@ -443,7 +436,9 @@ class ConfigDict(TypedDict, total=False):
     """
 
     allow_inf_nan: bool
-    """Whether to allow infinity (`+inf` an `-inf`) and NaN values to float and decimal fields. Defaults to `True`."""
+    """Whether to allow infinity (`+inf` and `-inf`) and NaN values for [`float`][] and [`Decimal`][decimal.Decimal] types.
+    Defaults to `True` for floats  and `False` for decimals.
+    """
 
     json_schema_extra: JsonDict | JsonSchemaExtraCallable | None
     """A dict or callable to provide extra JSON schema properties. Defaults to `None`."""
@@ -453,8 +448,8 @@ class ConfigDict(TypedDict, total=False):
     A `dict` of custom JSON encoders for specific types. Defaults to `None`.
 
     /// version-deprecated | v2
-    This configuration option is a carryover from v1. We originally planned to remove it in v2 but didn't have a 1:1 replacement
-    so we are keeping it for now. It is still deprecated and will likely be removed in the future.
+    This configuration option is deprecated. Use [custom serializers](../concepts/serialization.md#custom-serializers)
+    instead.
     ///
     """
 
@@ -587,8 +582,9 @@ class ConfigDict(TypedDict, total=False):
     Can be one of:
 
     - `'iso8601'` will serialize date-like types to [ISO 8601 text format](https://en.wikipedia.org/wiki/ISO_8601#Durations).
-    - `'milliseconds'` will serialize date-like types to a floating point number of milliseconds since the epoch.
-    - `'seconds'` will serialize date-like types to a floating point number of seconds since the epoch.
+    - `'milliseconds'` and `'seconds'` serialize temporal values as floating-point numbers in the chosen unit.
+      For dates and datetimes the number is measured from the Unix epoch. For times it is measured from
+      midnight without applying a time zone offset. For timedeltas it is the total duration.
 
     Defaults to `'iso8601'`.
 
@@ -605,10 +601,8 @@ class ConfigDict(TypedDict, total=False):
 
     - `'seconds'` will validate date or time numeric inputs as seconds since the [epoch].
     - `'milliseconds'` will validate date or time numeric inputs as milliseconds since the [epoch].
-    - `'infer'` will infer the unit from the string numeric input on unix time as:
-
-        * seconds since the [epoch] if $-2^{10} <= v <= 2^{10}$
-        * milliseconds since the [epoch] (if $v < -2^{10}$ or $v > 2^{10}$).
+    - `'infer'` uses seconds if the absolute value is at most 20,000,000,000 and milliseconds otherwise.
+      The same rule applies to numeric strings.
 
     Defaults to `'infer'`.
 
@@ -659,7 +653,7 @@ class ConfigDict(TypedDict, total=False):
 
     protected_namespaces: tuple[str | Pattern[str], ...]
     """
-    A tuple of strings and/or regex patterns that prevent models from having fields with names that conflict with its existing members/methods.
+    A tuple of strings and/or regex patterns that prevent models from having fields with names that conflict with their existing members/methods.
 
     Strings are matched on a prefix basis. For instance, with `'dog'`, having a field named `'dog_name'` will be disallowed.
 
@@ -746,7 +740,7 @@ class ConfigDict(TypedDict, total=False):
     ```
 
     /// version-changed | v2.10
-    The default protected namespaces was changed from `('model_',)` to `('model_validate', 'model_dump')`, to allow
+    The default protected namespaces were changed from `('model_',)` to `('model_validate', 'model_dump')`, to allow
     for fields like `model_id`, `model_name` to be used.
     ///
     """
@@ -810,15 +804,6 @@ class ConfigDict(TypedDict, total=False):
 
     plugin_settings: dict[str, object] | None
     """A `dict` of settings for plugins. Defaults to `None`."""
-
-    schema_generator: type[_GenerateSchema] | None
-    """
-    The `GenerateSchema` class to use during core schema generation.
-
-    /// version-deprecated | v2.10
-    The `GenerateSchema` class is private and highly subject to change.
-    ///
-    """
 
     json_schema_serialization_defaults_required: bool
     """
@@ -965,7 +950,7 @@ class ConfigDict(TypedDict, total=False):
 
     - `'rust-regex'` uses the [`regex`](https://docs.rs/regex) Rust crate,
       which is non-backtracking and therefore more DDoS resistant, but does not support all regex features.
-    - `'python-re'` use the [`re`][] module, which supports all regex features, but may be slower.
+    - `'python-re'` uses the [`re`][] module, which supports all regex features, but may be slower.
 
     !!! note
         If you use a compiled regex pattern, the `'python-re'` engine will be used regardless of this setting.
@@ -1002,10 +987,7 @@ class ConfigDict(TypedDict, total=False):
     If `True`, Python exceptions that were part of a validation failure will be shown as an exception group as a cause. Can be useful for debugging. Defaults to `False`.
 
     Note:
-        Python 3.10 and older don't support exception groups natively. <=3.10, backport must be installed: `pip install exceptiongroup`.
-
-    Note:
-        The structure of validation errors are likely to change in future Pydantic versions. Pydantic offers no guarantees about their structure. Should be used for visual traceback debugging only.
+        The structure of validation errors is likely to change in future Pydantic versions. Pydantic offers no guarantees about their structure. Should be used for visual traceback debugging only.
 
     /// version-added | v2.5
     ///
@@ -1196,9 +1178,9 @@ class ConfigDict(TypedDict, total=False):
 
         url: AnyUrl
 
-    m = Model(url='http://example.com')
+    m = Model(url='https://example.com')
     print(m.url)
-    #> http://example.com
+    #> https://example.com
     ```
 
     /// version-added | v2.12
@@ -1212,11 +1194,6 @@ class ConfigDict(TypedDict, total=False):
 
 
 _TypeT = TypeVar('_TypeT', bound=type)
-
-
-@overload
-@deprecated('Passing `config` as a keyword argument is deprecated. Pass `config` as a positional argument instead.')
-def with_config(*, config: ConfigDict) -> Callable[[_TypeT], _TypeT]: ...
 
 
 @overload
@@ -1253,10 +1230,6 @@ def with_config(config: ConfigDict | None = None, /, **kwargs: Any) -> Callable[
         #> {'x': 'abc'}
         ```
 
-    /// deprecated-removed | v2.11 v3
-    Passing `config` as a keyword argument.
-    ///
-
     /// version-changed | v2.11
     Keyword arguments can be provided directly instead of a config dictionary.
     ///
@@ -1264,15 +1237,7 @@ def with_config(config: ConfigDict | None = None, /, **kwargs: Any) -> Callable[
     if config is not None and kwargs:
         raise ValueError('Cannot specify both `config` and keyword arguments')
 
-    if len(kwargs) == 1 and (kwargs_conf := kwargs.get('config')) is not None:
-        warnings.warn(
-            'Passing `config` as a keyword argument is deprecated. Pass `config` as a positional argument instead',
-            category=PydanticDeprecatedSince211,
-            stacklevel=2,
-        )
-        final_config = cast(ConfigDict, kwargs_conf)
-    else:
-        final_config = config if config is not None else cast(ConfigDict, kwargs)
+    final_config = config if config is not None else cast(ConfigDict, kwargs)
 
     def inner(class_: _TypeT, /) -> _TypeT:
         # Ideally, we would check for `class_` to either be a `TypedDict` or a stdlib dataclass.
@@ -1289,6 +1254,3 @@ def with_config(config: ConfigDict | None = None, /, **kwargs: Any) -> Callable[
         return class_
 
     return inner
-
-
-__getattr__ = getattr_migration(__name__)

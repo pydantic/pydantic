@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING, Any, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, ParamSpec, TypeVar
 
 from pydantic_core import CoreConfig, CoreSchema, SchemaValidator, ValidationError
-from typing_extensions import ParamSpec
 
 if TYPE_CHECKING:
     from . import BaseValidateHandlerProtocol, PydanticPluginProtocol, SchemaKind, SchemaTypePath
@@ -91,6 +90,15 @@ class PluggableSchemaValidator:
         self.validate_python = build_wrapper(self._schema_validator.validate_python, python_event_handlers)
         self.validate_json = build_wrapper(self._schema_validator.validate_json, json_event_handlers)
         self.validate_strings = build_wrapper(self._schema_validator.validate_strings, strings_event_handlers)
+
+    # Used to allow reuse of validators in pydantic-core (see pydantic-core/src/validators/prebuilt.rs):
+    @property
+    def __pydantic_schema_validator__(self) -> SchemaValidator:
+        """The underlying pydantic-core `SchemaValidator`.
+
+        This is a private attribute, not meant to be used outside Pydantic.
+        """
+        return self._schema_validator
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._schema_validator, name)

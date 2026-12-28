@@ -1,6 +1,10 @@
 ---
-description: Migrating from Pydantic V1.
+description: Migrating from Pydantic V1 to Pydantic V2.
 ---
+
+!!! warning
+    This guide covers the migration from Pydantic V1 to Pydantic V2, and is kept for reference.
+    It does not cover the changes introduced in later major versions.
 
 Pydantic V2 introduces a number of changes to the API, including some breaking changes.
 
@@ -47,6 +51,9 @@ Then you'll want to do:
 See more about it on the [Bump Pydantic](https://github.com/pydantic/bump-pydantic) repository.
 
 ## Continue using Pydantic V1 features
+
+!!! note
+    The `pydantic.v1` namespace described in this section was removed in Pydantic V3.
 
 Pydantic V1 is still available when you need it, though we recommend migrating to
 Pydantic V2 for its improvements and new features.
@@ -132,18 +139,18 @@ Various method names have been changed; all non-deprecated `BaseModel` methods n
 format `model_.*` or `__.*pydantic.*__`. Where possible, we have retained the deprecated methods with their old names
 to help ease migration, but calling them will emit `DeprecationWarning`s.
 
-| Pydantic V1 | Pydantic V2  |
-| ----------- | ------------ |
-| `__fields__` | `model_fields` |
-| `__private_attributes__` | `__pydantic_private__` |
-| `__validators__` | `__pydantic_validator__` |
-| `construct()` | `model_construct()` |
-| `copy()` | `model_copy()` |
-| `dict()` | `model_dump()` |
-| `json_schema()` | `model_json_schema()` |
-| `json()` | `model_dump_json()` |
-| `parse_obj()` | `model_validate()` |
-| `update_forward_refs()` | `model_rebuild()` |
+| Pydantic V1              | Pydantic V2              |
+|--------------------------|--------------------------|
+| `__fields__`             | `model_fields`           |
+| `__private_attributes__` | `__pydantic_private__`   |
+| `__validators__`         | `__pydantic_validator__` |
+| `construct()`            | `model_construct()`      |
+| `copy()`                 | `model_copy()`           |
+| `dict()`                 | `model_dump()`           |
+| `schema()`               | `model_json_schema()`    |
+| `json()`                 | `model_dump_json()`      |
+| `parse_obj()`            | `model_validate()`       |
+| `update_forward_refs()`  | `model_rebuild()`        |
 
 * Some of the built-in data-loading functionality has been slated for removal. In particular,
     `parse_raw` and `parse_file` are now deprecated. In Pydantic V2, `model_validate_json` works like `parse_raw`. Otherwise, you should load the data and then pass it to `model_validate`.
@@ -326,7 +333,7 @@ like `class MyModel(Model1, Model2)`, the non-default settings in the `model_con
 will be merged, and for any settings defined in both, those from `Model2` will override those from `Model1`.
 
 * The following config settings have been removed:
-    * `allow_mutation` — this has been removed. You should be able to use [frozen](api/config.md#pydantic.config.ConfigDict) equivalently (inverse of current use).
+    * `allow_mutation` — this has been removed. You should be able to use [`frozen`](api/config.md#pydantic.config.ConfigDict.frozen) equivalently (inverse of current use).
     * `error_msg_templates`
     * `fields` — this was the source of various bugs, so has been removed.
       You should be able to use `Annotated` on fields to modify them as desired.
@@ -498,7 +505,7 @@ these attributes, and performance-oriented changes in implementation, we have no
 
 In Pydantic V1 we made great efforts to preserve the types of all field inputs for generic collections when they were
 proper subtypes of the field annotations. For example, given the annotation `Mapping[str, int]` if you passed in a
-`collection.Counter()` you'd get a `collection.Counter()` as the value.
+`collections.Counter()` you'd get a `collections.Counter()` as the value.
 
 Supporting this behavior in V2 would have negative performance implications for the general case
 (we'd have to check types every time) and would add a lot of complexity to validation. Further, even in V1 this behavior
@@ -694,7 +701,7 @@ except ValidationError as e:
 
 Pydantic V1 used Python's regex library. Pydantic V2 uses the Rust [regex crate].
 This crate is not just a "Rust version of regular expressions", it's a completely different approach to regular expressions.
-In particular, it promises linear time searching of strings in exchange for dropping a couple of features (namely look arounds and backreferences).
+In particular, it promises linear time searching of strings in exchange for dropping a couple of features (namely lookarounds and backreferences).
 We believe this is a tradeoff worth making, in particular because Pydantic is used to validate untrusted input where ensuring things don't accidentally run in exponential time depending on the untrusted input is important.
 On the flipside, for anyone not using these features complex regex validation should be orders of magnitude faster because it's done in Rust and in linear time.
 
@@ -826,7 +833,7 @@ Pydantic V1 that have changed in Pydantic V2, you can use a custom `schema_gener
 [`pydantic-settings`](https://github.com/pydantic/pydantic-settings).
 
 Also, the `parse_env_var` classmethod has been removed. So, you need to
-[customise settings sources](concepts/pydantic_settings.md#customise-settings-sources)
+[customise settings sources](concepts/pydantic_settings.md)
 to have your own parsing function.
 
 ### Color and Payment Card Numbers moved to `pydantic-extra-types`

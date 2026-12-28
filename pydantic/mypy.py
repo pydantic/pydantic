@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import sys
+import tomllib
 from collections.abc import Callable, Iterator
 from configparser import ConfigParser
 from typing import Any
 
+# To avoid import error (https://github.com/python/mypy/issues/17726):
+import mypy.types  # noqa: F401
 from mypy.errorcodes import ErrorCode
 from mypy.expandtype import expand_type, expand_type_by_instance
 from mypy.nodes import (
@@ -31,7 +34,6 @@ from mypy.nodes import (
     FuncDef,
     IfStmt,
     JsonDict,
-    MemberExpr,
     NameExpr,
     PassStmt,
     PlaceholderNode,
@@ -42,6 +44,7 @@ from mypy.nodes import (
     TempNode,
     TypeAlias,
     TypeInfo,
+    TypeVarExpr,
     Var,
 )
 from mypy.options import Options
@@ -49,7 +52,6 @@ from mypy.plugin import (
     CheckerPluginInterface,
     ClassDefContext,
     DynamicClassDefContext,
-    MethodContext,
     Plugin,
     ReportConfigContext,
     SemanticAnalyzerPluginInterface,
@@ -71,6 +73,7 @@ from mypy.types import (
     Type,
     TypeOfAny,
     TypeType,
+    TypeVarId,
     TypeVarType,
     UnionType,
     get_proper_type,
@@ -84,6 +87,7 @@ from pydantic.version import parse_mypy_version
 
 CONFIGFILE_KEY = 'pydantic-mypy'
 METADATA_KEY = 'pydantic-mypy-metadata'
+METADATA_TAG_KEY = 'pydantic-mypy-metadata-tag'
 BASEMODEL_FULLNAME = 'pydantic.main.BaseModel'
 CREATE_MODEL_FULLNAME = 'pydantic.main.create_model'
 BASESETTINGS_FULLNAME = 'pydantic_settings.main.BaseSettings'
@@ -98,17 +102,16 @@ DECORATOR_FULLNAMES = {
     'pydantic.functional_validators.model_validator',
     'pydantic.functional_serializers.serializer',
     'pydantic.functional_serializers.model_serializer',
-    'pydantic.deprecated.class_validators.validator',
-    'pydantic.deprecated.class_validators.root_validator',
 }
 IMPLICIT_CLASSMETHOD_DECORATOR_FULLNAMES = DECORATOR_FULLNAMES - {'pydantic.functional_serializers.model_serializer'}
 
 
 MYPY_VERSION_TUPLE = parse_mypy_version(mypy_version)
 BUILTINS_NAME = 'builtins'
+SELF_TVAR_NAME = '_PydanticSelf'
 
 # Increment version if plugin changes and mypy caches should be invalidated
-__version__ = 2
+__version__ = 3
 
 
 def plugin(version: str) -> type[Plugin]:
@@ -147,12 +150,6 @@ class PydanticPlugin(Plugin):
         """Update Pydantic `ModelMetaclass` definition."""
         if fullname in (MODEL_METACLASS_FULLNAME, ROOT_MODEL_METACLASS_FULLNAME):
             return self._pydantic_model_metaclass_marker_callback
-        return None
-
-    def get_method_hook(self, fullname: str) -> Callable[[MethodContext], Type] | None:
-        """Adjust return type of `from_orm` method call."""
-        if fullname.endswith('.from_orm'):
-            return from_attributes_callback
         return None
 
     def get_dynamic_class_hook(self, fullname: str) -> Callable[[DynamicClassDefContext], None] | None:
@@ -284,32 +281,6 @@ class PydanticPluginConfig:
     def to_data(self) -> dict[str, Any]:
         """Returns a dict of config names to their values."""
         return {key: getattr(self, key) for key in self.__slots__}
-
-
-def from_attributes_callback(ctx: MethodContext) -> Type:
-    """Raise an error if from_attributes is not enabled."""
-    model_type: Instance
-    ctx_type = ctx.type
-    if isinstance(ctx_type, TypeType):
-        ctx_type = ctx_type.item
-    if isinstance(ctx_type, CallableType) and isinstance(ctx_type.ret_type, Instance):
-        model_type = ctx_type.ret_type  # called on the class
-    elif isinstance(ctx_type, Instance):
-        model_type = ctx_type  # called on an instance (unusual, but still valid)
-    else:  # pragma: no cover
-        detail = f'ctx.type: {ctx_type} (of type {ctx_type.__class__.__name__})'
-        error_unexpected_behavior(detail, ctx.api, ctx.context)
-        return ctx.default_return_type
-    pydantic_metadata = model_type.type.metadata.get(METADATA_KEY)
-    if pydantic_metadata is None:
-        return ctx.default_return_type
-    if not model_type.type.has_base(BASEMODEL_FULLNAME):
-        # not a Pydantic v2 model
-        return ctx.default_return_type
-    from_attributes = pydantic_metadata.get('config', {}).get('from_attributes')
-    if from_attributes is not True:
-        error_from_attributes(model_type.type.name, ctx.api, ctx.context)
-    return ctx.default_return_type
 
 
 class PydanticModelField:
@@ -494,7 +465,6 @@ class PydanticModelTransformer:
     tracked_config_fields: set[str] = {
         'extra',
         'frozen',
-        'from_attributes',
         'populate_by_name',
         'validate_by_alias',
         'validate_by_name',
@@ -526,11 +496,17 @@ class PydanticModelTransformer:
         * stores the fields, config, and if the class is settings in the mypy metadata for access by subclasses
         """
         info = self._cls.info
+        # Tag the class as being processed by the plugin. This is used to detect base classes
+        # that are Pydantic models for which the plugin hasn't completed processing yet (in which
+        # case the `METADATA_KEY` is not yet present in the metadata):
+        info.metadata.setdefault(METADATA_TAG_KEY, {})
         is_a_root_model = is_root_model(info)
         config = self.collect_config()
         fields, class_vars = self.collect_fields_and_class_vars(config, is_a_root_model)
         if fields is None or class_vars is None:
             # Some definitions are not ready. We need another pass.
+            if not self._api.final_iteration:
+                self._api.defer()
             return False
         for field in fields:
             if field.type is None or has_placeholder(field.type):
@@ -539,6 +515,10 @@ class PydanticModelTransformer:
                 # Request another pass so that they can be resolved:
                 if not self._api.final_iteration:
                     self._api.defer()
+                return False
+        for tv in info.defn.type_vars:
+            if has_placeholder(tv) and not self._api.final_iteration:
+                self._api.defer()
                 return False
 
         is_settings = info.has_base(BASESETTINGS_FULLNAME)
@@ -549,19 +529,19 @@ class PydanticModelTransformer:
         self.adjust_decorator_signatures()
 
         info.metadata[METADATA_KEY] = {
-            'fields': {field.name: field.serialize() for field in fields},
-            'class_vars': {class_var.name: class_var.serialize() for class_var in class_vars},
+            'fields': [field.serialize() for field in fields],
+            'class_vars': [class_var.serialize() for class_var in class_vars],
             'config': config.get_values_dict(),
         }
 
         return True
 
     def adjust_decorator_signatures(self) -> None:
-        """When we decorate a function `f` with `pydantic.validator(...)`, `pydantic.field_validator`
+        """When we decorate a function `f` with `pydantic.field_validator(...)`
         or `pydantic.serializer(...)`, mypy sees `f` as a regular method taking a `self` instance,
         even though pydantic internally wraps `f` with `classmethod` if necessary.
 
-        Teach mypy this by marking any function whose outermost decorator is a `validator()`,
+        Teach mypy this by marking any function whose outermost decorator is a
         `field_validator()` or `serializer()` call as a `classmethod`.
         """
         for sym in self._cls.info.names.values():
@@ -601,35 +581,23 @@ class PydanticModelTransformer:
         # Handle `model_config`
         stmt: Statement | None = None
         for stmt in cls.defs.body:
-            if not isinstance(stmt, (AssignmentStmt, ClassDef)):
+            if not isinstance(stmt, AssignmentStmt):
                 continue
 
-            if isinstance(stmt, AssignmentStmt):
-                lhs = stmt.lvalues[0]
-                if not isinstance(lhs, NameExpr) or lhs.name != 'model_config':
-                    continue
+            lhs = stmt.lvalues[0]
+            if not isinstance(lhs, NameExpr) or lhs.name != 'model_config':
+                continue
 
-                if isinstance(stmt.rvalue, CallExpr):  # calls to `dict` or `ConfigDict`
-                    for arg_name, arg in zip(stmt.rvalue.arg_names, stmt.rvalue.args, strict=True):
-                        if arg_name is None:
-                            continue
-                        config.update(self.get_config_update(arg_name, arg, lax_extra=True))
-                elif isinstance(stmt.rvalue, DictExpr):  # dict literals
-                    for key_expr, value_expr in stmt.rvalue.items:
-                        if not isinstance(key_expr, StrExpr):
-                            continue
-                        config.update(self.get_config_update(key_expr.value, value_expr))
-
-            elif isinstance(stmt, ClassDef):
-                if stmt.name != 'Config':  # 'deprecated' Config-class
-                    continue
-                for substmt in stmt.defs.body:
-                    if not isinstance(substmt, AssignmentStmt):
+            if isinstance(stmt.rvalue, CallExpr):  # calls to `dict` or `ConfigDict`
+                for arg_name, arg in zip(stmt.rvalue.arg_names, stmt.rvalue.args, strict=True):
+                    if arg_name is None:
                         continue
-                    lhs = substmt.lvalues[0]
-                    if not isinstance(lhs, NameExpr):
+                    config.update(self.get_config_update(arg_name, arg, lax_extra=True))
+            elif isinstance(stmt.rvalue, DictExpr):  # dict literals
+                for key_expr, value_expr in stmt.rvalue.items:
+                    if not isinstance(key_expr, StrExpr):
                         continue
-                    config.update(self.get_config_update(lhs.name, substmt.rvalue))
+                    config.update(self.get_config_update(key_expr.value, value_expr))
 
             if has_config_kwargs:
                 self._api.fail(
@@ -677,16 +645,21 @@ class PydanticModelTransformer:
         found_fields: dict[str, PydanticModelField] = {}
         found_class_vars: dict[str, PydanticModelClassVar] = {}
         for info in reversed(cls.info.mro[1:-1]):  # 0 is the current class, -2 is BaseModel, -1 is object
-            # if BASEMODEL_METADATA_TAG_KEY in info.metadata and BASEMODEL_METADATA_KEY not in info.metadata:
-            #     # We haven't processed the base class yet. Need another pass.
-            #     return None, None
             if METADATA_KEY not in info.metadata:
+                if METADATA_TAG_KEY in info.metadata and not self._api.final_iteration:
+                    # The base class is a Pydantic model, but the plugin hasn't finished processing it yet
+                    # (e.g. because its own processing got deferred, as it has fields with unresolved
+                    # forward references). We need another pass, otherwise the fields of the base
+                    # class would be missing from the generated signatures of this class.
+                    return None, None
                 continue
 
             # Each class depends on the set of attributes in its dataclass ancestors.
             self._api.add_plugin_dependency(make_wildcard_trigger(info.fullname))
 
-            for name, data in info.metadata[METADATA_KEY]['fields'].items():
+            for data in info.metadata[METADATA_KEY]['fields']:
+                name: str = data['name']
+
                 field = PydanticModelField.deserialize(info, data, self._api)
                 # (The following comment comes directly from the dataclasses plugin)
                 # TODO: We shouldn't be performing type operations during the main
@@ -702,8 +675,8 @@ class PydanticModelTransformer:
                         sym_node.node,
                     )
             # Collect ClassVars
-            for name, data in info.metadata[METADATA_KEY]['class_vars'].items():
-                found_class_vars[name] = PydanticModelClassVar.deserialize(data)
+            for data in info.metadata[METADATA_KEY]['class_vars']:
+                found_class_vars[data['name']] = PydanticModelClassVar.deserialize(data)
 
         # Second, collect fields and ClassVars belonging to the current class.
         current_field_names: set[str] = set()
@@ -851,10 +824,6 @@ class PydanticModelTransformer:
                 )
                 node.type = AnyType(TypeOfAny.from_error)
 
-        if node.is_final and has_default:
-            # TODO this path should be removed (see https://github.com/pydantic/pydantic/issues/11119)
-            return PydanticModelClassVar(lhs.name)
-
         alias, has_dynamic_alias = self.get_alias_info(stmt)
         if (
             has_dynamic_alias
@@ -890,7 +859,7 @@ class PydanticModelTransformer:
 
         # Perform a simple-minded inference from the signature of __set__, if present.
         # We can't use mypy.checkmember here, since this plugin runs before type checking.
-        # We only support some basic scanerios here, which is hopefully sufficient for
+        # We only support some basic scenarios here, which is hopefully sufficient for
         # the vast majority of use cases.
         if not isinstance(t, Instance):
             return default
@@ -1010,12 +979,32 @@ class PydanticModelTransformer:
 
         args = args + [fields_set_argument] if is_root_model else [fields_set_argument] + args
 
+        # Use a type variable for the `cls` argument and the return type (as mypy does for `Self`):
+        info = self._cls.info
+        self_tvar_fullname = f'{info.fullname}.{SELF_TVAR_NAME}'
+        upper_bound = fill_typevars(info)
+        default = AnyType(TypeOfAny.from_omitted_generics)
+        self_tvar = TypeVarType(
+            SELF_TVAR_NAME,
+            self_tvar_fullname,
+            id=TypeVarId(-1, namespace=f'{info.fullname}.model_construct'),
+            values=[],
+            upper_bound=upper_bound,
+            default=default,
+        )
+        # The type variable must be defined in the class namespace, as mypy looks it up
+        # when analyzing the generated method:
+        info.names[SELF_TVAR_NAME] = SymbolTableNode(
+            MDEF, TypeVarExpr(SELF_TVAR_NAME, self_tvar_fullname, [], upper_bound, default)
+        )
         add_method(
             self._api,
             self._cls,
             'model_construct',
             args=args,
-            return_type=fill_typevars(self._cls.info),
+            return_type=self_tvar,
+            self_type=TypeType(self_tvar),
+            tvar_def=self_tvar,
             is_classmethod=True,
         )
 
@@ -1040,7 +1029,7 @@ class PydanticModelTransformer:
             else:
                 var = field.to_var(info, api, use_alias=False)
                 var.info = info
-                var.is_property = frozen
+                var.is_property = frozen or field.is_frozen
                 var._fullname = info.fullname + '.' + var.name
                 info.names[var.name] = SymbolTableNode(MDEF, var)
 
@@ -1054,12 +1043,10 @@ class PydanticModelTransformer:
         if name == 'extra':
             if isinstance(arg, StrExpr):
                 forbid_extra = arg.value == 'forbid'
-            elif isinstance(arg, MemberExpr):
-                forbid_extra = arg.name == 'forbid'
             else:
                 if not lax_extra:
                     # Only emit an error for other types of `arg` (e.g., `NameExpr`, `ConditionalExpr`, etc.) when
-                    # reading from a config class, etc. If a ConfigDict is used, then we don't want to emit an error
+                    # reading from class kwargs or a dict literal. If a ConfigDict is used, then we don't want to emit an error
                     # because you'll get type checking from the ConfigDict itself.
                     #
                     # It would be nice if we could introspect the types better otherwise, but I don't know what the API
@@ -1103,7 +1090,7 @@ class PydanticModelTransformer:
 
     @staticmethod
     def get_strict(stmt: AssignmentStmt) -> bool | None:
-        """Returns a the `strict` value of a field if defined, otherwise `None`."""
+        """Returns the `strict` value of a field if defined, otherwise `None`."""
         expr = stmt.rvalue
         if isinstance(expr, CallExpr) and isinstance(expr.callee, RefExpr) and expr.callee.fullname == FIELD_FULLNAME:
             for arg, name in zip(expr.args, expr.arg_names, strict=True):
@@ -1253,7 +1240,6 @@ class ModelConfigData:
         self,
         forbid_extra: bool | None = None,
         frozen: bool | None = None,
-        from_attributes: bool | None = None,
         populate_by_name: bool | None = None,
         validate_by_alias: bool | None = None,
         validate_by_name: bool | None = None,
@@ -1262,7 +1248,6 @@ class ModelConfigData:
     ):
         self.forbid_extra = forbid_extra
         self.frozen = frozen
-        self.from_attributes = from_attributes
         self.populate_by_name = populate_by_name
         self.validate_by_alias = validate_by_alias
         self.validate_by_name = validate_by_name
@@ -1294,18 +1279,12 @@ def is_root_model(info: TypeInfo) -> bool:
     return info.has_base(ROOT_MODEL_FULLNAME)
 
 
-ERROR_ORM = ErrorCode('pydantic-orm', 'Invalid from_attributes call', 'Pydantic')
 ERROR_CONFIG = ErrorCode('pydantic-config', 'Invalid config value', 'Pydantic')
 ERROR_ALIAS = ErrorCode('pydantic-alias', 'Dynamic alias disallowed', 'Pydantic')
 ERROR_UNEXPECTED = ErrorCode('pydantic-unexpected', 'Unexpected behavior', 'Pydantic')
 ERROR_UNTYPED = ErrorCode('pydantic-field', 'Untyped field disallowed', 'Pydantic')
 ERROR_FIELD_DEFAULTS = ErrorCode('pydantic-field', 'Invalid Field defaults', 'Pydantic')
 ERROR_EXTRA_FIELD_ROOT_MODEL = ErrorCode('pydantic-field', 'Extra field on RootModel subclass', 'Pydantic')
-
-
-def error_from_attributes(model_name: str, api: CheckerPluginInterface, context: Context) -> None:
-    """Emits an error when the model does not have `from_attributes=True`."""
-    api.fail(f'"{model_name}" does not have from_attributes=True', context, code=ERROR_ORM)
 
 
 def error_invalid_config_value(name: str, api: SemanticAnalyzerPluginInterface, context: Context) -> None:
@@ -1419,6 +1398,8 @@ def add_method(
         v.info = info
         v._fullname = func._fullname
         v.is_classmethod = True
+        # Required for `cls` to be bound when the method is called on an instance:
+        v.is_initialized_in_class = True
         dec = Decorator(func, [NameExpr('classmethod')], v)
         dec.line = info.line
         sym = SymbolTableNode(MDEF, dec)
@@ -1438,16 +1419,5 @@ def parse_toml(config_file: str) -> dict[str, Any] | None:
     if not config_file.endswith('.toml'):
         return None
 
-    if sys.version_info >= (3, 11):
-        import tomllib as toml_
-    else:
-        try:
-            import tomli as toml_
-        except ImportError:  # pragma: no cover
-            import warnings
-
-            warnings.warn('No TOML parser installed, cannot read configuration from `pyproject.toml`.', stacklevel=2)
-            return None
-
     with open(config_file, 'rb') as rf:
-        return toml_.load(rf)
+        return tomllib.load(rf)

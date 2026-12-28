@@ -77,7 +77,7 @@ print(m.model_dump(by_alias=True))
 #> {'banana': 3.14, 'foo_alias': 'hello', 'bar': {'whatever': (1, 2)}}
 ```
 
-Notice that the value of `whatever` was dumped as tuple, which isn't a known JSON type. The `mode` argument can be set to `'json'`
+Notice that the value of `whatever` was dumped as a tuple, which isn't a known JSON type. The `mode` argument can be set to `'json'`
 to ensure JSON-compatible types are used:
 
 ```python {group="python-dump"}
@@ -133,12 +133,11 @@ variety of types ([date and time types][datetime], [`UUID`][uuid.UUID] objects, 
 is used and can't be serialized to JSON, a [`PydanticSerializationError`][pydantic_core.PydanticSerializationError] exception
 is raised.
 
-!!! tip "Logfire integration"
-    A serialization error like this often only shows up when a particular object reaches the point of being
-    serialized (commonly when building a response), so it can be easy to miss until it happens in
-    production. Like any exception, it's captured by [Logfire](../integrations/logfire.md) if you've
-    instrumented your application, in the context of the request that triggered it, and grouped with other
-    occurrences so you can tell a one-off from a recurring problem.
+A serialization error like this often only shows up when a particular object reaches the point of being
+serialized (commonly when building a response), so it can be easy to miss until it happens in
+production. Like any exception, it's captured by [Logfire](../integrations/logfire.md) if you've
+instrumented your application, in the context of the request that triggered it, and grouped with other
+occurrences so you can tell a one-off from a recurring problem.
 
 !!! info "See also"
     The [`TypeAdapter.dump_json()`][pydantic.TypeAdapter.dump_json] method, useful when *not* dealing with Pydantic models.
@@ -183,7 +182,7 @@ print(dict(m))
 ```
 
 !!! note
-    [Root models](models.md#rootmodel-and-custom-root-types) *does* get converted to a dictionary with the key `'root'`.
+    [Root models](models.md#rootmodel-and-custom-root-types) *do* get converted to a dictionary with the key `'root'`.
 
 <!-- old anchor added for backwards compatibility -->
 <!-- markdownlint-disable-next-line no-empty-links -->
@@ -210,7 +209,7 @@ print(m)
 #> a='hello' b=123
 data = pickle.dumps(m)
 print(data[:20])
-#> b'\x80\x04\x95\x95\x00\x00\x00\x00\x00\x00\x00\x8c\x08__main_'
+#> b'\x80\x05\x95\x95\x00\x00\x00\x00\x00\x00\x00\x8c\x08__main_'
 m2 = pickle.loads(data)
 print(m2)
 #> a='hello' b=123
@@ -458,7 +457,9 @@ As with [field serializers](#field-serializers), **two** different types of mode
     ```
 
       1. `'plain'` is the default mode for the decorator, and can be omitted.
-      2. You are free to return a value that *isn't* a dictionary.
+      2. You are free to return a value that *isn't* a dictionary. However, note that this may cause
+         type checking issues (as the return type of [`model_dump()`][pydantic.main.BaseModel.model_dump]
+         is `dict[str, Any]`).
 
 * ***Wrap* serializers**: give more flexibility to customize the serialization behavior. You can run code before or after
   the Pydantic serialization logic.
@@ -491,7 +492,7 @@ As with [field serializers](#field-serializers), **two** different types of mode
 
 ## Serialization info
 
-Both the field and model serializers callables (in all modes) can optionally take an extra `info` argument,
+Both the field and model serializer callables (in all modes) can optionally take an extra `info` argument,
 providing useful extra information, such as:
 
 * [user defined context](#serialization-context)
@@ -600,13 +601,11 @@ print(m.model_dump())  # (1)!
 
 1. Note: the password field is not included
 
-!!! warning "Migration Warning"
-    This behavior is different from how things worked in Pydantic V1, where we would always include
-    all (subclass) fields when recursively serializing models to dictionaries. The motivation behind this change
-    in behavior is that it helps ensure that you know precisely which fields could be included when serializing,
-    even if subclasses get passed when instantiating the object. In particular, this can help prevent surprises
-    when adding sensitive information like secrets as fields of subclasses. To enable the old V1 behavior, refer
-    to the next section.
+!!! note
+    The motivation behind this behavior is that it helps ensure that you know precisely which fields could be
+    included when serializing, even if subclasses get passed when instantiating the object. In particular, this can
+    help prevent surprises when adding sensitive information like secrets as fields of subclasses. To include all
+    (subclass) fields when serializing, refer to the next section.
 
 <!-- old anchor added for backwards compatibility -->
 <!-- markdownlint-disable-next-line no-empty-links -->
@@ -620,7 +619,7 @@ applies to Pydantic models and Pydantic dataclasses.
 ///
 
 Polymorphic serialization is the behavior of serializing a model (or [Pydantic dataclass](./dataclasses.md)) instance
-according to the serialization schema of such instance, rather that the schema of the class used as the type.
+according to the serialization schema of such instance, rather than the schema of the class used as the type.
 This will expose all the data defined on the subclass in the serialized payload.
 
 This behavior can be configured in the following ways:
@@ -637,16 +636,13 @@ This behavior can be configured in the following ways:
     to as duck-typed serialization. This was a misnomer; it did not function like
     [duck typing](https://en.wikipedia.org/wiki/Duck_typing) in the conventional programming language sense.
 
-!!! warning Polymorphic serialization of standard library dataclasses
+!!! warning "Polymorphic serialization of standard library dataclasses"
     Polymorphic serialization is only supported for Pydantic models and [Pydantic dataclasses](./dataclasses.md).
     When using [standard library dataclasses][dataclasses], polymorphic serialization is *not* supported,
     even if the dataclass is a subclass of a Pydantic dataclass. This may be fixed in a future Pydantic release.
 
-The example below defines a type `User` and a subclass of it, `UserLogin`. A second pair of types, `PolymorphicUser`
-and `PolymorphicUserLogin` are defined as equivalents with `polymorphic_serialization` enabled.
-
-We can then see the effect of serializing each of these types, and the interaction of this config with the runtime
-`polymorphic_serialization` setting:
+The example below defines a type `User` and a subclass of it, `UserLogin`. It shows how the runtime
+`polymorphic_serialization` setting affects a `UserLogin` value in a field annotated as `User`:
 
 ```python
 from pydantic import BaseModel
@@ -680,10 +676,8 @@ print(outer_model.model_dump(polymorphic_serialization=True))  # (3)!
 2. With polymorphic serialization disabled, `user` serializes as the base type.
 3. With polymorphic serialization enabled, `user` serializes as the actual runtime subclass.
 
-As seen in the example, by having polymorphic serialization enabled, the `User.model_dump()` method will by respect the value
-of the `UserLogin` subclass when it is provided instead of a `User` value, and serialize the full `UserLogin` type. This
-behavior can be globally overridden with the `polymorphic_serialization` runtime setting; in this case setting it to `False`
-causes the `UserLogin` value to serialize just as a `User` value, ignoring the subclass' `password` field.
+`outer_model.model_dump()` serializes `user` as a `User` value, excluding the subclass' `password` field.
+With `polymorphic_serialization=True`, it serializes the full `UserLogin` value instead.
 
 ## Serializing "as Any"
 
@@ -785,8 +779,8 @@ print(outer_model.model_dump(serialize_as_any=False))  # (2)!
 #> {'user1': {'name': 'pydantic'}, 'user2': {'name': 'pydantic'}}
 ```
 
-1. With `serialize_as_any` set to `True`, the result matches that of V1.
-2. With `serialize_as_any` set to `False` (the V2 default), fields present on the subclass,
+1. With `serialize_as_any` set to `True`, fields present on the subclass are included in serialization.
+2. With `serialize_as_any` set to `False` (the default), fields present on the subclass,
    but not the base class, are not included in serialization.
 
 However, do note that the *serialize as any* behavior will apply to *all* values, not only the values where duck typing
@@ -878,7 +872,7 @@ print(t.model_dump(include={'id': True, 'user': {'id'}}))
 
 Note that using `False` to *include* a field in `exclude` (or to *exclude* a field in `include`) is not supported.
 
-It is also possible to exclude or include specific items from sequence and dictionaries:
+It is also possible to exclude or include specific items from sequences and dictionaries:
 
 ```python {group="advanced-include-exclude"}
 from pydantic import BaseModel
@@ -965,5 +959,5 @@ using the following parameters:
     ```
 
     !!! tip
-        The experimental [`MISSING` sentinel](./experimental.md#missing-sentinel) can be used as an alternative to `exclude_unset`.
+        The [`MISSING` sentinel](./types.md#missing-sentinel) can be used as an alternative to `exclude_unset`.
         Any field with `MISSING` as a value is automatically excluded from the serialization output.

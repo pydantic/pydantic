@@ -5,7 +5,7 @@ on:
     branches:
       - main
     tags:
-      - '**'
+      - 'v*'
   pull_request: {}
 
 env:
@@ -23,13 +23,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
@@ -39,7 +39,7 @@ jobs:
         run: |
           uv sync --all-packages --group linting --all-extras
           uv pip install pip
-      - uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd # v3.0.1
+      - uses: pre-commit/action@v3.0.1
         with:
           extra_args: --all-files --verbose
         env:
@@ -49,20 +49,31 @@ jobs:
   core-build-sdist:
     runs-on: ubuntu-latest
     name: core / Build sdist
+    permissions:
+      contents: read
+      # Required to attest build provenance, verified by the release job:
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.13'
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           working-directory: pydantic-core
+          # Keep in sync with `build-system.requires` in `pydantic-core/pyproject.toml`:
+          maturin-version: v1.16.0
           command: sdist
           args: --out dist
           rust-toolchain: stable
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/attest@v4.2.2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          subject-path: pydantic-core/dist/*
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: pydantic_core_pypi_files_sdist
           path: pydantic-core/dist
@@ -71,6 +82,11 @@ jobs:
     name: core / Build on ${{ matrix.os }} (${{ matrix.target }} - ${{ matrix.interpreter || 'all' }}${{ matrix.os == 'linux' && format(' - {0}', matrix.manylinux == 'auto' && 'manylinux' || matrix.manylinux) || '' }})
     # only run on push to main, if a full build was requested or on release:
     if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'full build')
+    permissions:
+      contents: read
+      # Required to attest build provenance, verified by the release job:
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -86,38 +102,45 @@ jobs:
           - os: linux
             manylinux: auto
             target: armv7
-            interpreter: 3.10 3.11 3.12 3.13 3.14 3.14t
+            interpreter: 3.11 3.12 3.13 3.14 3.14t 3.15 3.15t
           - os: linux
             manylinux: auto
             target: ppc64le
-            interpreter: 3.10 3.11 3.12 3.13 3.14 3.14t
+            interpreter: 3.11 3.12 3.13 3.14 3.14t 3.15 3.15t
           - os: linux
             manylinux: auto
             target: riscv64gc-unknown-linux-gnu
-            interpreter: 3.10 3.11 3.12 3.13 3.14 3.14t
+            interpreter: 3.11 3.12 3.13 3.14 3.14t 3.15 3.15t
           - os: linux
             manylinux: auto
             target: s390x
-            interpreter: 3.10 3.11 3.12 3.13 3.14 3.14t
+            interpreter: 3.11 3.12 3.13 3.14 3.14t 3.15 3.15t
             # manylinux pypy and graalpy on major architectures:
           - os: linux
             manylinux: auto
             target: x86_64
-            interpreter: pypy3.11 graalpy3.11 graalpy3.12
+            interpreter: pypy3.11 graalpy3.12 graalpy3.13
           - os: linux
             manylinux: auto
             target: aarch64
-            interpreter: graalpy3.11 graalpy3.12
+            interpreter: graalpy3.12 graalpy3.13
+            # PyPy 8.0 (`pp80` ABI) requires glibc 2.28:
+          - os: linux
+            manylinux: '2_28'
+            target: x86_64
+            interpreter: pypy3.11-pp80
+            # see the "Install PyPy 8.0" step below:
+            interpreter-path: /opt/python/pp311-pypy311_pp80/bin/python
 
           # musllinux
           - os: linux
-            manylinux: musllinux_1_1
+            manylinux: musllinux_1_2
             target: x86_64
           - os: linux
-            manylinux: musllinux_1_1
+            manylinux: musllinux_1_2
             target: aarch64
           - os: linux
-            manylinux: musllinux_1_1
+            manylinux: musllinux_1_2
             target: armv7
 
           # macos;
@@ -125,10 +148,16 @@ jobs:
           # arm pypy and older pythons which can't be run on the arm hardware for PGO
           - os: macos
             target: x86_64
-            interpreter: 3.10 3.11 3.12 3.13 3.14 3.14t pypy3.11 graalpy3.11 graalpy3.12
+            interpreter: 3.11 3.12 3.13 3.14 3.14t 3.15 3.15t pypy3.11 graalpy3.12
           - os: macos
             target: aarch64
-            interpreter: pypy3.11 graalpy3.11 graalpy3.12
+            interpreter: pypy3.11 graalpy3.12 graalpy3.13
+          - os: macos
+            target: x86_64
+            interpreter: pypy3.11-pp80
+          - os: macos
+            target: aarch64
+            interpreter: pypy3.11-pp80
 
           # windows;
           # x86_64 pypy builds are not PGO optimized
@@ -138,38 +167,61 @@ jobs:
             target: x86_64
             interpreter: pypy3.11
           - os: windows
+            target: x86_64
+            interpreter: pypy3.11-pp80
+          - os: windows
             target: i686
             python-architecture: x86
-            interpreter: 3.10 3.11 3.12 3.13 3.14 3.14t
+            interpreter: 3.11 3.12 3.13 3.14 3.14t 3.15 3.15t
           - os: windows
             target: aarch64
             runs-on: windows-11-arm
-            interpreter: 3.11 3.12 3.13 3.14 3.14t
+            interpreter: 3.11 3.12 3.13 3.14 3.14t 3.15 3.15t
 
         exclude:
           # was just a dummy variable to set a default value for target
           - target: undefined
 
-    runs-on: ${{ matrix.runs-on || format('{0}-latest', (matrix.os == 'linux' && 'ubuntu') || matrix.os) }}
+    # Running on 24.04 until https://github.com/PyO3/maturin-action/issues/484 / https://github.com/actions/runner-images/issues/14790 is fixed:
+    runs-on: ${{ matrix.runs-on || (matrix.os == 'linux' && 'ubuntu-24.04') || format('{0}-latest', matrix.os) }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: '3.14'
           enable-cache: false
 
       - run: uv sync --only-group build
 
+      # PyPy 3.11 exists with both the PyPy 7.3 (`pp73`) and 8.0 (`pp80`) ABIs, and `pypy3.11` resolves to PyPy 7.3
+      # on the runners and in the manylinux images (see https://github.com/pypa/manylinux/pull/1996), so we need to
+      # provide a PyPy 8.0 interpreter explicitly (on Linux, using `interpreter-path`).
+      # This can be removed once we drop PyPy 3.11 in favor of PyPy 3.12 (`pp80` only):
+      - name: Install PyPy 8.0
+        id: pypy-pp80
+        if: matrix.interpreter == 'pypy3.11-pp80' && matrix.os != 'linux'
+        shell: bash
+        run: |
+          uv python install pypy3.11
+          interpreter="$(uv python find --managed-python pypy3.11)"
+          "$interpreter" -c 'import sysconfig; soabi = sysconfig.get_config_var("SOABI"); assert "pp80" in soabi, soabi'
+          if command -v cygpath &> /dev/null; then
+            interpreter="$(cygpath --mixed "$interpreter")"
+          fi
+          echo "interpreter=$interpreter" >> "$GITHUB_OUTPUT"
+
       - name: Build wheels
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           working-directory: pydantic-core
+          # Keep in sync with `build-system.requires` in `pydantic-core/pyproject.toml`:
+          maturin-version: v1.16.0
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
-          args: --release --out dist --interpreter ${{ matrix.interpreter || '3.10 3.11 3.12 3.13 3.14 3.14t pypy3.11' }}
+          args: --release --locked --out dist --interpreter ${{ steps.pypy-pp80.outputs.interpreter || matrix.interpreter-path || matrix.interpreter || '3.11 3.12 3.13 3.14 3.14t 3.15 3.15t pypy3.11' }}
           rust-toolchain: stable
           docker-options: -e CI
 
@@ -178,15 +230,26 @@ jobs:
 
       - run: uv run --no-sync twine check --strict pydantic-core/dist/*
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/attest@v4.2.2
+        if: startsWith(github.ref, 'refs/tags/')
         with:
-          name: pydantic_core_pypi_files_${{ matrix.os }}_${{ matrix.target }}_${{ matrix.interpreter || 'all' }}_${{ matrix.manylinux }}
+          subject-path: pydantic-core/dist/*
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          # On a release, the Windows wheels are signed by `core-sign-windows` before they are published:
+          name: pydantic_core_${{ (matrix.os == 'windows' && startsWith(github.ref, 'refs/tags/')) && 'unsigned' || 'pypi_files' }}_${{ matrix.os }}_${{ matrix.target }}_${{ matrix.interpreter || 'all' }}_${{ matrix.manylinux }}
           path: pydantic-core/dist
 
   core-build-pgo:
     name: core / Build PGO-optimized on ${{ matrix.platform.os }} / ${{ matrix.interpreter }}
     # only run on push to main, if a full build was requested or on release:
     if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'full build')
+    permissions:
+      contents: read
+      # Required to attest build provenance, verified by the release job:
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -199,30 +262,33 @@ jobs:
             runs-on: windows-latest
           - os: macos
             runs-on: macos-latest
-        interpreter: ['3.10', '3.11', '3.12', '3.13', '3.14', '3.14t']
+        interpreter: ['3.11', '3.12', '3.13', '3.14', '3.14t', '3.15', '3.15t']
 
     runs-on: ${{ matrix.platform.runs-on }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: ${{ matrix.interpreter }}
           enable-cache: false
 
+      # make sure UV has the desired interpreter installed so PGO can use it
+      - run: uv python install
+
       - name: Install rust stable
         id: rust-toolchain
         # no release versioning, see https://github.com/dtolnay/rust-toolchain/issues/180
-        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        uses: dtolnay/rust-toolchain@master
         with:
           components: llvm-tools
           toolchain: stable
 
       - name: Build PGO wheel
         id: pgo-wheel
-        uses: ./.github/actions/core-build-pgo-wheel
+        uses: $/.github/actions/core-build-pgo-wheel
         with:
           working-directory: pydantic-core
           interpreter: ${{ matrix.interpreter }}
@@ -231,14 +297,145 @@ jobs:
       - run: ${{ (startsWith(matrix.platform.os, 'windows') && 'dir') || 'ls -lh' }} dist/
         working-directory: pydantic-core
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/attest@v4.2.2
+        if: startsWith(github.ref, 'refs/tags/')
         with:
-          name: pydantic_core_pypi_files_${{ matrix.platform.os }}_${{ matrix.interpreter }}
+          subject-path: pydantic-core/dist/*
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          # On a release, the Windows wheels are signed by `core-sign-windows` before they are published:
+          name: pydantic_core_${{ (matrix.platform.os == 'windows' && startsWith(github.ref, 'refs/tags/')) && 'unsigned' || 'pypi_files' }}_${{ matrix.platform.os }}_${{ matrix.interpreter }}
           path: pydantic-core/dist
+
+  core-sign-windows:
+    name: core / Sign Windows wheels
+    needs: [core-build, core-build-pgo]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: windows-latest
+    environment: windows-signing
+    permissions:
+      contents: read
+      # Required to authenticate to Azure, and to attest the signed wheels:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: '3.14'
+          enable-cache: false
+
+      - run: uv sync --only-group build
+
+      - name: Get unsigned Windows wheels
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: pydantic_core_unsigned_*
+          merge-multiple: true
+          path: unsigned
+
+      - name: Verify unsigned Windows wheels provenance
+        shell: bash
+        run: |
+          # Fetch the trusted root once, as `gh attestation verify` otherwise fetches it on every call:
+          gh attestation trusted-root > "$RUNNER_TEMP/trusted-root.jsonl"
+          for whl in unsigned/*.whl; do
+            gh attestation verify "$whl" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+              --source-ref "$GITHUB_REF" \
+              --source-digest "$GITHUB_SHA" \
+              --deny-self-hosted-runners \
+              --custom-trusted-root "$RUNNER_TEMP/trusted-root.jsonl"
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Unpack wheels
+        run: |
+          $wheels = @(Get-ChildItem unsigned -Filter *.whl)
+          if ($wheels.Count -eq 0) { throw 'No Windows wheel to sign' }
+          foreach ($wheel in $wheels) {
+            # Every wheel unpacks to a directory of the same name, so each one gets its own parent:
+            uv run --no-sync wheel unpack $wheel.FullName --dest (Join-Path unpacked $wheel.BaseName)
+            if ($LASTEXITCODE -ne 0) { throw "Unpacking $($wheel.Name) failed" }
+          }
+
+      - uses: azure/login@v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: azure/artifact-signing-action@v2.0.0
+        with:
+          endpoint: https://eus.codesigning.azure.net/
+          signing-account-name: Pydantic
+          certificate-profile-name: pydantic-public
+          files-folder: ${{ github.workspace }}\unpacked
+          files-folder-filter: pyd
+          files-folder-recurse: true
+          file-digest: SHA256
+          # The certificates are valid for three days, so a signature needs a timestamp to stay valid after that:
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          # Only use the session of the `azure/login` step:
+          exclude-environment-credential: true
+          exclude-azure-cli-credential: false
+
+      - name: Repack wheels
+        run: |
+          New-Item -ItemType Directory -Path signed | Out-Null
+          foreach ($wheel in Get-ChildItem unsigned -Filter *.whl) {
+            $root = Get-ChildItem (Join-Path unpacked $wheel.BaseName) -Directory
+            # `wheel pack` writes a new `RECORD`, with the hashes of the signed files:
+            uv run --no-sync wheel pack $root.FullName --dest-dir signed
+            if ($LASTEXITCODE -ne 0) { throw "Repacking $($wheel.Name) failed" }
+            if (-not (Test-Path (Join-Path signed $wheel.Name))) { throw "Repacking changed the name of $($wheel.Name)" }
+          }
+
+      # Check the wheels that will be published, not the files that were signed.
+      - name: Verify signed wheels
+        run: |
+          foreach ($wheel in Get-ChildItem signed -Filter *.whl) {
+            # `wheel unpack` checks every file against the hashes in `RECORD`:
+            uv run --no-sync wheel unpack $wheel.FullName --dest (Join-Path verify $wheel.BaseName)
+            if ($LASTEXITCODE -ne 0) { throw "$($wheel.Name) does not match its RECORD" }
+            $extensions = @(Get-ChildItem (Join-Path verify $wheel.BaseName) -Recurse -Filter *.pyd)
+            if ($extensions.Count -eq 0) { throw "$($wheel.Name) has no extension module" }
+            foreach ($signature in $extensions | Get-AuthenticodeSignature) {
+              if ($signature.Status -ne 'Valid') { throw "$($signature.Path): signature is $($signature.Status)" }
+              if (-not $signature.TimeStamperCertificate) { throw "$($signature.Path): signature has no timestamp" }
+              if ($signature.SignerCertificate.Subject -notlike '*O=Pydantic Services Inc.*') { throw "$($signature.Path): unexpected signer" }
+            }
+          }
+          if (@(Get-ChildItem signed -Filter *.whl).Count -ne @(Get-ChildItem unsigned -Filter *.whl).Count) { throw 'Some wheels were not repacked' }
+
+      - run: dir signed
+
+      - run: uv run --no-sync twine check --strict (Get-ChildItem signed -Filter *.whl).FullName
+
+      - uses: actions/attest@v4.2.2
+        with:
+          subject-path: signed/*
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: pydantic_core_pypi_files_windows_signed
+          path: signed
 
   core-build-pyemscripten:
     name: core / Build PyEmscripten (${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Required to attest build provenance, verified by the release job:
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -248,17 +445,22 @@ jobs:
           # For 3.13, pyodide recommends nightly-2025-02-01 (1.86.0), which is below our MSRV — trying to use newer nightly releases
           # fails when building.
           - python-version: '3.14'
+            pyodide-version: '314.0.7'
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: ${{ !startsWith(github.ref, 'refs/tags/') }} # zizmor: ignore[cache-poisoning]
 
       - run: uv sync --only-group pyodide-build
+
+      - run: uv run pyodide xbuildenv install ${{ matrix.pyodide-version }}
+        env:
+          UV_NO_SYNC: '1'
 
       - name: Get pyodide config
         id: pyodide-config
@@ -267,8 +469,10 @@ jobs:
           echo "emscripten-version=$(uv run pyodide config get emscripten_version)" >> "$GITHUB_OUTPUT"
           echo "pyodide-abi-version=$(uv run pyodide config get pyodide_abi_version)" >> "$GITHUB_OUTPUT"
           echo "rustflags=$(uv run pyodide config get rustflags)" >> "$GITHUB_OUTPUT"
+        env:
+          UV_NO_SYNC: '1'
 
-      - uses: emscripten-core/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
+      - uses: emscripten-core/setup-emsdk@v16
         with:
           version: ${{ steps.pyodide-config.outputs.emscripten-version }}
           no-cache: ${{ startsWith(github.ref, 'refs/tags/') }}
@@ -281,15 +485,22 @@ jobs:
           MATURIN_PYEMSCRIPTEN_PLATFORM_VERSION: ${{ steps.pyodide-config.outputs.pyodide-abi-version }}
         with:
           working-directory: pydantic-core
+          # Keep in sync with `build-system.requires` in `pydantic-core/pyproject.toml`:
+          maturin-version: v1.16.0
           target: wasm32-unknown-emscripten
-          args: --release --out dist --interpreter ${{ matrix.python-version }}
+          args: --release --locked --out dist --interpreter ${{ matrix.python-version }}
           sccache: ${{ !startsWith(github.ref, 'refs/tags/') }} # zizmor: ignore[cache-poisoning]
           rust-toolchain: ${{ steps.pyodide-config.outputs.rust-toolchain }}
 
       - run: ls -lh dist/
         working-directory: pydantic-core
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/attest@v4.2.2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          subject-path: pydantic-core/dist/*
+
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: pydantic_core_pypi_files_pyemscripten_${{ matrix.python-version }}
           path: pydantic-core/dist
@@ -299,18 +510,18 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Install rust nightly
         # no release versioning, see https://github.com/dtolnay/rust-toolchain/issues/180
-        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly
 
       - name: Cache rust
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           lookup-only: false # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
 
@@ -332,18 +543,29 @@ jobs:
             distro: alpine_latest
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Get dist artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@v8.0.2
         with:
           pattern: pydantic_core_pypi_files_linux_*
           merge-multiple: true
           path: dist
 
-      - uses: uraimo/run-on-arch-action@f9b26e3a1a408d5fd530d20c17b9f3f4428ff8d9 # v3.1.0
+      # The workspace is mounted in the container, so the installer can be verified on the host:
+      - name: Get uv installer
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh -o uv-installer.sh
+          gh attestation verify uv-installer.sh \
+            --repo astral-sh/uv \
+            --signer-workflow astral-sh/uv/.github/workflows/release.yml \
+            --deny-self-hosted-runners
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - uses: uraimo/run-on-arch-action@v3.3
         name: Install and test
         with:
           arch: ${{ matrix.target }}
@@ -367,10 +589,10 @@ jobs:
           # and then sync the parent workspace:
           run: |
             set -x
-            curl -LsSf https://astral.sh/uv/install.sh | sh
+            sh uv-installer.sh
             source $HOME/.local/bin/env
             uv sync --directory pydantic-core --group testing-extra --no-install-package pydantic-core
-            uv sync --group testing-extra --no-install-package pydantic-core --no-install-package pytest-memray --no-install-package memray --no-install-package pytest-codspeed --no-install-package cffi --inexact
+            uv sync --group testing-extra --no-install-package pydantic-core --no-install-package pytest-memray --no-install-package memray --no-install-package pytest-codspeed --no-install-package cffi --no-install-package time-machine --inexact
             uv pip install pydantic-core --no-index --no-deps --find-links dist --force-reinstall
             uv run --no-sync pytest tests/pydantic_core --ignore=tests/pydantic_core/test_docstrings.py
             uv run --no-sync python -c 'import pydantic_core._pydantic_core; print(pydantic_core._pydantic_core.__version__)'
@@ -378,7 +600,9 @@ jobs:
 
   core-test-builds-os:
     name: core / Test build on ${{ matrix.platform.os }}
-    needs: [core-build, core-build-pgo]
+    needs: [core-build, core-build-pgo, core-sign-windows]
+    # `core-sign-windows` only runs on release, where this job tests the signed Windows wheels:
+    if: ${{ !cancelled() && needs.core-build.result == 'success' && needs.core-build-pgo.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.core-sign-windows.result) }}
 
     strategy:
       fail-fast: false
@@ -397,17 +621,17 @@ jobs:
 
     runs-on: ${{ matrix.platform.runs-on }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: install uv
-        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
 
       - name: get dist artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@v8.0.2
         with:
           pattern: pydantic_core_pypi_files_*
           merge-multiple: true
@@ -434,22 +658,22 @@ jobs:
 
     runs-on: ${{ matrix.os }}-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Install rust stable
         # no release versioning, see https://github.com/dtolnay/rust-toolchain/issues/180
-        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
 
       - name: Cache rust
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           lookup-only: false # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
 
@@ -463,16 +687,59 @@ jobs:
       - run: cargo test
         working-directory: pydantic-core
 
+  core-test-graalpy:
+    name: core / Test on GraalPy ${{ matrix.python-version }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['graalpy3.12', 'graalpy3.13']
+
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install rust stable
+        # no release versioning, see https://github.com/dtolnay/rust-toolchain/issues/180
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - name: Cache rust
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          lookup-only: false # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
+
+      # - `cffi` (a dependency of `pytest-codspeed`) can't be built on GraalPy.
+      # - `sqlalchemy` (only used in docs tests) fails to import on GraalPy 3.13 (`immutabledict object is immutable`),
+      #   and its `greenlet` dependency can't be built on GraalPy 3.13.
+      - name: Install dependencies
+        run: uv sync --all-packages --group testing-extra --no-install-package pytest-codspeed --no-install-package cffi --no-install-package sqlalchemy --no-install-package greenlet
+        env:
+          RUST_BACKTRACE: 1
+          UV_PYTHON_PREFERENCE: only-managed
+
+      - run: uv pip freeze
+      # `pytest-examples` is not installed on GraalPy.
+      - run: uv run --no-sync pytest tests/pydantic_core --ignore=tests/pydantic_core/test_docstrings.py
+
   core-test-msrv:
     name: core / Test MSRV
 
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
 
@@ -482,12 +749,12 @@ jobs:
 
       - name: Install rust MSRV
         # no release versioning, see https://github.com/dtolnay/rust-toolchain/issues/180
-        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ steps.resolve-msrv.outputs.MSRV }}
 
       - name: Cache rust
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           lookup-only: false # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
 
@@ -510,27 +777,68 @@ jobs:
       fail-fast: false
       matrix:
         python-version:
-          - '3.13'
+          - '3.14'
           - 'pypy3.11'
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
 
       - name: Install rust stable
         # no release versioning, see https://github.com/dtolnay/rust-toolchain/issues/180
-        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
 
       - name: Cache rust
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          lookup-only: false # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
+
+      - name: Install dependencies
+        run: uv sync --all-packages --all-extras --group testing-extra
+
+      - run: uv run --no-sync maturin develop --uv
+        working-directory: pydantic-core
+
+      - run: uv pip freeze
+      - run: uv run pytest
+
+  core-test-python-debug:
+    name: core / Test with debug Python (${{ matrix.python-version }})
+    if: startsWith(github.ref, 'refs/tags/') || contains(github.event.pull_request.labels.*.name, 'full build')
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version:
+          - '3.14+debug'
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
+
+      - name: Install rust stable
+        # no release versioning, see https://github.com/dtolnay/rust-toolchain/issues/180
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - name: Cache rust
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           lookup-only: false # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
 
@@ -555,18 +863,18 @@ jobs:
             pylock-suffix: '314'
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: install uv
-        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
 
       - name: get dist artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@v8.0.2
         with:
           name: pydantic_core_pypi_files_pyemscripten_${{ matrix.python-version }}
           path: dist
@@ -585,15 +893,20 @@ jobs:
   build-pydantic:
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: read
+      # Required to attest build provenance, verified by the release job:
+      id-token: write
+      attestations: write
     outputs:
       pydantic-version: ${{ steps.check-tag.outputs.VERSION }}
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: false
 
@@ -601,16 +914,21 @@ jobs:
 
       - name: Check pydantic version
         id: check-tag
-        uses: samuelcolvin/check-python-version@ee87cddb8049d2694cc03badc8569765a05cef00 # v5
+        uses: samuelcolvin/check-python-version@v5.1
         with:
           version_file_path: pydantic/version.py
 
       - name: Build pydantic library
-        run: uv run --no-sync python -m build --installer uv
+        # Regenerate build constraints with `make build-constraints`:
+        run: uv run --no-sync python -m build --installer uv --dependency-constraints-txt .github/build-constraints.txt
 
       - run: ls -lh dist/
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/attest@v4.2.2
+        with:
+          subject-path: dist/*
+
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: pydantic_pypi_files
           path: dist
@@ -618,11 +936,11 @@ jobs:
   docs-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: '3.12'
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
@@ -648,11 +966,11 @@ jobs:
     name: Test memray
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: '3.12'
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
@@ -669,13 +987,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14', '3.14t', 'pypy3.11']
+        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15', '3.15t', 'pypy3.11']
         include:
           # test macos intel just with latest python version
           - os: macos-15-intel
-            python-version: '3.14'
+            python-version: '3.15'
           - os: macos-15-intel
-            python-version: '3.14t'
+            python-version: '3.15t'
 
     env:
       OS: ${{ matrix.os }}
@@ -685,11 +1003,11 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
@@ -702,13 +1020,20 @@ jobs:
       - run: mkdir coverage
 
       - name: Run pytest
+        if: '!startsWith(matrix.python-version, ''pypy'')'
         run: make test NUM_THREADS=${{ endsWith(matrix.python-version, 't') && '4' || '1' }}
         env:
           COVERAGE_FILE: coverage/.coverage.${{ runner.os }}-py${{ matrix.python-version }}
           CONTEXT: ${{ runner.os }}-py${{ matrix.python-version }}-without-deps
 
+      # Coverage is very slow on PyPy and it covers roughly the same lines as CPython tests:
+      - name: Run pytest (no coverage)
+        if: startsWith(matrix.python-version, 'pypy')
+        run: uv run pytest --durations=10
+
       - name: Store coverage files
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: '!startsWith(matrix.python-version, ''pypy'')'
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage-${{ matrix.os }}-${{ matrix.python-version }}
           path: coverage
@@ -718,11 +1043,11 @@ jobs:
     name: Test Pydantic plugin
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: '3.12'
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
@@ -741,11 +1066,11 @@ jobs:
     name: Mypy typechecking tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: '3.13'
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
@@ -762,7 +1087,7 @@ jobs:
           CONTEXT: linux-mypy
 
       - name: Store coverage files
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage-mypy
           path: coverage
@@ -772,11 +1097,11 @@ jobs:
     name: Typechecking integration tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: '3.12'
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
@@ -786,6 +1111,9 @@ jobs:
 
       - name: Run typechecking integration tests (Pyright)
         run: make test-typechecking-pyright
+        env:
+          # Until we get https://github.com/RobertCraigie/pyright-python/pull/365:
+          PYRIGHT_PYTHON_FORCE_VERSION: '1.1.413'
 
       - name: Run typechecking integration tests (Mypy)
         run: make test-typechecking-mypy
@@ -800,17 +1128,17 @@ jobs:
       UV_NO_SYNC: '1'
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: '3.14'
           enable-cache: false
 
       - name: Get coverage files
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@v8.0.2
         with:
           merge-multiple: true
           pattern: coverage-*
@@ -824,14 +1152,14 @@ jobs:
       - run: uv run coverage html --show-contexts --title "pydantic coverage for ${{ github.sha }}"
 
       - name: Store coverage data
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage-data
           path: .coverage
           include-hidden-files: true
 
       - name: Store coverage HTML
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage-html
           path: htmlcov
@@ -845,23 +1173,23 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Download coverage data
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@v8.0.2
         with:
           name: coverage-data
 
       - name: Generate coverage comment
         id: coverage-comment
-        uses: py-cov-action/python-coverage-comment-action@5d8df5979747514c914e1c5a12335a7cf9a2745f # v4.1
+        uses: py-cov-action/python-coverage-comment-action@v4.7
         with:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Store coverage comment
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         if: steps.coverage-comment.outputs.COMMENT_FILE_WRITTEN == 'true'
         with:
           name: python-coverage-comment-action
@@ -873,16 +1201,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: ${{ matrix.python-version }}
-          enable-cache: true # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
+          # Installs `typing-extensions` from its `main` branch, so don't write to (nor read from) the shared cache:
+          enable-cache: false
 
       - name: Install dependencies
         run: uv sync --all-packages --group testing-extra --all-extras
@@ -898,31 +1227,55 @@ jobs:
     if: always()
     outputs:
       result: ${{ steps.all-green.outputs.result }}
-    needs: [lint, docs-build, test, test-memray, test-mypy, test-plugin, core-test-os, core-test-debug, core-build-pyemscripten]
+    needs: [lint, docs-build, test, test-memray, test-mypy, test-plugin, core-test-os, core-test-graalpy, core-test-debug, core-build-pyemscripten]
     runs-on: ubuntu-latest
 
     steps:
       - name: Decide whether the needed jobs succeeded or failed
-        uses: re-actors/alls-green@05ac9388f0aebcb5727afa17fcccfecd6f8ec5fe # v1.2.2
+        uses: re-actors/alls-green@v1.3.0
         id: all-green
         with:
           jobs: ${{ toJSON(needs) }}
 
+  deploy-docs:
+    needs: [check]
+    if: needs.check.outputs.result == 'success' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate app token
+        uses: actions/create-github-app-token@v3.4.0
+        id: app-token
+        with:
+          client-id: ${{ vars.DOCS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DOCS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: unified-docs
+          permission-contents: write
+
+      - name: Trigger unified-docs deployment
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          gh api repos/pydantic/unified-docs/dispatches \
+            --method POST \
+            -f event_type=docs-update
+
   release-pydantic-core:
-    needs: [core-test-builds-arch, core-test-builds-os, core-build-sdist, check]
+    needs: [core-test-builds-arch, core-test-builds-os, core-build-sdist, core-sign-windows, core-test-python-debug, check]
     if: needs.check.outputs.result == 'success' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     environment: release
 
     permissions:
       id-token: write
+      attestations: read
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: false
 
@@ -951,11 +1304,26 @@ jobs:
 
       - name: Get pydantic-core dist artifacts
         if: steps.check-pypi.outputs.already_published != 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@v8.0.2
         with:
           pattern: pydantic_core_pypi_files_*
           merge-multiple: true
           path: pydantic-core-dist
+
+      - name: Verify pydantic-core dist artifacts provenance
+        if: steps.check-pypi.outputs.already_published != 'true'
+        run: |
+          # Fetch the trusted root once, as `gh attestation verify` otherwise fetches it on every call:
+          gh attestation trusted-root > "$RUNNER_TEMP/trusted-root.jsonl"
+          printf '%s\0' pydantic-core-dist/* | xargs -0 -P 8 -I {} gh attestation verify {} \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+            --source-ref "$GITHUB_REF" \
+            --source-digest "$GITHUB_SHA" \
+            --deny-self-hosted-runners \
+            --custom-trusted-root "$RUNNER_TEMP/trusted-root.jsonl"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Test pydantic-core wheels integrity
         if: steps.check-pypi.outputs.already_published != 'true'
@@ -965,7 +1333,7 @@ jobs:
 
       - name: Publish pydantic-core to PyPI
         if: steps.check-pypi.outputs.already_published != 'true'
-        run: uv publish --trusted-publishing always pydantic-core-dist/*
+        run: uv publish --preview-features pypi-attestations --trusted-publishing always --attestations always pydantic-core-dist/*
 
   release-pydantic:
     needs: [build-pydantic, release-pydantic-core]
@@ -976,33 +1344,45 @@ jobs:
     permissions:
       id-token: write
       contents: write
+      attestations: read
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: false
 
       - run: uv sync --only-group build
 
       - name: Get pydantic dist artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@v8.0.2
         with:
           name: pydantic_pypi_files
           path: pydantic-dist
+
+      - name: Verify pydantic dist artifacts provenance
+        run: |
+          for f in pydantic-dist/*; do
+            gh attestation verify "$f" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+              --source-ref "$GITHUB_REF" \
+              --source-digest "$GITHUB_SHA" \
+              --deny-self-hosted-runners
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Test pydantic artifacts integrity
         run: |
           for whl in pydantic-dist/*.whl; do unzip -qt "$whl"; done
           uv run --no-sync twine check --strict pydantic-dist/*
 
-      - name: Upload package to PyPI
-        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b # v1.14.0
-        with:
-          packages-dir: pydantic-dist/
+      - name: Publish pydantic to PyPI
+        run: uv publish --preview-features pypi-attestations --trusted-publishing always --attestations always pydantic-dist/*
 
   send-tweet:
     name: Send tweet
@@ -1011,7 +1391,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: '3.14'
           enable-cache: false

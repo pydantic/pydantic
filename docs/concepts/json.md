@@ -53,8 +53,22 @@ Using `jiter` compared to `serde` results in modest performance improvements tha
 
 The `jiter` JSON parser is almost entirely compatible with the `serde` JSON parser,
 with one noticeable enhancement being that `jiter` supports deserialization of `inf` and `NaN` values.
-In the future, `jiter` is intended to enable support validation errors to include the location
+In the future, `jiter` is intended to enable validation errors to include the location
 in the original JSON input which contained the invalid value.
+
+If a key is duplicated in a JSON object, the last value is used (similarly to [`json.loads()`][json.loads]):
+
+```python
+from pydantic import BaseModel
+
+
+class Model(BaseModel):
+    x: int
+
+
+print(Model.model_validate_json('{"x": 1, "x": 2}'))
+#> x=2
+```
 
 ### Partial JSON Parsing
 
@@ -101,11 +115,11 @@ print(dog_dict)
     [Logfire](../integrations/logfire.md) can record just the failures, so you can see which generations
     didn't match your schema, and why.
 
-In future versions of Pydantic, we expect to expand support for this feature through either Pydantic's other JSON validation functions
-([`pydantic.main.BaseModel.model_validate_json`][pydantic.main.BaseModel.model_validate_json] and
-[`pydantic.type_adapter.TypeAdapter.validate_json`][pydantic.type_adapter.TypeAdapter.validate_json]) or model configuration. Stay tuned 🚀!
+[`TypeAdapter.validate_json()`][pydantic.type_adapter.TypeAdapter.validate_json] also supports partial JSON input
+through the `experimental_allow_partial` argument (see [partial validation](./experimental.md#partial-validation)).
+This is not yet supported by [`BaseModel.model_validate_json()`][pydantic.main.BaseModel.model_validate_json].
 
-For now, you can use [`pydantic_core.from_json`][pydantic_core.from_json] in combination with [`pydantic.main.BaseModel.model_validate`][pydantic.main.BaseModel.model_validate] to achieve the same result. Here's an example:
+You can also use [`pydantic_core.from_json`][pydantic_core.from_json] in combination with [`pydantic.main.BaseModel.model_validate`][pydantic.main.BaseModel.model_validate] to achieve the same result. Here's an example:
 
 ```python
 from pydantic_core import from_json

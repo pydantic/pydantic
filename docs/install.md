@@ -19,7 +19,7 @@ Pydantic has a few dependencies:
 * [`annotated-types`](https://pypi.org/project/annotated-types/): Reusable constraint types to use with [`typing.Annotated`][].
 * [`typing-inspection`](https://pypi.org/project/typing-inspection/): Runtime typing introspection tools.
 
-If you've got Python 3.10+ and `pip` installed, you're good to go.
+If you've got Python 3.11+ and `pip` installed, you're good to go.
 
 Pydantic is also available on [conda](https://www.anaconda.com) under the [conda-forge](https://conda-forge.org)
 channel:
@@ -66,7 +66,7 @@ And if you prefer to install Pydantic directly from the repository:
     ```bash
     pip install 'git+https://github.com/pydantic/pydantic@main'
     # or with `email` and `timezone` extras:
-    pip install 'git+https://github.com/pydantic/pydantic@main#egg=pydantic[email,timezone]'
+    pip install 'pydantic[email,timezone] @ git+https://github.com/pydantic/pydantic@main'
     ```
 
 === "uv"
@@ -74,5 +74,5 @@ And if you prefer to install Pydantic directly from the repository:
     ```bash
     uv add 'git+https://github.com/pydantic/pydantic@main'
     # or with `email` and `timezone` extras:
-    uv add 'git+https://github.com/pydantic/pydantic@main#egg=pydantic[email,timezone]'
+    uv add 'pydantic[email,timezone] @ git+https://github.com/pydantic/pydantic@main'
     ```

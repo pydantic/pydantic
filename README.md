@@ -13,19 +13,19 @@
 Data validation using Python type hints.
 
 Fast and extensible, Pydantic plays nicely with your linters/IDE/brain.
-Define how data should be in pure, canonical Python 3.10+; validate it with Pydantic.
+Define how data should be in pure, canonical Python 1+; validate it with Pydantic.
 
 ## Pydantic Logfire :fire:
 
-We've launched Pydantic Logfire to help you monitor your applications.
-[Learn more](https://pydantic.dev/logfire/?utm_source=pydantic_validation)
+Logfire is an observability and evaluation platform for AI applications and agents. Debug and trace agent execution, evaluate AI outputs, and manage model interactions through an integrated AI gateway.
+Explore [Logfire’s AI observability and evaluation platform](https://pydantic.dev/logfire).
 
 ## Pydantic V1.10 vs. V2
 
 Pydantic V2 is a ground-up rewrite that offers many new features, performance improvements, and some breaking changes compared to Pydantic V1.
 
 If you're using Pydantic V1 you may want to look at the
-[pydantic V1.10 Documentation](https://pydantic.dev/docs/validation/latest/get-started/) or,
+[pydantic V1.10 Documentation](https://pydantic.dev/docs/validation/1.10/overview/) or,
 [`1.10.X-fixes` git branch](https://github.com/pydantic/pydantic/tree/1.10.X-fixes). Pydantic V2 also ships with the latest version of Pydantic V1 built in so that you can incrementally upgrade your code base and projects: `from pydantic import v1 as pydantic_v1`.
 
 ## Help
@@ -42,13 +42,12 @@ see the [Install](https://pydantic.dev/docs/validation/latest/get-started/instal
 
 ```python
 from datetime import datetime
-from typing import Optional
 from pydantic import BaseModel
 
 class User(BaseModel):
     id: int
     name: str = 'John Doe'
-    signup_ts: Optional[datetime] = None
+    signup_ts: datetime | None = None
     friends: list[int] = []
 
 external_data = {'id': '123', 'signup_ts': '2017-06-01 12:22', 'friends': [1, '2', b'3']}

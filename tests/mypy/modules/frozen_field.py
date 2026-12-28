@@ -10,6 +10,16 @@ foo = Foo()
 foo.a = 2
 
 
+# Frozen fields are also read-only when inherited:
+class FooChild(Foo):
+    pass
+
+
+foo_child = FooChild()
+
+foo_child.a = 2
+
+
 class Parent(BaseModel):
     parent_attr: str = Field(exclude=True)
 

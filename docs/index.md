@@ -12,7 +12,7 @@
 
 Pydantic is the most widely used data validation library for Python.
 
-Fast and extensible, Pydantic plays nicely with your linters/IDE/brain. Define how data should be in pure, canonical Python 3.10+; validate it with Pydantic.
+Fast and extensible, Pydantic plays nicely with your linters/IDE/brain. Define how data should be in pure, canonical Python 3.11+; validate it with Pydantic.
 
 **Sign up for our newsletter, *The Pydantic Stack*, with updates & tutorials on Pydantic, Logfire, and Pydantic AI:**
 
@@ -102,7 +102,7 @@ print(user.model_dump())  # (10)!
    convert it to a [`datetime`][datetime.datetime] object.
 6. The key here is `bytes`, but Pydantic will take care of coercing it to a string.
 7. Similarly, Pydantic will coerce the string `'1'` to the integer `1`.
-8. We create instance of `User` by passing our external data to `User` as keyword arguments.
+8. We create an instance of `User` by passing our external data to `User` as keyword arguments.
 9. We can access fields as attributes of the model.
 10. We can convert the model to a dictionary with [`model_dump()`][pydantic.BaseModel.model_dump].
 

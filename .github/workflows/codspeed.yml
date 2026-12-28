@@ -18,17 +18,21 @@ permissions:
 
 jobs:
   codspeed-profiling:
-    name: CodSpeed profiling
+    name: ${{ matrix.suite == 'benchmarks' && 'CodSpeed profiling' || format('Model corpus ({0})', matrix.suite) }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [benchmarks, mcp, openai, anthropic, google-genai]
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
 
       # Using this action is still necessary for CodSpeed to work:
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: ${{ env.UV_PYTHON }}
 
@@ -37,13 +41,13 @@ jobs:
 
       - name: install rust stable
         # no release versioning, see https://github.com/dtolnay/rust-toolchain/issues/180
-        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        uses: dtolnay/rust-toolchain@master
         with:
           components: llvm-tools
           toolchain: stable
 
       - name: cache rust
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: pydantic-core
 
@@ -57,7 +61,16 @@ jobs:
           CARGO_PROFILE_RELEASE_STRIP: 'false'
 
       - name: Run CodSpeed benchmarks
-        uses: CodSpeedHQ/action@a4a36bb07c0638b0b4ca52bf1f3dad1b4289e52f # v4.18.1
+        uses: CodSpeedHQ/action@v5.8.0
         with:
           mode: simulation
-          run: uv run --no-sync pytest ./tests/benchmarks ./tests/pydantic_core/benchmarks --codspeed
+          run: |
+            if [ "$BENCHMARK_SUITE" = benchmarks ]; then
+              uv run --no-sync pytest ./tests/benchmarks ./tests/pydantic_core/benchmarks \
+                --ignore=tests/benchmarks/test_model_corpus.py \
+                --ignore=tests/benchmarks/test_mcp_model_corpus.py --codspeed
+            else
+              uv run --no-sync pytest tests/benchmarks/test_model_corpus.py -k "[$BENCHMARK_SUITE]" --codspeed
+            fi
+        env:
+          BENCHMARK_SUITE: ${{ matrix.suite }}

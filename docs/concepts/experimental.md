@@ -12,7 +12,7 @@ We also encourage you to read through existing feedback and add your thoughts to
 
 ## Pipeline API
 
-Pydantic v2.8.0 introduced an experimental "pipeline" API that allows composing of parsing (validation), constraints and transformations in a more type-safe manner than existing APIs. This API is subject to change or removal, we are looking for feedback and suggestions before making it a permanent part of Pydantic.
+Pydantic v2.8.0 introduced an experimental "pipeline" API that allows composing parsing (validation), constraints and transformations in a more type-safe manner than existing APIs. This API is subject to change or removal, we are looking for feedback and suggestions before making it a permanent part of Pydantic.
 
 ??? api "API Documentation"
     [`pydantic.experimental.pipeline`][pydantic.experimental.pipeline]<br>
@@ -62,7 +62,7 @@ class User(BaseModel):
         datetime,
         validate_as(int)
         .transform(lambda x: x / 1_000_000)
-        .validate_as(...),  # (8)!
+        .validate_as(...),  # (7)!
     ]
 ```
 
@@ -145,15 +145,14 @@ Partial validation allows you to validate an incomplete JSON string, or a Python
 
 Partial validation is particularly helpful when processing the output of an LLM, where the model streams structured responses, and you may wish to begin validating the stream while you're still receiving data (e.g. to show partial data to users).
 
+Streaming pipelines like this can be fiddly to debug after the fact. If you run one in production,
+[Logfire](../integrations/logfire.md) can record each validation in the context of the surrounding
+request, which makes it easier to reconstruct how a given stream was handled.
+
 !!! warning
     Partial validation is an experimental feature and may change in future versions of Pydantic. The current implementation should be considered a proof of concept at this time and has a number of [limitations](#limitations-of-partial-validation).
 
-!!! tip "Logfire integration"
-    Streaming pipelines like this can be fiddly to debug after the fact. If you run one in production,
-    [Logfire](../integrations/logfire.md) can record each validation in the context of the surrounding
-    request, which makes it easier to reconstruct how a given stream was handled.
-
-Partial validation can be enabled when using the three validation methods on `TypeAdapter`: [`TypeAdapter.validate_json()`][pydantic.TypeAdapter.validate_json], [`TypeAdapter.validate_python()`][pydantic.TypeAdapter.validate_python], and [`TypeAdapter.validate_strings()`][pydantic.TypeAdapter.validate_strings]. This allows you to parse and validation incomplete JSON, but also to validate Python objects created by parsing incomplete data of any format.
+Partial validation can be enabled when using the three validation methods on `TypeAdapter`: [`TypeAdapter.validate_json()`][pydantic.TypeAdapter.validate_json], [`TypeAdapter.validate_python()`][pydantic.TypeAdapter.validate_python], and [`TypeAdapter.validate_strings()`][pydantic.TypeAdapter.validate_strings]. This allows you to parse and validate incomplete JSON, but also to validate Python objects created by parsing incomplete data of any format.
 
 The `experimental_allow_partial` flag can be passed to these methods to enable partial validation.
 It can take the following values (and is `False`, by default):
@@ -187,7 +186,7 @@ It can take the following values (and is `False`, by default):
     {'a': 'hello', 'b': 'wor'}
     ```
 
-`experiment_allow_partial` in action:
+`experimental_allow_partial` in action:
 
 ```python
 from typing import Annotated
@@ -246,7 +245,7 @@ print(v)
 #> [{'a': 1, 'b': 1.0, 'c': 'abcdefg'}]
 ```
 
-1. The TypedDict `Foobar` has three field, but only `a` is required, that means that a valid instance of `Foobar` can be created even if the `b` and `c` fields are missing.
+1. The TypedDict `Foobar` has three fields, but only `a` is required, that means that a valid instance of `Foobar` can be created even if the `b` and `c` fields are missing.
 2. Parsing JSON, the input is valid JSON up to the point where the string is truncated.
 3. In this case truncation of the input means the value of `c` (`abcd`) is invalid as input to `c` field, hence it's omitted.
 4. The `a` field is required, so validation on the only item in the list fails and is dropped.
@@ -276,8 +275,8 @@ For example:
 
 * if a string has a constraint `MinLen(5)`, when you only see part of the input, validation might fail because part of the string is missing (e.g. `{"name": "Sam` instead of `{"name": "Samuel"}`)
 * if an `int` field has a constraint `Ge(10)`, when you only see part of the input, validation might fail because the number is too small (e.g. `1` instead of `10`)
-* if a `TypedDict` field has 3 required fields, but the partial input only has two of the fields, validation would fail because some field are missing
-* etc. etc. — there are lost more cases like this
+* if a `TypedDict` field has 3 required fields, but the partial input only has two of the fields, validation would fail because some fields are missing
+* etc. etc. — there are lots more cases like this
 
 The point is that if you only see part of some valid input data, validation errors can often occur in the last element of a sequence or last value of mapping.
 
@@ -309,7 +308,7 @@ print(v)
 
 #### TypeAdapter only
 
-You can only pass `experiment_allow_partial` to [`TypeAdapter`][pydantic.TypeAdapter] methods, it's not yet supported via other Pydantic entry points like [`BaseModel`][pydantic.BaseModel].
+You can only pass `experimental_allow_partial` to [`TypeAdapter`][pydantic.TypeAdapter] methods, it's not yet supported via other Pydantic entry points like [`BaseModel`][pydantic.BaseModel].
 
 #### Types supported
 
@@ -319,13 +318,13 @@ Right now only a subset of collection validators know how to handle partial vali
 * `set`
 * `frozenset`
 * `dict` (as in `dict[X, Y]`)
-* `TypedDict` — only non-required fields may be missing, e.g. via [`NotRequired`][typing.NotRequired] or [`total=False`][typing.TypedDict.__total__])
+* `TypedDict` — only non-required fields may be missing, e.g. via [`NotRequired`][typing.NotRequired] or [`total=False`][typing.TypedDict.__total__]
 
 While you can use `experimental_allow_partial` while validating against types that include other collection validators, those types will be validated "all or nothing", and partial validation will not work on more nested types.
 
 E.g. in the [above](#2-ignore-errors-in-last) example partial validation works although the second item in the list is dropped completely since `BaseModel` doesn't (yet) support partial validation.
 
-But partial validation won't work at all in the follow example because `BaseModel` doesn't support partial validation so it doesn't forward the `allow_partial` instruction down to the list validator in `b`:
+But partial validation won't work at all in the following example because `BaseModel` doesn't support partial validation so it doesn't forward the `allow_partial` instruction down to the list validator in `b`:
 
 ```python
 from typing import Annotated
@@ -343,7 +342,7 @@ class MyModel(BaseModel):
 ta = TypeAdapter(MyModel)
 try:
     v = ta.validate_json(
-        '{"a": 1, "b": ["12345", "12', experimental_allow_partial=True
+        '{"a": 1, "b": ["12345", "12"', experimental_allow_partial=True
     )
 except ValidationError as e:
     print(e)
@@ -495,51 +494,3 @@ args, kwargs = val.validate_json('{"args": ["arg1"], "kwargs": {"extra": 1}}')
 print(args, kwargs)
 #> ('arg1',) {'extra': 1}
 ```
-
-## `MISSING` sentinel
-
-The `MISSING` sentinel is a singleton indicating a field value was not provided during validation.
-
-This singleton can be used as a default value, as an alternative to `None` when it has an explicit
-meaning. During serialization, any field with `MISSING` as a value is excluded from the output.
-
-```python
-from pydantic import BaseModel
-from pydantic.experimental.missing_sentinel import MISSING
-
-
-class Configuration(BaseModel):
-    timeout: int | None | MISSING = MISSING
-
-
-# configuration defaults, stored somewhere else:
-defaults = {'timeout': 200}
-
-conf = Configuration()
-
-# `timeout` is excluded from the serialization output:
-conf.model_dump()
-# {}
-
-# The `MISSING` value doesn't appear in the JSON Schema:
-Configuration.model_json_schema()['properties']['timeout']
-#> {'anyOf': [{'type': 'integer'}, {'type': 'null'}], 'title': 'Timeout'}}
-
-
-# `is` can be used to discriminate between the sentinel and other values:
-timeout = conf.timeout if conf.timeout is not MISSING else defaults['timeout']
-```
-
-This feature is marked as experimental because it relies on the draft [PEP 661](https://peps.python.org/pep-0661/), introducing sentinels in the standard library.
-
-As such, the following limitations currently apply:
-
-* Static type checking of sentinels is only supported with Pyright
-  [1.1.402](https://github.com/microsoft/pyright/releases/tag/1.1.402)
-  or greater, and the `enableExperimentalFeatures` type evaluation setting
-  should be enabled.
-* Pickling of models containing `MISSING` as a value is not supported.
-
-!!! note
-    When [applying constraints](./fields.md#field-constraints) to a union containing the `MISSING` sentinel,
-    such constraints are automatically applied to the remaining type(s) of the union.

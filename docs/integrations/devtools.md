@@ -2,7 +2,7 @@
     **Admission:** I (the primary developer of Pydantic) also develop python-devtools.
 
 [python-devtools](https://python-devtools.helpmanual.io/) (`pip install devtools`) provides a number of tools which
-are useful during Python development, including `debug()` an alternative to `print()` which formats output in a way
+are useful during Python development, including `debug()`, an alternative to `print()` which formats output in a way
 which should be easier to read than `print` as well as giving information about which file/line the print statement
 is on and what value was printed.
 
@@ -49,7 +49,6 @@ Will output in your terminal:
 
 {{ devtools_example }}
 
-!!! tip "Logfire integration"
-    `debug()` is a development-time tool: it prints to the terminal of a process you're watching. The
-    closest equivalent for a deployed application is [Logfire](logfire.md), where models and validations
-    show up as structured output you can browse and query.
+`debug()` is a development-time tool: it prints to the terminal of a process you're watching. The
+closest equivalent for a deployed application is [Logfire](logfire.md), where models and validations
+show up as structured output you can browse and query.

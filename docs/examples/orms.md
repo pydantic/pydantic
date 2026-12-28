@@ -9,7 +9,7 @@ Pydantic can pair with SQLAlchemy, as it can be used to define the schema of the
     If you use Pydantic with SQLAlchemy, you might experience some frustration with code duplication.
     If you find yourself experiencing this difficulty, you might also consider [`SQLModel`](https://sqlmodel.tiangolo.com/) which integrates Pydantic with SQLAlchemy such that much of the code duplication is eliminated.
 
-If you'd prefer to use pure Pydantic with SQLAlchemy, we recommend using Pydantic models alongside of SQLAlchemy models
+If you'd prefer to use pure Pydantic with SQLAlchemy, we recommend using Pydantic models alongside SQLAlchemy models
 as shown in the example below. In this case, we take advantage of Pydantic's aliases feature to name a `Column` after a reserved SQLAlchemy field, thus avoiding conflicts.
 
 ```python
@@ -48,10 +48,10 @@ print(pydantic_model.model_dump(by_alias=True))
     The example above works because aliases have priority over field names for
     field population. Accessing `SQLModel`'s `metadata` attribute would lead to a `ValidationError`.
 
-!!! tip "Logfire integration"
-    Validating ORM objects can surface a less obvious class of failure: rows written before a constraint
-    was added, or columns that allow `NULL` where your model doesn't. These only fail when the offending
-    row is actually read, which may be long after a deploy, and
-    [recording failed validations](../errors/troubleshooting.md) tells you which rows they were.
+Validating ORM objects can surface a less obvious class of failure: rows written before a constraint
+was added, or columns that allow `NULL` where your model doesn't. These only fail when the offending
+row is actually read, which may be long after a deploy, and
+[recording failed validations](../errors/troubleshooting.md) retains their structured errors and
+rejected values, which can help identify the offending data.
 
 <!-- TODO: add examples for Django with Pydantic models -->

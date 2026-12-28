@@ -592,12 +592,12 @@ To raise a validation error, three types of exceptions can be used:
         """
     ```
 
-When a validator rejects data in production, [Logfire](../errors/troubleshooting.md) records the input
-alongside each validation, so you can see the value that broke the rule.
+When a validator rejects data in production, [Logfire](../errors/troubleshooting.md) can record the
+rejected value in its structured errors, so you can see what broke the rule.
 
 ## Validation info
 
-Both the field and model validators callables (in all modes) can optionally take an extra
+Both the field and model validator callables (in all modes) can optionally take an extra
 [`ValidationInfo`][pydantic.ValidationInfo] argument, providing useful extra information, such as:
 
 * [already validated data](#validation-data)
@@ -608,7 +608,7 @@ Both the field and model validators callables (in all modes) can optionally take
 ### Validation data
 
 For field validators, the already validated data can be accessed using the [`data`][pydantic.ValidationInfo.data]
-property. Here is an example than can be used as an alternative to the [*after* model validator](#model-after-validator)
+property. Here is an example that can be used as an alternative to the [*after* model validator](#model-after-validator)
 example:
 
 ```python

@@ -22,13 +22,25 @@ PYDANTIC_CORE_DIR = Path(__file__).resolve().parent.parent
 )
 @pytest.mark.thread_unsafe  # TODO investigate why pytest_examples seems to be thread unsafe here
 def test_docstrings(example: CodeExample, eval_example: EvalExample):
-    eval_example.set_config(quotes='single')
+    # Ruff selects `I001` by default, which requires two blank lines between imports and a class/function definition.
+    # This conflicts with `pytest-examples`, which collapses double blank lines in examples from `.py` files:
+    eval_example.set_config(quotes='single', ruff_ignore=['I001'])
+
+    prefix_settings = example.prefix_settings()
+    requires_settings = prefix_settings.get('requires')
+    if requires_settings:
+        major, minor = map(int, requires_settings.split('.'))
+        if sys.version_info < (major, minor):
+            pytest.skip(f'requires python {requires_settings}')
+    lint_skip = prefix_settings.get('lint', '').startswith('skip')
 
     if eval_example.update_examples:
-        eval_example.format(example)
+        if not lint_skip:
+            eval_example.format(example)
         eval_example.run_print_update(example)
     else:
-        eval_example.lint(example)
+        if not lint_skip:
+            eval_example.lint(example)
         eval_example.run_print_check(example)
 
 

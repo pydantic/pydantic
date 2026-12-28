@@ -328,7 +328,7 @@ asyncio.run(main())
 As the [`validate_call()`][pydantic.validate_call] decorator preserves the decorated function's signature,
 it should be compatible with type checkers (such as mypy and pyright). However, due to current limitations in the Python type system,
 the [`raw_function`](#accessing-the-original-function) or other attributes won't be recognized and you will
-need to suppress the error using (usually with a `# type: ignore` comment).
+need to suppress the error (usually with a `# type: ignore` comment).
 
 ## Custom configuration
 
@@ -403,9 +403,9 @@ Currently upon validation failure, a standard Pydantic [`ValidationError`][pydan
 (see [model error handling](models.md#error-handling) for details). This is also true for missing required arguments,
 where Python normally raises a [`TypeError`][].
 
-!!! tip "Logfire integration"
-    As with Pydantic models, the [Logfire integration](../integrations/logfire.md) records
-    validation errors for [`@validate_call`][pydantic.validate_call].
+The error identifies the argument and value that were rejected. If you also need those details in the
+surrounding trace context, [Logfire](../errors/troubleshooting.md) can record them when a decorated
+call fails.
 
 ### Performance
 

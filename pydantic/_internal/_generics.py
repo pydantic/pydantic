@@ -5,8 +5,7 @@ import sys
 import types
 import typing
 from collections import ChainMap
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Generator, Mapping
 from contextvars import ContextVar
 from functools import reduce
 from itertools import zip_longest
@@ -18,8 +17,8 @@ import typing_extensions
 from typing_inspection import typing_objects
 from typing_inspection.introspection import is_union_origin
 
-from . import _typing_extra
-from ._core_utils import get_type_ref
+from . import _type_refs, _typing_extra
+from ._contextlib import contextmanager
 from ._forward_ref import PydanticRecursiveRef
 from ._utils import all_identical, is_model_class
 
@@ -120,7 +119,11 @@ def create_generic_submodel(
     Returns:
         The created submodel.
     """
-    namespace: dict[str, Any] = {'__module__': origin.__module__}
+    model_module, called_globally = _get_caller_frame_info(depth=3)
+    # If parametrized at the module level, the parametrized class is registered in this module (see below).
+    # Its `__module__` must match. We fall back to the module of the origin for backwards compatibility reasons.
+    module = model_module if called_globally and model_module is not None else origin.__module__
+    namespace: dict[str, Any] = {'__module__': module}
     # As per https://docs.python.org/3/reference/datamodel.html#slots:
     # "The action of a __slots__ declaration is not limited to the class where it is defined.
     # __slots__ declared in parents are available in child classes. However, instances of a
@@ -150,11 +153,10 @@ def create_generic_submodel(
         **kwds,
     )
 
-    model_module, called_globally = _get_caller_frame_info(depth=3)
     if called_globally:  # create global reference and therefore allow pickling
         object_by_reference = None
         reference_name = model_name
-        reference_module_globals = sys.modules[model_module or created_model.__module__].__dict__
+        reference_module_globals = sys.modules[module].__dict__
         while object_by_reference is not created_model:
             object_by_reference = reference_module_globals.setdefault(reference_name, created_model)
             reference_name += '_'
@@ -187,7 +189,7 @@ def _get_caller_frame_info(depth: int = 2) -> tuple[str | None, bool]:
 DictValues: type[Any] = {}.values().__class__
 
 
-def iter_contained_typevars(v: Any) -> Iterator[TypeVar]:
+def iter_contained_typevars(v: Any) -> Generator[TypeVar]:
     """Recursively iterate through all subtypes and type args of `v` and yield any typevars that are found.
 
     This is inspired as an alternative to directly accessing the `__parameters__` attribute of a GenericAlias,
@@ -220,6 +222,46 @@ def get_origin(v: Any) -> Any:
     return typing_extensions.get_origin(v)
 
 
+def _map_type_parameters(target: Any, parameters: tuple[Any, ...], args: tuple[Any, ...]) -> dict[TypeVar, Any]:
+    """Return a mapping between the type parameters of `target` and the provided arguments.
+
+    Missing arguments are filled with the parameter's default (if any).
+
+    Raises:
+        TypeError: If the number of arguments does not match the parameters (i.e. if providing too few or too many arguments).
+
+    Note:
+        This function is analogous to the private `typing._check_generic_specialization` function.
+    """
+    expected_len = len(parameters)
+    typevars_map: dict[TypeVar, Any] = {}
+
+    _MISSING = typing_extensions.Sentinel('_MISSING')
+    for parameter, argument in zip_longest(parameters, args, fillvalue=_MISSING):
+        if parameter is _MISSING:
+            raise TypeError(f'Too many arguments for {target}; actual {len(args)}, expected {expected_len}')
+
+        if argument is _MISSING:
+            param = cast(TypeVar, parameter)
+            try:
+                has_default = param.has_default()  # pyright: ignore[reportAttributeAccessIssue]
+            except AttributeError:
+                # Happens if using `typing.TypeVar` (and not `typing_extensions`) on Python < 3.13.
+                has_default = False
+            if has_default:
+                # The default might refer to other type parameters. For an example, see:
+                # https://typing.python.org/en/latest/spec/generics.html#type-parameters-as-parameters-to-generics
+                typevars_map[param] = replace_types(param.__default__, typevars_map)  # pyright: ignore[reportAttributeAccessIssue]
+            else:
+                expected_len -= sum(hasattr(p, 'has_default') and p.has_default() for p in parameters)  # pyright: ignore[reportAttributeAccessIssue]
+                raise TypeError(f'Too few arguments for {target}; actual {len(args)}, expected at least {expected_len}')
+        else:
+            param = cast(TypeVar, parameter)
+            typevars_map[param] = argument
+
+    return typevars_map
+
+
 def get_standard_typevars_map(cls: Any) -> dict[TypeVar, Any] | None:
     """Package a generic type's typevars and parametrization (if present) into a dictionary compatible with the
     `replace_types` function. Specifically, this works with standard typing generics and typing._GenericAlias.
@@ -234,7 +276,9 @@ def get_standard_typevars_map(cls: Any) -> dict[TypeVar, Any] | None:
     # So it is safe to access cls.__args__ and origin.__parameters__
     args: tuple[Any, ...] = cls.__args__  # type: ignore
     parameters: tuple[TypeVar, ...] = origin.__parameters__
-    return dict(zip(parameters, args, strict=True))
+    # Type parameter defaults are not always applied to `__args__` (e.g. for type aliases
+    # created with the `type` statement), so missing arguments are filled from the defaults:
+    return _map_type_parameters(origin, parameters, args)
 
 
 def get_model_typevars_map(cls: type[BaseModel]) -> dict[TypeVar, Any]:
@@ -283,8 +327,7 @@ def replace_types(type_: Any, type_map: Mapping[TypeVar, Any] | None) -> Any:
     if typing_objects.is_annotated(origin_type):
         annotated_type, *annotations = type_args
         annotated_type = replace_types(annotated_type, type_map)
-        # TODO remove parentheses when we drop support for Python 3.10:
-        return Annotated[(annotated_type, *annotations)]
+        return Annotated[annotated_type, *annotations]
 
     # Having type args is a good indicator that this is a typing special form
     # instance or a generic alias of some sort.
@@ -376,33 +419,7 @@ def map_generic_model_arguments(cls: type[BaseModel], args: tuple[Any, ...]) -> 
         This function is analogous to the private `typing._check_generic_specialization` function.
     """
     parameters = cls.__pydantic_generic_metadata__['parameters']
-    expected_len = len(parameters)
-    typevars_map: dict[TypeVar, Any] = {}
-
-    _missing = object()
-    for parameter, argument in zip_longest(parameters, args, fillvalue=_missing):
-        if parameter is _missing:
-            raise TypeError(f'Too many arguments for {cls}; actual {len(args)}, expected {expected_len}')
-
-        if argument is _missing:
-            param = cast(TypeVar, parameter)
-            try:
-                has_default = param.has_default()  # pyright: ignore[reportAttributeAccessIssue]
-            except AttributeError:
-                # Happens if using `typing.TypeVar` (and not `typing_extensions`) on Python < 3.13.
-                has_default = False
-            if has_default:
-                # The default might refer to other type parameters. For an example, see:
-                # https://typing.python.org/en/latest/spec/generics.html#type-parameters-as-parameters-to-generics
-                typevars_map[param] = replace_types(param.__default__, typevars_map)  # pyright: ignore[reportAttributeAccessIssue]
-            else:
-                expected_len -= sum(hasattr(p, 'has_default') and p.has_default() for p in parameters)  # pyright: ignore[reportAttributeAccessIssue]
-                raise TypeError(f'Too few arguments for {cls}; actual {len(args)}, expected at least {expected_len}')
-        else:
-            param = cast(TypeVar, parameter)
-            typevars_map[param] = argument
-
-    return typevars_map
+    return _map_type_parameters(cls, parameters, args)
 
 
 _generic_recursion_cache: ContextVar[set[str] | None] = ContextVar('_generic_recursion_cache', default=None)
@@ -411,7 +428,7 @@ _generic_recursion_cache: ContextVar[set[str] | None] = ContextVar('_generic_rec
 @contextmanager
 def generic_recursion_self_type(
     origin: type[BaseModel], args: tuple[Any, ...]
-) -> Iterator[PydanticRecursiveRef | None]:
+) -> Generator[PydanticRecursiveRef | None]:
     """This contextmanager should be placed around the recursive calls used to build a generic type,
     and accept as arguments the generic origin type and the type arguments being passed to it.
 
@@ -427,7 +444,7 @@ def generic_recursion_self_type(
         token = None
 
     try:
-        type_ref = get_type_ref(origin, args_override=args)
+        type_ref = _type_refs.model_type_ref(origin, args_override=args)
         if type_ref in previously_seen_type_refs:
             self_type = PydanticRecursiveRef(type_ref=type_ref)
             yield self_type
@@ -448,6 +465,20 @@ def recursively_defined_type_refs() -> set[str]:
     return visited.copy()  # don't allow modifications
 
 
+def _generic_cache_get(key: GenericTypesCacheKey) -> type[BaseModel] | None:
+    try:
+        return _GENERIC_TYPES_CACHE.get(key)
+    except TypeError:  # unhashable typevar values
+        return None
+
+
+def _generic_cache_set(key: GenericTypesCacheKey, value: type[BaseModel]) -> None:
+    try:
+        _GENERIC_TYPES_CACHE[key] = value
+    except TypeError:  # unhashable typevar values
+        pass
+
+
 def get_cached_generic_type_early(parent: type[BaseModel], typevar_values: Any) -> type[BaseModel] | None:
     """The use of a two-stage cache lookup approach was necessary to have the highest performance possible for
     repeated calls to `__class_getitem__` on generic types (which may happen in tighter loops during runtime),
@@ -465,14 +496,14 @@ def get_cached_generic_type_early(parent: type[BaseModel], typevar_values: Any) 
     during validation, I think it is worthwhile to ensure that types that are functionally equivalent are actually
     equal.
     """
-    return _GENERIC_TYPES_CACHE.get(_early_cache_key(parent, typevar_values))
+    return _generic_cache_get(_early_cache_key(parent, typevar_values))
 
 
 def get_cached_generic_type_late(
     parent: type[BaseModel], typevar_values: Any, origin: type[BaseModel], args: tuple[Any, ...]
 ) -> type[BaseModel] | None:
     """See the docstring of `get_cached_generic_type_early` for more information about the two-stage cache lookup."""
-    cached = _GENERIC_TYPES_CACHE.get(_late_cache_key(origin, args, typevar_values))
+    cached = _generic_cache_get(_late_cache_key(origin, args, typevar_values))
     if cached is not None:
         set_cached_generic_type(parent, typevar_values, cached, origin, args)
     return cached
@@ -488,11 +519,11 @@ def set_cached_generic_type(
     """See the docstring of `get_cached_generic_type_early` for more information about why items are cached with
     two different keys.
     """
-    _GENERIC_TYPES_CACHE[_early_cache_key(parent, typevar_values)] = type_
+    _generic_cache_set(_early_cache_key(parent, typevar_values), type_)
     if len(typevar_values) == 1:
-        _GENERIC_TYPES_CACHE[_early_cache_key(parent, typevar_values[0])] = type_
+        _generic_cache_set(_early_cache_key(parent, typevar_values[0]), type_)
     if origin and args:
-        _GENERIC_TYPES_CACHE[_late_cache_key(origin, args, typevar_values)] = type_
+        _generic_cache_set(_late_cache_key(origin, args, typevar_values), type_)
 
 
 def _union_orderings_key(typevar_values: Any) -> Any:

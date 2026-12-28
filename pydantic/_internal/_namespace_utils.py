@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable, Generator, Iterator, Mapping
-from contextlib import contextmanager
 from functools import cached_property
-from typing import Any, NamedTuple, TypeAlias, TypeVar
+from types import MappingProxyType
+from typing import Any, NamedTuple, ParamSpec, TypeAlias, TypeVar, TypeVarTuple
 
-from typing_extensions import ParamSpec, TypeAliasType, TypeVarTuple
+from typing_extensions import TypeAliasType
+
+from ._contextlib import contextmanager
 
 GlobalsNamespace: TypeAlias = 'dict[str, Any]'
 """A global namespace.
@@ -88,7 +90,12 @@ class LazyLocalNamespace(Mapping[str, Any]):
 
     @cached_property
     def data(self) -> dict[str, Any]:
-        return {k: v for ns in self._namespaces for k, v in ns.items()}
+        # In rare scenarios, a race condition can happen when iterating over class namespaces (i.e. created with `var(SomeClass)`),
+        # if another thread accesses the type annotations for the first time (since 3.14, reading annotations can set attributes
+        # such as `__annotations_cache__` or `__annotate_func__` to the type).
+        return {
+            k: v for ns in self._namespaces for k, v in (ns.copy() if isinstance(ns, MappingProxyType) else ns).items()
+        }
 
     def __len__(self) -> int:
         return len(self.data)
@@ -173,7 +180,7 @@ class NsResolver:
                 class Model(BaseModel):
                     f: 'SomeType'
 
-                # when collecting fields, an namespace resolver instance will be created
+                # when collecting fields, a namespace resolver instance will be created
                 # this way:
                 # ns_resolver = NsResolver(parent_namespace={'SomeType': SomeType})
             ```

@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-import collections.abc
 import re
 import sys
 import types
 import typing
-from collections.abc import Callable
+from collections.abc import Callable, MutableMapping
 from functools import partial
 from inspect import Signature, signature
 from types import NoneType
 from typing import TYPE_CHECKING, Any, ForwardRef, cast
 
 import typing_extensions
-from typing_extensions import deprecated, get_args, get_origin  # noqa: UP035 (for `get_args` and `get_origin`)
+from typing_extensions import get_args, get_origin  # noqa: UP035 (for `get_args` and `get_origin`)
 from typing_inspection import typing_objects
 from typing_inspection.introspection import is_union_origin
 
@@ -61,36 +60,6 @@ def unpack_type(tp: Any, /) -> Any | None:
     return get_args(tp)[0] if typing_objects.is_unpack(get_origin(tp)) else None
 
 
-def is_hashable(tp: Any, /) -> bool:
-    """Return whether the provided argument is the `Hashable` class.
-
-    ```python {test="skip" lint="skip"}
-    is_hashable(Hashable)
-    #> True
-    ```
-    """
-    # `get_origin` is documented as normalizing any typing-module aliases to `collections` classes,
-    # hence the second check:
-    return tp is collections.abc.Hashable or get_origin(tp) is collections.abc.Hashable
-
-
-def is_callable(tp: Any, /) -> bool:
-    """Return whether the provided argument is a `Callable`, parametrized or not.
-
-    ```python {test="skip" lint="skip"}
-    is_callable(Callable[[int], str])
-    #> True
-    is_callable(typing.Callable)
-    #> True
-    is_callable(collections.abc.Callable)
-    #> True
-    ```
-    """
-    # `get_origin` is documented as normalizing any typing-module aliases to `collections` classes,
-    # hence the second check:
-    return tp is collections.abc.Callable or get_origin(tp) is collections.abc.Callable
-
-
 _classvar_re = re.compile(r'((\w+\.)?Annotated\[)?(\w+\.)?ClassVar\[')
 
 
@@ -132,46 +101,6 @@ def is_classvar_annotation(tp: Any, /) -> bool:
     return False
 
 
-_t_final = typing.Final
-_te_final = typing_extensions.Final
-
-
-# TODO implement `is_finalvar_annotation` as Final can be wrapped with other special forms:
-def is_finalvar(tp: Any, /) -> bool:
-    """Return whether the provided argument is a `Final` special form, parametrized or not.
-
-    ```python {test="skip" lint="skip"}
-    is_finalvar(Final[int])
-    #> True
-    is_finalvar(Final)
-    #> True
-    """
-    # Final is not necessarily parametrized:
-    if tp is _t_final or tp is _te_final:
-        return True
-    origin = get_origin(tp)
-    return origin is _t_final or origin is _te_final
-
-
-_NONE_TYPES: tuple[Any, ...] = (None, NoneType, typing.Literal[None], typing_extensions.Literal[None])
-
-
-def is_none_type(tp: Any, /) -> bool:
-    """Return whether the argument represents the `None` type as part of an annotation.
-
-    ```python {test="skip" lint="skip"}
-    is_none_type(None)
-    #> True
-    is_none_type(NoneType)
-    #> True
-    is_none_type(Literal[None])
-    #> True
-    is_none_type(type[None])
-    #> False
-    """
-    return tp in _NONE_TYPES
-
-
 def is_namedtuple(tp: Any, /) -> bool:
     """Return whether the provided argument is a named tuple class.
 
@@ -202,7 +131,7 @@ typing_base: Any = typing._Final  # pyright: ignore[reportAttributeAccessIssue]
 ### Annotation evaluations functions:
 
 
-def parent_frame_namespace(*, parent_depth: int = 2, force: bool = False) -> dict[str, Any] | None:
+def parent_frame_namespace(*, parent_depth: int = 2, force: bool = False) -> MutableMapping[str, Any] | None:
     """Fetch the local namespace of the parent frame where this function is called.
 
     Using this function is mostly useful to resolve forward annotations pointing to members defined in a local namespace,
@@ -344,6 +273,10 @@ def get_model_type_hints(
                         hints[name] = try_eval_type(value, globalns, localns)
                     except Exception:
                         hints[name] = (value, False)
+                elif name == 'model_config':
+                    # `model_config` is never a field, and `collect_model_fields()` ignores its annotation,
+                    # so there is no need to evaluate it:
+                    hints[name] = (value, False)
                 else:
                     if base_model_fields is not None and name in base_model_fields:
                         # Avoid unnecessarily evaluating annotations from parent models, as we'll end up
@@ -406,12 +339,10 @@ def try_eval_type(
         A two-tuple containing the possibly evaluated type and a boolean indicating
             whether the evaluation succeeded or not.
     """
-    value = _type_convert(value)
-
     try:
         return eval_type(value, globalns, localns), True
     except NameError:
-        return value, False
+        return _type_convert(value), False
 
 
 def eval_type(
@@ -434,6 +365,16 @@ def eval_type(
     value = _type_convert(value)
     try:
         return _eval_type(value, globalns, localns, type_params)
+    except ImportError as e:
+        # Starting in Python 3.15, resolving a lazy import during evaluation can fail, typically because of a
+        # circular import between modules (an `ImportError` can also happen without lazy imports but this is
+        # way less likely). Report it as a `NameError` so that callers treat the annotation as not resolvable
+        # yet, exactly an undefined forward reference.
+        if sys.version_info >= (3, 12):
+            name = e.name_from if e.name_from is not None else e.name
+        else:
+            name = e.name
+        raise NameError(f'Unable to resolve the import of {name!r}: {e}', name=name) from e
     except TypeError as e:
         if 'Unable to evaluate type annotation' in str(e):
             raise
@@ -445,35 +386,16 @@ def eval_type(
             message = f'Unable to evaluate type annotation {value.__forward_arg__!r}.'
         else:
             message = f'Unable to evaluate type annotation {value!r}.'
-        if sys.version_info >= (3, 11):
-            e.add_note(message)
-            raise
-        else:
-            raise TypeError(message) from e
+        e.add_note(message)
+        raise
     except RecursionError as e:
         message = (
             "If you made use of an implicit recursive type alias (e.g. `MyType = list['MyType']), "
             'consider using PEP 695 type aliases instead. For more details, refer to the documentation: '
             f'https://pydantic.dev/docs/validation/{version_short()}/concepts/types/#named-recursive-types'
         )
-        if sys.version_info >= (3, 11):
-            e.add_note(message)
-            raise
-        else:
-            raise RecursionError(f'{e.args[0]}\n{message}')
-
-
-@deprecated(
-    '`eval_type_lenient()` is deprecated, use `try_eval_type()` instead.',
-    category=None,
-)
-def eval_type_lenient(
-    value: Any,
-    globalns: GlobalsNamespace | None = None,
-    localns: MappingNamespace | None = None,
-) -> Any:  # pragma: no cover
-    ev, _ = try_eval_type(value, globalns, localns)
-    return ev
+        e.add_note(message)
+        raise
 
 
 def _eval_type(
@@ -534,10 +456,7 @@ def get_function_type_hints(
 ) -> dict[str, Any]:
     """Return type hints for a function.
 
-    This is similar to the `typing.get_type_hints` function, with a few differences:
-    - Support `functools.partial` by using the underlying `func` attribute.
-    - Do not wrap type annotation of a parameter with `Optional` if it has a default value of `None`
-      (related bug: https://github.com/python/cpython/issues/90353, only fixed in 3.11+).
+    This is similar to the `typing.get_type_hints()` function, but with `functools.partial` support.
     """
     if isinstance(function, partial):
         annotations = safe_get_annotations(function.func)
