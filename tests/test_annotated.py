@@ -2,7 +2,8 @@ import datetime as dt
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Annotated, Any, Generic, TypeVar
+from enum import Enum
+from typing import Annotated, Any, Generic, TypedDict, TypeVar
 
 import pytest
 import pytz
@@ -21,7 +22,7 @@ from pydantic import (
 )
 from pydantic.errors import PydanticSchemaGenerationError
 from pydantic.fields import PrivateAttr
-from pydantic.functional_validators import AfterValidator
+from pydantic.functional_validators import AfterValidator, WrapValidator
 
 NO_DEFAULT = Sentinel('NO_DEFAULT')
 
@@ -662,3 +663,58 @@ def test_decimal_constraints_after_annotation(
         with pytest.raises(ValidationError) as exc_info:
             ta.validate_python(Decimal(input_value))
         assert exc_info.value.errors()[0]['type'] == error_type
+
+
+def _identity(value: Any) -> Any:
+    return value
+
+
+def _wrap_identity(value: Any, handler: Callable[[Any], Any]) -> Any:
+    return handler(value)
+
+
+class _StrictItem(BaseModel):
+    id: int
+
+
+class _StrictItemTD(TypedDict):
+    id: int
+
+
+class _StrictColor(Enum):
+    RED = 'red'
+
+
+@pytest.mark.parametrize(
+    ('annotation', 'value'),
+    [
+        (Annotated[_StrictItem, AfterValidator(_identity), Field(strict=True)], _StrictItem(id=1)),
+        (Annotated[_StrictItem, BeforeValidator(_identity), Field(strict=True)], _StrictItem(id=1)),
+        (Annotated[_StrictItem, WrapValidator(_wrap_identity), Field(strict=True)], _StrictItem(id=1)),
+        (Annotated[_StrictItemTD, AfterValidator(_identity), Field(strict=True)], {'id': 1}),
+        (Annotated[_StrictColor, AfterValidator(_identity), Field(strict=True)], _StrictColor.RED),
+        (Annotated[Annotated[_StrictItem, AfterValidator(_identity)], Field(strict=True)], _StrictItem(id=1)),
+    ],
+)
+def test_strict_after_function_validator_on_definition_ref(annotation: Any, value: Any) -> None:
+    """`Field(strict=True)` after a function validator must apply to model/TypedDict/Enum schemas.
+
+    These types are represented as `'definition-ref'` schemas, which previously raised
+    `RuntimeError: Unable to apply constraint 'strict' to schema of type 'definition-ref'`.
+    See https://github.com/pydantic/pydantic/issues/14670.
+    """
+    adapter = TypeAdapter(annotation)
+    assert adapter.validate_python(value) == value
+
+
+def test_strict_after_function_validator_enum_rejects_value() -> None:
+    adapter = TypeAdapter(Annotated[_StrictColor, AfterValidator(_identity), Field(strict=True)])
+    with pytest.raises(ValidationError) as exc_info:
+        adapter.validate_python('red')
+    assert exc_info.value.errors()[0]['type'] == 'is_instance_of'
+
+
+def test_strict_before_function_validator_on_model_still_works() -> None:
+    adapter = TypeAdapter(Annotated[_StrictItem, Field(strict=True), AfterValidator(_identity)])
+    item = _StrictItem(id=1)
+    assert adapter.validate_python(item) == item

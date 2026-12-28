@@ -2393,6 +2393,20 @@ class GenerateSchema:
                     return existing
                 schema['ref'] = new_ref  # pyright: ignore[reportGeneralTypeIssues]
 
+        # `strict` is applied to the inner schema of function validators. Recurse through
+        # `_apply_single_annotation()` so `'definition-ref'` schemas (models, typed dicts, enums)
+        # are resolved first; `apply_known_metadata()` cannot look up definitions itself.
+        if schema['type'] in {'function-before', 'function-after', 'function-wrap'}:
+            metadata_dict, _ = _known_annotated_metadata.collect_known_metadata([metadata])
+            if metadata_dict.get('strict') is not None and (inner_schema := schema.get('schema')) is not None:
+                schema = schema.copy()
+                schema['schema'] = self._apply_single_annotation(  # pyright: ignore[reportGeneralTypeIssues]
+                    inner_schema,
+                    metadata,
+                    check_unsupported_field_info_attributes=check_unsupported_field_info_attributes,
+                )
+                return schema
+
         maybe_updated_schema = _known_annotated_metadata.apply_known_metadata(metadata, schema)
 
         if maybe_updated_schema is not None:
