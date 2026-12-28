@@ -344,6 +344,43 @@ def _get_typed_dict_extra_items(typed_dict_cls: type[Any]) -> tuple[bool, Any, b
     return False, extra_items, readonly
 
 
+def _typevars_equivalent(t1: TypeVar, t2: TypeVar) -> bool:
+    """Return whether two `TypeVar`s produce the same unsubstituted schema."""
+    if t1 is t2:
+        return True
+    try:
+        t1_has_default = t1.has_default()  # pyright: ignore[reportAttributeAccessIssue]
+    except AttributeError:
+        t1_has_default = False
+    try:
+        t2_has_default = t2.has_default()  # pyright: ignore[reportAttributeAccessIssue]
+    except AttributeError:
+        t2_has_default = False
+    if t1_has_default != t2_has_default:
+        return False
+    if t1_has_default:
+        d1 = t1.__default__  # pyright: ignore[reportAttributeAccessIssue]
+        d2 = t2.__default__  # pyright: ignore[reportAttributeAccessIssue]
+        if d1 != d2 or (is_union_origin(get_origin(d1)) and get_args(d1) != get_args(d2)):
+            return False
+    b1 = t1.__bound__
+    b2 = t2.__bound__
+    if b1 != b2 or (is_union_origin(get_origin(b1)) and get_args(b1) != get_args(b2)):
+        return False
+    return t1.__constraints__ == t2.__constraints__
+
+
+def _is_equivalent_typevar_parametrization(generic_origin: type[Any], args: tuple[Any, ...]) -> bool:
+    """Return whether `args` re-parametrize `generic_origin` with semantically equivalent `TypeVar`s."""
+    origin_params = generic_origin.__pydantic_generic_metadata__['parameters']
+    if not origin_params or len(origin_params) != len(args):
+        return False
+    return all(
+        isinstance(param, TypeVar) and isinstance(arg, TypeVar) and _typevars_equivalent(param, arg)
+        for param, arg in zip(origin_params, args)
+    )
+
+
 class InvalidSchemaError(Exception):
     """The core schema is invalid."""
 
@@ -837,6 +874,19 @@ class GenerateSchema:
     def _model_schema(self, cls: type[BaseModel]) -> core_schema.CoreSchema:
         """Generate schema for a Pydantic model."""
         BaseModel_ = import_cached_base_model()
+
+        generic_metadata = getattr(cls, '__pydantic_generic_metadata__', None)
+        if generic_metadata is not None:
+            generic_origin = generic_metadata['origin']
+            if generic_origin is not None and _is_equivalent_typevar_parametrization(
+                generic_origin, generic_metadata['args']
+            ):
+                # Re-parametrizing a generic model with semantically equivalent `TypeVar`s
+                # (e.g. `Box[U]` where `U` has the same bound/constraints/default as `Box`'s `T`)
+                # should validate identically to the origin `Box` (just like `Box[T]`).
+                # See https://github.com/pydantic/pydantic/issues/14568.
+                with self.model_type_stack.push(generic_origin):
+                    return self._model_schema(generic_origin)
 
         model_ref = _type_refs.model_type_ref(cls)
         with self.defs.get_definition_ref_schema(ref=model_ref) as maybe_schema:

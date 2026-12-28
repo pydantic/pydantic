@@ -42,12 +42,14 @@ from typing_extensions import (
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     GetCoreSchemaHandler,
     Json,
     PositiveInt,
     PydanticSchemaGenerationError,
     PydanticUserError,
+    RootModel,
     TypeAdapter,
     ValidationError,
     ValidationInfo,
@@ -3339,3 +3341,252 @@ def test_generics_parameterization_not_hashable() -> None:
     Mint = Model[Annotated[int, NoHash()]]
 
     assert Mint(f='1').f == 1
+
+
+def test_nested_generic_preserves_subclass_across_distinct_typevars() -> None:
+    """Subclass instances must be preserved when nested generic TypeVar identities differ.
+
+    See https://github.com/pydantic/pydantic/issues/14568.
+    """
+    T = TypeVar('T', bound=int)
+    U = TypeVar('U', bound=int)
+
+    class Box(BaseModel, Generic[T], extra='forbid'):
+        value: T
+
+    class LabeledBox(Box[int]):
+        label: str
+
+    class Shared(BaseModel, Generic[T]):
+        box: Box[T]
+
+    class Separate(BaseModel, Generic[U]):
+        box: Box[U]
+
+    box = LabeledBox(value=1, label='one')
+
+    assert Shared(box=box).box is box
+    assert Shared[int](box=box).box is box
+    assert Separate[int](box=box).box is box
+    assert Separate(box=box).box is box
+    assert Separate(box=box).box.label == 'one'
+    assert Separate[int].model_fields['box'].annotation is Box[int]
+    assert Separate(box={'value': 1}).box.value == 1
+
+    # Schema should reuse Box's model schema directly without a Python wrap validator.
+    box_field_schema = Separate.__pydantic_core_schema__['schema']['fields']['box']['schema']
+    assert box_field_schema['type'] == 'model'
+    assert box_field_schema['cls'] is Box
+
+
+def test_nested_generic_distinct_typevars_do_not_drop_subclass_fields() -> None:
+    T = TypeVar('T', bound=int)
+    U = TypeVar('U', bound=int)
+
+    class Box(BaseModel, Generic[T]):
+        value: T
+
+    class LabeledBox(Box[int]):
+        label: str
+
+    class Separate(BaseModel, Generic[U]):
+        box: Box[U]
+
+    box = LabeledBox(value=1, label='one')
+    validated = Separate(box=box).box
+
+    assert validated is box
+    assert validated.label == 'one'
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason='Requires PEP 695 syntax')
+def test_nested_generic_pep695_preserves_subclass_instance(create_module) -> None:
+    module = create_module(
+        """
+from pydantic import BaseModel
+
+class Box[T: int](BaseModel, extra='forbid'):
+    value: T
+
+class LabeledBox(Box[int]):
+    label: str
+
+class Separate[U: int](BaseModel):
+    box: Box[U]
+"""
+    )
+
+    box = module.LabeledBox(value=1, label='one')
+    assert module.Separate(box=box).box is box
+    assert module.Separate[int](box=box).box is box
+
+
+def test_nested_generic_distinct_typevars_alias_and_validation_alias() -> None:
+    T = TypeVar('T', bound=int)
+    U = TypeVar('U', bound=int)
+
+    class AliasBox(BaseModel, Generic[T], extra='forbid'):
+        value: T = Field(alias='val')
+
+    class LabeledAliasBox(AliasBox[int]):
+        label: str
+
+    class SeparateAlias(BaseModel, Generic[U]):
+        box: AliasBox[U]
+
+    alias_box = LabeledAliasBox(val=1, label='one')
+    assert SeparateAlias(box=alias_box).box is alias_box
+
+    class ValAliasBox(BaseModel, Generic[T], extra='forbid'):
+        value: T = Field(validation_alias='val')
+
+    class LabeledValAliasBox(ValAliasBox[int]):
+        label: str
+
+    class SeparateValAlias(BaseModel, Generic[U]):
+        box: ValAliasBox[U]
+
+    val_alias_box = LabeledValAliasBox(val=1, label='one')
+    assert SeparateValAlias(box=val_alias_box).box is val_alias_box
+
+
+def test_nested_generic_distinct_typevars_root_model() -> None:
+    T = TypeVar('T', bound=int)
+    U = TypeVar('U', bound=int)
+
+    class RootBox(RootModel[T], Generic[T]):
+        pass
+
+    class SubRootBox(RootBox[int]):
+        pass
+
+    class Separate(BaseModel, Generic[U]):
+        box: RootBox[U]
+
+    box = SubRootBox(1)
+    assert Separate(box=box).box is box
+
+
+def test_nested_generic_distinct_typevars_still_validate_type_params() -> None:
+    T = TypeVar('T')
+    U = TypeVar('U', bound=int)
+
+    class Box(BaseModel, Generic[T]):
+        value: T
+
+    class Separate(BaseModel, Generic[U]):
+        box: Box[U]
+
+    with pytest.raises(ValidationError) as exc_info:
+        Separate(box=Box[str](value='a'))
+    assert exc_info.value.errors()[0]['type'] == 'int_parsing'
+
+    # Lax coercion on mismatched generic instances must not return the uncoerced instance.
+    coerced = Separate(box=Box[str](value='1'))
+    assert coerced.box.value == 1
+    assert type(coerced.box.value) is int
+
+    with pytest.raises(ValidationError):
+        Separate(box={'value': 'x'})
+
+    assert Separate(box={'value': 1}).box.value == 1
+
+
+def test_nested_generic_distinct_typevars_constraints_and_defaults() -> None:
+    T_c = TypeVar('T_c', int, str)
+    U_c = TypeVar('U_c', int, str)
+
+    class ConstrainedBox(BaseModel, Generic[T_c], extra='forbid'):
+        value: T_c
+
+    class LabeledConstrainedBox(ConstrainedBox[int]):
+        label: str
+
+    class SeparateConstrained(BaseModel, Generic[U_c]):
+        box: ConstrainedBox[U_c]
+
+    cbox = LabeledConstrainedBox(value=1, label='one')
+    assert SeparateConstrained(box=cbox).box is cbox
+
+    T_d = TypingExtensionsTypeVar('T_d', default=int)
+    U_d = TypingExtensionsTypeVar('U_d', default=int)
+    V_d = TypingExtensionsTypeVar('V_d', default=str)
+
+    class DefaultBox(BaseModel, Generic[T_d], extra='forbid'):
+        value: T_d
+
+    class LabeledDefaultBox(DefaultBox[int]):
+        label: str
+
+    class SeparateSameDefault(BaseModel, Generic[U_d]):
+        box: DefaultBox[U_d]
+
+    class SeparateDiffDefault(BaseModel, Generic[V_d]):
+        box: DefaultBox[V_d]
+
+    dbox = LabeledDefaultBox(value=1, label='one')
+    assert SeparateSameDefault(box=dbox).box is dbox
+    with pytest.raises(ValidationError):
+        SeparateDiffDefault(box={'value': 1})
+
+
+def test_nested_generic_distinct_typevars_revalidate_instances() -> None:
+    T = TypeVar('T', bound=int)
+    U = TypeVar('U', bound=int)
+
+    for mode in ('always', 'subclass-instances'):
+
+        class Box(BaseModel, Generic[T]):
+            model_config = ConfigDict(revalidate_instances=mode)
+            value: T
+
+        class LabeledBox(Box[int]):
+            label: str
+
+        class Shared(BaseModel, Generic[T]):
+            box: Box[T]
+
+        class Separate(BaseModel, Generic[U]):
+            box: Box[U]
+
+        box = LabeledBox(value=1, label='one')
+        shared_res = Shared(box=box)
+        separate_res = Separate(box=box)
+
+        assert shared_res.box is not box
+        assert separate_res.box is not box
+        assert type(separate_res.box) is type(shared_res.box)
+
+
+def test_nested_generic_distinct_typevars_model_validator_and_model_construct() -> None:
+    T = TypeVar('T', bound=int)
+    U = TypeVar('U', bound=int)
+    calls: list[Any] = []
+
+    class Box(BaseModel, Generic[T]):
+        value: T
+
+        @model_validator(mode='before')
+        @classmethod
+        def record_call(cls, data: Any) -> Any:
+            calls.append(data)
+            return data
+
+    class LabeledBox(Box[int]):
+        label: str
+
+    class Shared(BaseModel, Generic[T]):
+        box: Box[T]
+
+    class Separate(BaseModel, Generic[U]):
+        box: Box[U]
+
+    box = LabeledBox(value=1, label='one')
+    calls.clear()
+    assert Shared(box=box).box is box
+    assert Separate(box=box).box is box
+    assert calls == []
+
+    constructed = LabeledBox.model_construct(label='one')
+    assert Shared(box=constructed).box is constructed
+    assert Separate(box=constructed).box is constructed
