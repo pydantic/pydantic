@@ -158,7 +158,7 @@ allow-direct-references = true
 
 [tool.hatch.build]
 # Guides for working on this repository, which users don't need:
-exclude = ['AGENTS.md', 'CLAUDE.md']
+exclude = ['AGENTS.md']
 
 [tool.hatch.build.targets.sdist]
 # limit which files are included in the sdist (.tar.gz) asset,
