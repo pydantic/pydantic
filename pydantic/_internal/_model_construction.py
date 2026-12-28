@@ -380,9 +380,14 @@ def get_model_post_init(namespace: dict[str, Any], bases: tuple[type[Any], ...])
 
     BaseModel = import_cached_base_model()
 
-    model_post_init = get_attribute_from_bases(bases, 'model_post_init')
-    if model_post_init is not BaseModel.model_post_init:
-        return model_post_init
+    for base in bases:
+        model_post_init = get_attribute_from_bases((base,), 'model_post_init')
+        # `init_private_attributes` is installed synthetically on bases that have
+        # private attributes but no user-defined `model_post_init`. It must not
+        # shadow a user-defined `model_post_init` on a later base; private
+        # attributes are initialized by the wrapper in `ModelMetaclass` anyway.
+        if model_post_init is not BaseModel.model_post_init and model_post_init is not init_private_attributes:
+            return model_post_init
 
 
 def inspect_namespace(

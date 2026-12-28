@@ -2527,6 +2527,25 @@ def test_model_post_init_correct_mro():
     assert calls == ['C.model_post_init']
 
 
+def test_model_post_init_later_base_not_shadowed_by_private_attrs():
+    """https://github.com/pydantic/pydantic/issues/14631"""
+    calls = []
+
+    class A(BaseModel):
+        _private: int = 1
+
+    class B(BaseModel):
+        def model_post_init(self, context: Any, /) -> None:
+            calls.append('B.model_post_init')
+
+    class C(A, B):
+        pass
+
+    c = C()
+    assert calls == ['B.model_post_init']
+    assert c._private == 1
+
+
 def test_model_post_init_mocked_setattr() -> None:
     """https://github.com/pydantic/pydantic/issues/11646
 
