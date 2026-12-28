@@ -52,6 +52,9 @@ __all__ = 'Field', 'FieldInfo', 'PrivateAttr', 'computed_field'
 
 _Unset: Any = PydanticUndefined
 
+# Shared, because every empty set takes memory and most fields have no qualifiers:
+_NO_QUALIFIERS: frozenset[Qualifier] = frozenset()
+
 if sys.version_info >= (3, 13):
     import warnings
 
@@ -466,7 +469,7 @@ class FieldInfo(_repr.Representation):
         # Private attributes:
         # Kept for every field of every model but rarely read again, so stored as a flat tuple, which is smaller than a dict:
         self._attributes_set_storage = tuple(chain.from_iterable(attributes_set.items()))
-        self._qualifiers: set[Qualifier] = set()
+        self._qualifiers: frozenset[Qualifier] = _NO_QUALIFIERS
         # Used to rebuild FieldInfo instances:
         self._complete = True
         self._original_annotation: Any = PydanticUndefined
@@ -573,7 +576,7 @@ class FieldInfo(_repr.Representation):
         if final:
             attr_overrides['frozen'] = True
         field_info = FieldInfo._construct(metadata, **attr_overrides)
-        field_info._qualifiers = inspected_ann.qualifiers
+        field_info._qualifiers = frozenset(inspected_ann.qualifiers) or _NO_QUALIFIERS
         field_info._final = True
         return field_info
 
@@ -678,7 +681,7 @@ class FieldInfo(_repr.Representation):
         field_info = FieldInfo._construct(
             prepend_metadata + metadata if prepend_metadata is not None else metadata, **attr_overrides
         )
-        field_info._qualifiers = inspected_ann.qualifiers
+        field_info._qualifiers = frozenset(inspected_ann.qualifiers) or _NO_QUALIFIERS
         field_info._final = True
         return field_info
 
@@ -966,10 +969,8 @@ class FieldInfo(_repr.Representation):
         else:
             copied = copy(self)
 
-        for attr_name in ('metadata', '_qualifiers'):
-            # Apply "deep-copy" behavior on collections attributes:
-            setattr(copied, attr_name, getattr(copied, attr_name).copy())
-
+        # Apply "deep-copy" behavior on mutable collections attributes:
+        copied.metadata = copied.metadata.copy()
         if isinstance(copied._attributes_set_storage, dict):
             copied._attributes_set_storage = copied._attributes_set_storage.copy()
 
