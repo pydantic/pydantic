@@ -334,7 +334,7 @@ When validating data, you can enable population of attributes by attribute name,
 The `by_alias` and `by_name` flags are available on the [`model_validate()`][pydantic.main.BaseModel.model_validate],
 [`model_validate_json()`][pydantic.main.BaseModel.model_validate_json], and [`model_validate_strings()`][pydantic.main.BaseModel.model_validate_strings] methods, as well as the [`TypeAdapter`][pydantic.type_adapter.TypeAdapter] validation methods.
 
-If omitted or set to `None`, `by_alias` and `by_name` use the model's
+Except as noted below, if omitted or set to `None`, `by_alias` and `by_name` use the model's
 [`validate_by_alias`][pydantic.config.ConfigDict.validate_by_alias] and
 [`validate_by_name`][pydantic.config.ConfigDict.validate_by_name] settings, respectively.
 Without model configuration, those settings default to `True` and `False`, respectively.
@@ -406,8 +406,9 @@ Without model configuration, those settings default to `True` and `False`, respe
     2. The attribute name `my_field` is used for validation.
 
 !!! warning
-    You cannot set both `by_alias` and `by_name` to `False`.
-    A [user error](../errors/usage_errors.md#validate-by-alias-and-name-false) is raised in this case.
+    If you pass `by_alias=False` at runtime, you must also pass `by_name=True` explicitly,
+    even when the model sets `validate_by_name=True`. Otherwise, a
+    [user error](../errors/usage_errors.md#validate-by-alias-and-name-false) is raised.
 
 #### Serialization
 
