@@ -24,7 +24,7 @@ from ..errors import PydanticUndefinedAnnotation, PydanticUserError
 from ..plugin._schema_validator import create_schema_validator
 from ..warnings import GenericBeforeBaseModelWarning, PydanticDeprecatedSince20
 from ._config import ConfigWrapper
-from ._decorators import DecoratorInfos, PydanticDescriptorProxy, get_attribute_from_bases, unwrap_wrapped_function
+from ._decorators import DecoratorInfos, PydanticDescriptorProxy, unwrap_wrapped_function
 from ._fields import (
     ModelNamespaceInfo,
     collect_model_fields,
