@@ -221,7 +221,12 @@ def apply_known_metadata(annotation: Any, schema: CoreSchema) -> CoreSchema | No
         # this is a bit challenging because we sometimes want to apply constraints to the inner schema,
         # whereas other times we want to wrap the existing schema with a new one that enforces a new constraint.
         if schema_type in {'function-before', 'function-wrap', 'function-after'} and constraint == 'strict':
-            schema['schema'] = apply_known_metadata(annotation, schema['schema'])  # type: ignore  # schema is function schema
+            inner_schema = schema['schema']
+            # A definition-ref must be resolved by the schema generator before
+            # applying constraints. Recursive calls from this helper do not have
+            # access to the definitions table, so leave the reference unchanged.
+            if inner_schema['type'] != 'definition-ref':
+                schema['schema'] = apply_known_metadata(annotation, inner_schema)  # type: ignore  # schema is function schema
             return schema
 
         # if we're allowed to apply constraint directly to the schema, like le to int, do that

@@ -26,6 +26,13 @@ from pydantic.functional_validators import AfterValidator
 NO_DEFAULT = Sentinel('NO_DEFAULT')
 
 
+def test_strict_after_validator_definition_ref():
+    class Item(BaseModel):
+        value: int
+
+    TypeAdapter(Annotated[Item, AfterValidator(lambda value: value), Field(strict=True)])
+
+
 @pytest.mark.parametrize(
     'type_expr,value,expected_repr',
     [
