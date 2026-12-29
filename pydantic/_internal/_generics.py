@@ -522,7 +522,7 @@ def set_cached_generic_type(
     _generic_cache_set(_early_cache_key(parent, typevar_values), type_)
     if len(typevar_values) == 1:
         _generic_cache_set(_early_cache_key(parent, typevar_values[0]), type_)
-    if origin and args:
+    if origin is not None and args:
         _generic_cache_set(_late_cache_key(origin, args, typevar_values), type_)
 
 

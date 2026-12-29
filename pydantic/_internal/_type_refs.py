@@ -41,7 +41,9 @@ def model_type_ref(type_: type[BaseModel], args_override: tuple[Any, ...] | None
         # `type_` is `BaseModel`:
         return f'{type_.__module__}.{type_.__qualname__}:{id(type_)}'
 
-    origin = generic_metadata['origin'] or type_
+    origin = generic_metadata['origin']
+    if origin is None:
+        origin = type_
     args = generic_metadata['args']
     if not args and args_override is not None:
         args = args_override
