@@ -571,7 +571,7 @@ Here are some additional notes on the behavior of [`model_construct()`][pydantic
 * When we say "no validation is performed" — this includes converting dictionaries to model instances. So if you have a field
   referring to a model type, you will need to convert the inner dictionary to a model yourself.
 * If you do not pass keyword arguments for fields with defaults, the default values will still be used.
-* For models with private attributes, the `__pydantic_private__` dictionary will be populated the same as it would be when
+* For models with [private attributes](#private-model-attributes), the `__pydantic_private__` dictionary will be populated the same as it would be when
   creating the model with validation.
 * No `__init__` method from the model or any of its parent classes will be called, even when a custom `__init__` method is defined.
 
@@ -1690,34 +1690,38 @@ print(Model.x)
     [`pydantic.fields.PrivateAttr`][pydantic.fields.PrivateAttr]<br>
 
 Attributes whose name has a leading underscore are not treated as fields by Pydantic, and are not included in the
-model schema. Instead, these are converted into a "private attribute" which is not validated or even set during
-calls to `__init__`, `model_validate`, etc.
-
-Here is an example of usage:
+model schema. Instead, these are treated as "private attributes", which are not validated nor serialized. They can
+be used to store internal state on model instances:
 
 ```python
 from datetime import datetime
-from random import randint
+from http.client import HTTPSConnection
 from typing import Any
 
 from pydantic import BaseModel, PrivateAttr
 
 
-class TimeAwareModel(BaseModel):
-    _processed_at: datetime = PrivateAttr(default_factory=datetime.now)
-    _secret_value: str
+class APIClient(BaseModel):
+    host: str
+
+    _created_at: datetime = PrivateAttr(default_factory=datetime.now)
+    _connection: HTTPSConnection
 
     def model_post_init(self, context: Any) -> None:
-        # this could also be done with `default_factory`:
-        self._secret_value = randint(1, 5)
+        self._connection = HTTPSConnection(self.host)
 
 
-m = TimeAwareModel()
-print(m._processed_at)
+client = APIClient(host='example.com')
+print(client._created_at)
 #> 2032-01-02 03:04:05.000006
-print(m._secret_value)
-#> 3
+print(client._connection.host)
+#> example.com
+print(client.model_dump())
+#> {'host': 'example.com'}
 ```
+
+Private attributes can be given a default value (or a default factory), or can be initialized in the
+[`model_post_init()`][pydantic.main.BaseModel.model_post_init] method.
 
 Private attribute names must start with underscore to prevent conflicts with model fields. However, dunder names
 (such as `__attr__`) are not supported, and will be completely ignored from the model definition.
