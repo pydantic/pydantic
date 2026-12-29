@@ -288,7 +288,7 @@ def mro_for_bases(bases: tuple[type[Any], ...]) -> tuple[type[Any], ...]:
                     candidate = None
                 else:
                     break
-            if not candidate:
+            if candidate is None:
                 raise TypeError('Inconsistent hierarchy, no C3 MRO is possible')
             yield candidate
             for seq in non_empty:

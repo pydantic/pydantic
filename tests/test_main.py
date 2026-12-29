@@ -792,23 +792,6 @@ def test_hash_method_is_inherited_for_frozen_models():
     assert my_instance.cached_method() == 2
 
 
-def test_frozen_subclass_of_falsy_model_class() -> None:
-    """https://github.com/pydantic/pydantic/issues/14720"""
-
-    class Meta(type(BaseModel)):
-        def __len__(cls) -> int:
-            return 0
-
-    class Parent(BaseModel, metaclass=Meta):
-        pass
-
-    class Child(Parent, frozen=True):
-        x: int
-
-    assert hash(Child(x=1)) == hash(Child(x=1))
-    assert hash(Child(x=1)) != hash(Child(x=2))
-
-
 @pytest.fixture(name='ValidateAssignmentModel', scope='session')
 def validate_assignment_fixture():
     class ValidateAssignmentModel(BaseModel):

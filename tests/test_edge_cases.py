@@ -3221,3 +3221,52 @@ def test_field_name_stack_popped_after_schema_generation_error() -> None:
 
     TypeAdapter(Fallback)
     assert field_names == [None]
+
+
+class FalsyModelMetaclass(ModelMetaclass):
+    """A metaclass making model classes evaluate as false."""
+
+    def __len__(cls) -> int:
+        return 0
+
+
+def test_falsy_model_class_frozen_subclass() -> None:
+    """https://github.com/pydantic/pydantic/issues/14720"""
+
+    class Parent(BaseModel, metaclass=FalsyModelMetaclass):
+        pass
+
+    class Child(Parent, frozen=True):
+        x: int
+
+    assert hash(Child(x=1)) == hash(Child(x=1))
+    assert hash(Child(x=1)) != hash(Child(x=2))
+
+
+def test_falsy_model_class_generic() -> None:
+    """https://github.com/pydantic/pydantic/issues/14720"""
+
+    T = TypeVar('T')
+    U = TypeVar('U')
+
+    class Model(BaseModel, Generic[T, U], metaclass=FalsyModelMetaclass):
+        a: T
+        b: U
+
+    assert Model[int, U][str] is Model[int, U][str]
+    assert Model[int, U][str].__name__ == 'Model[int, str]'
+    assert Model(a=1, b='a') == Model[Any, Any](a=1, b='a')
+
+
+FalsyT = TypeVar('FalsyT')
+
+
+class FalsyRecursiveModel(BaseModel, Generic[FalsyT], metaclass=FalsyModelMetaclass):
+    a: FalsyT
+    nested: 'FalsyRecursiveModel[FalsyT] | None' = None
+
+
+def test_falsy_model_class_recursive_generic() -> None:
+    """https://github.com/pydantic/pydantic/issues/14720"""
+
+    assert FalsyRecursiveModel[int](a=1, nested={'a': '2'}).nested == FalsyRecursiveModel[int](a=2)
