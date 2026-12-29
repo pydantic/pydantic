@@ -1,12 +1,12 @@
 import pickle
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Union
 
 import pytest
 import typing_extensions
 from annotated_types import Ge
 from pydantic_core import PydanticSerializationUnexpectedValue
 
-from pydantic import MISSING, BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import MISSING, AfterValidator, BaseModel, Field, TypeAdapter, ValidationError, computed_field
 
 
 def test_missing_sentinel_model() -> None:
@@ -282,3 +282,47 @@ def test_missing_sentinel_nested_type() -> None:
             'input': 'not_an_int',
         },
     ]
+
+
+def test_missing_sentinel_json_schema_serialization_not_required(container_class: type[Any]) -> None:
+    """https://github.com/pydantic/pydantic/issues/14710"""
+
+    class Container(container_class):
+        a: int
+        b: int | MISSING
+        c: Annotated[int | MISSING, AfterValidator(lambda v: v)]
+        d: Annotated[int | MISSING, AfterValidator(lambda v: v)] | None
+        e: Annotated[int | MISSING, AfterValidator(lambda v: v)] | str
+        f: list[int | MISSING]
+
+    ta = TypeAdapter(Container)
+
+    assert ta.json_schema(mode='validation')['required'] == ['a', 'b', 'c', 'd', 'e', 'f']
+    assert ta.json_schema(mode='serialization')['required'] == ['a', 'f']
+
+
+def test_missing_sentinel_json_schema_serialization_defaults_required() -> None:
+    """https://github.com/pydantic/pydantic/issues/14710"""
+
+    class Model(BaseModel, json_schema_serialization_defaults_required=True):
+        a: int = 1
+        b: int | MISSING = MISSING
+
+    assert Model.model_json_schema(mode='serialization')['required'] == ['a']
+
+
+def test_missing_sentinel_json_schema_computed_field_not_required() -> None:
+    """https://github.com/pydantic/pydantic/issues/14710"""
+
+    class Model(BaseModel):
+        @computed_field
+        @property
+        def a(self) -> int:
+            return 1
+
+        @computed_field
+        @property
+        def b(self) -> int | MISSING:
+            return MISSING
+
+    assert Model.model_json_schema(mode='serialization')['required'] == ['a']

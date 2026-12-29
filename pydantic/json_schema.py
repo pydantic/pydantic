@@ -1675,7 +1675,12 @@ class GenerateJsonSchema:
         computed_fields: list[ComputedField],
     ) -> list[tuple[str, bool, core_schema.ComputedField]]:
         return [
-            (field['property_name'], field.get('serialization_exclude_if') is None, field) for field in computed_fields
+            (
+                field['property_name'],
+                field.get('serialization_exclude_if') is None and not _allows_missing_sentinel(field['return_schema']),
+                field,
+            )
+            for field in computed_fields
         ]
 
     def _named_required_fields_schema(
@@ -1958,13 +1963,15 @@ class GenerateJsonSchema:
             required = not has_default
 
         if self.mode == 'serialization':
-            has_exclude_if = field.get('serialization_exclude_if') is not None
+            # Fields with a `MISSING` value or excluded by `exclude_if` are omitted from the serialized output:
+            if field.get('serialization_exclude_if') is not None or _allows_missing_sentinel(field['schema']):
+                return False
             if self._config.json_schema_serialization_defaults_required:
                 # A `TypedDict` key can be not required and without a default, in which case
                 # it may be absent from the serialized output:
-                return (required or has_default) and not has_exclude_if
+                return required or has_default
             else:
-                return required and not has_exclude_if
+                return required
         else:
             return required
 
@@ -3335,3 +3342,18 @@ def _is_nullable_schema(schema: CoreSchemaOrField) -> bool:
     if schema['type'] == 'json-or-python':
         return _is_nullable_schema(schema['json_schema'])
     return schema['type'] == 'nullable'
+
+
+def _allows_missing_sentinel(schema: CoreSchema) -> bool:
+    """Whether the schema of a field accepts the `MISSING` sentinel.
+
+    Such fields may be omitted from the serialized output.
+    """
+    while schema['type'] in {'default', 'nullable', 'definitions'} or _core_utils.is_function_with_inner_schema(schema):
+        schema = schema['schema']  # type: ignore[typeddict-item]
+    if schema['type'] == 'union':
+        return any(
+            _allows_missing_sentinel(choice[0] if isinstance(choice, tuple) else choice)
+            for choice in cast('core_schema.UnionSchema', schema)['choices']
+        )
+    return schema['type'] == 'missing-sentinel'
