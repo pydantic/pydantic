@@ -756,6 +756,32 @@ def test_model_with_both_docstring_and_field_description() -> None:
     }
 
 
+def test_class_used_as_instance() -> None:
+    """Attributes must not be set on a class when it is used in place of an instance."""
+
+    class Model(RootModel[dict[str, str]]):
+        pass
+
+    class NewReturnsClass(RootModel[dict[str, str]]):
+        def __new__(cls, *args, **kwargs):
+            return cls
+
+    def check(err: TypeError) -> bool:
+        return str(err) == "can't apply this __setattr__ to ModelMetaclass object"
+
+    with pytest.raises(TypeError, check=check):
+        Model.__init__(Model, {'a': 'b'})
+
+    with pytest.raises(TypeError, check=check):
+        NewReturnsClass.model_validate({'a': 'b'})
+
+    with pytest.raises(TypeError, check=check):
+        NewReturnsClass.model_validate_json('{"a": "b"}')
+
+    assert 'root' not in Model.__dict__
+    assert 'root' not in NewReturnsClass.__dict__
+
+
 def test_type_checking_model_dump_signature_in_sync_with_base_model() -> None:
 
     import pydantic.root_model
