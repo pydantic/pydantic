@@ -400,6 +400,8 @@ all_errors = [
     ('uuid_type', 'UUID input should be a string, bytes or UUID object', None),
     ('uuid_parsing', 'Input should be a valid UUID, Foobar', {'error': 'Foobar'}),
     ('uuid_version', 'UUID version 42 expected', {'expected_version': 42}),
+    ('zoneinfo_type', 'Input should be a string or ZoneInfo object', None),
+    ('zoneinfo_str', 'invalid timezone: Foobar', {'value': 'Foobar'}),
     ('decimal_type', 'Decimal input should be an integer, float, string or Decimal object', None),
     ('decimal_parsing', 'Input should be a valid decimal', None),
     ('fraction_type', 'Fraction input should be an integer, float, string or Fraction object', None),

@@ -36,6 +36,7 @@ pub mod union;
 pub mod url;
 pub mod uuid;
 pub mod with_default;
+pub mod zoneinfo;
 
 use super::computed_fields::ComputedFields;
 use super::config::utf8_py_error;

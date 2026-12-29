@@ -55,6 +55,8 @@ pub struct ObTypeLookup {
     pattern_object: Py<PyAny>,
     // uuid type
     uuid_object: Py<PyAny>,
+    // zoneinfo type
+    zoneinfo_object: Py<PyAny>,
     // `complex` builtin
     complex: usize,
     // ip address types
@@ -110,6 +112,7 @@ impl ObTypeLookup {
             path_object: py.import("pathlib").unwrap().getattr("Path").unwrap().unbind(),
             pattern_object: py.import("re").unwrap().getattr("Pattern").unwrap().unbind(),
             uuid_object: py.import("uuid").unwrap().getattr("UUID").unwrap().unbind(),
+            zoneinfo_object: py.import("zoneinfo").unwrap().getattr("ZoneInfo").unwrap().unbind(),
             complex: PyComplex::type_object_raw(py) as usize,
             ipv4_address: py.import("ipaddress").unwrap().getattr("IPv4Address").unwrap().unbind(),
             ipv6_address: py.import("ipaddress").unwrap().getattr("IPv6Address").unwrap().unbind(),
@@ -189,6 +192,7 @@ impl ObTypeLookup {
             ObType::Path => self.path_object.as_ptr() as usize == ob_type,
             ObType::Pattern => self.pattern_object.as_ptr() as usize == ob_type,
             ObType::Uuid => self.uuid_object.as_ptr() as usize == ob_type,
+            ObType::ZoneInfo => self.zoneinfo_object.as_ptr() as usize == ob_type,
             ObType::Complex => self.complex == ob_type,
             ObType::Ipv4Address => self.ipv4_address.as_ptr() as usize == ob_type,
             ObType::Ipv6Address => self.ipv6_address.as_ptr() as usize == ob_type,
@@ -287,6 +291,8 @@ impl ObTypeLookup {
             ObType::Complex
         } else if ob_type == self.uuid_object.as_ptr() as usize {
             ObType::Uuid
+        } else if ob_type == self.zoneinfo_object.as_ptr() as usize {
+            ObType::ZoneInfo
         } else if is_pydantic_serializable(op_value) {
             ObType::PydanticSerializable
         } else if is_dataclass(op_value) {
@@ -387,6 +393,8 @@ impl ObTypeLookup {
             ObType::Fraction
         } else if value.is_instance(self.uuid_object.bind(py)).unwrap_or(false) {
             ObType::Uuid
+        } else if value.is_instance(self.zoneinfo_object.bind(py)).unwrap_or(false) {
+            ObType::ZoneInfo
         } else if value.is_instance(self.enum_object.bind(py)).unwrap_or(false) {
             ObType::Enum
         } else if value.is_instance(self.generator_object.bind(py)).unwrap_or(false) {
@@ -491,6 +499,8 @@ pub enum ObType {
     Pattern,
     // Uuid
     Uuid,
+    // ZoneInfo
+    ZoneInfo,
     // complex builtin
     Complex,
     // ip address types

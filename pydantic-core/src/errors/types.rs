@@ -451,6 +451,11 @@ error_types! {
     UuidVersion {
         expected_version: {ctx_type: usize, ctx_fn: field_from_context},
     },
+    // ZoneInfo errors
+    ZoneinfoType {},
+    ZoneinfoStr {
+        value: {ctx_type: String, ctx_fn: field_from_context},
+    },
     // Decimal errors
     DecimalType {},
     DecimalParsing {},
@@ -629,6 +634,8 @@ impl ErrorType {
             Self::UuidType { .. } => "UUID input should be a string, bytes or UUID object",
             Self::UuidParsing { .. } => "Input should be a valid UUID, {error}",
             Self::UuidVersion { .. } => "UUID version {expected_version} expected",
+            Self::ZoneinfoType { .. } => "Input should be a string or ZoneInfo object",
+            Self::ZoneinfoStr { .. } => "invalid timezone: {value}",
             Self::DecimalType { .. } => "Decimal input should be an integer, float, string or Decimal object",
             Self::DecimalParsing { .. } => "Input should be a valid decimal",
             Self::DecimalMaxDigits { .. } => {
@@ -710,6 +717,7 @@ impl ErrorType {
             | Self::DatetimeObjectInvalid { error, .. }
             | Self::UrlParsing { error, .. }
             | Self::UuidParsing { error, .. } => render!(tmpl, error),
+            Self::ZoneinfoStr { value, .. } => render!(tmpl, value),
             Self::MappingType { error, .. }
             | Self::DateParsing { error, .. }
             | Self::DateFromDatetimeParsing { error, .. }

@@ -2481,3 +2481,45 @@ except ValidationError as exc:
     print(repr(exc.errors()[0]['type']))
     #> 'value_error'
 ```
+
+## `zoneinfo_str`
+
+This error is raised when the input string provided for a [`ZoneInfo`][zoneinfo.ZoneInfo] is not a valid IANA time zone key:
+
+```python
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, ValidationError
+
+
+class Model(BaseModel):
+    tz: ZoneInfo
+
+
+try:
+    Model(tz='Not/A_Timezone')
+except ValidationError as exc:
+    print(repr(exc.errors()[0]['type']))
+    #> 'zoneinfo_str'
+```
+
+## `zoneinfo_type`
+
+This error is raised when the value provided for a [`ZoneInfo`][zoneinfo.ZoneInfo] is of the wrong type:
+
+```python
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, ValidationError
+
+
+class Model(BaseModel):
+    tz: ZoneInfo
+
+
+try:
+    Model(tz=123)
+except ValidationError as exc:
+    print(repr(exc.errors()[0]['type']))
+    #> 'zoneinfo_type'
+```

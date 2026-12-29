@@ -2347,6 +2347,17 @@ class GenerateJsonSchema:
         """
         return {'type': 'string', 'format': 'uuid'}
 
+    def zoneinfo_schema(self, schema: core_schema.ZoneInfoSchema) -> JsonSchemaValue:
+        """Generates a JSON schema that matches a [`ZoneInfo`][zoneinfo.ZoneInfo] instance.
+
+        Args:
+            schema: The core schema.
+
+        Returns:
+            The generated JSON schema.
+        """
+        return {'type': 'string', 'format': 'zoneinfo'}
+
     def definitions_schema(self, schema: core_schema.DefinitionsSchema) -> JsonSchemaValue:
         """Generates a JSON schema that matches a schema that defines a JSON object with definitions.
 

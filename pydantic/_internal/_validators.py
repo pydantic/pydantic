@@ -14,7 +14,6 @@ from collections.abc import Callable, Sequence
 from decimal import Decimal
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network, IPv6Address, IPv6Interface, IPv6Network
 from typing import Any, TypeAlias, TypeVar, cast
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic_core import PydanticCustomError, PydanticKnownError, core_schema
 from typing_extensions import get_args, get_origin  # noqa: UP035
@@ -495,15 +494,6 @@ def get_defaultdict_default_default_factory(values_source_type: Any) -> Callable
     else:
         default_default_factory = infer_default()
     return default_default_factory
-
-
-def validate_str_is_valid_iana_tz(value: Any, /) -> ZoneInfo:
-    if isinstance(value, ZoneInfo):
-        return value
-    try:
-        return ZoneInfo(value)
-    except (ZoneInfoNotFoundError, ValueError, TypeError, OSError):
-        raise PydanticCustomError('zoneinfo_str', 'invalid timezone: {value}', {'value': value})
 
 
 NUMERIC_VALIDATOR_LOOKUP: dict[str, Callable] = {
