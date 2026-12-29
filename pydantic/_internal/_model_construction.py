@@ -9,7 +9,7 @@ import warnings
 import weakref
 from abc import ABCMeta
 from collections.abc import Callable, MutableMapping
-from functools import cache, partial, wraps
+from functools import cache, partial
 from types import FunctionType
 from typing import TYPE_CHECKING, Any, Generic, Literal, NoReturn, TypeVar, cast
 
@@ -215,25 +215,6 @@ class ModelMetaclass(ABCMeta):
 
             set_model_fields(cls, config_wrapper=config_wrapper, ns_resolver=ns_resolver, namespace_info=namespace_info)
 
-            # This can only be done after fields collection, as private attributes may be
-            # discovered from the (evaluated) class annotations:
-            if cls.__private_attributes__:
-                original_model_post_init = get_model_post_init(namespace, bases)
-                if original_model_post_init is not None:
-                    # if there are private attributes and a model_post_init function, we handle both
-
-                    @wraps(original_model_post_init)
-                    def wrapped_model_post_init(self: BaseModel, context: Any, /) -> None:
-                        """We need to both initialize private attributes and call the user-defined model_post_init
-                        method.
-                        """
-                        init_private_attributes(self, context)
-                        original_model_post_init(self, context)
-
-                    cls.model_post_init = wrapped_model_post_init  # pyright: ignore[reportAttributeAccessIssue]
-                else:
-                    cls.model_post_init = init_private_attributes  # pyright: ignore[reportAttributeAccessIssue]
-
             cls.__pydantic_post_init__ = (
                 None if cls.model_post_init is BaseModel_.model_post_init else 'model_post_init'
             )
@@ -349,40 +330,26 @@ class ModelMetaclass(ABCMeta):
         return all(field_info._complete for field_info in field_infos.values()) and extra_complete
 
 
-def init_private_attributes(self: BaseModel, context: Any, /) -> None:
-    """This function is meant to behave like a BaseModel method to initialize private attributes.
+def init_private_attributes(self: BaseModel) -> None:
+    """Initialize the private attributes of a model instance.
 
-    It takes context as an argument since that's what pydantic-core passes when calling it.
+    Keep in sync with `ModelValidator::init_private_attributes()` in `pydantic-core/src/validators/model.rs`.
 
     Args:
         self: The BaseModel instance.
-        context: The context.
     """
-    if getattr(self, '__pydantic_private__', None) is None:
-        pydantic_private = {}
-        for name, private_attr in self.__private_attributes__.items():
-            # Avoid needlessly creating a new dict for the validated data:
-            if private_attr.default_factory_takes_validated_data:
-                default = private_attr.get_default(
-                    call_default_factory=True, validated_data={**self.__dict__, **pydantic_private}
-                )
-            else:
-                default = private_attr.get_default(call_default_factory=True)
-            if default is not PydanticUndefined:
-                pydantic_private[name] = default
-        object_setattr(self, '__pydantic_private__', pydantic_private)
-
-
-def get_model_post_init(namespace: dict[str, Any], bases: tuple[type[Any], ...]) -> Callable[..., Any] | None:
-    """Get the `model_post_init` method from the namespace or the class bases, or `None` if not defined."""
-    if 'model_post_init' in namespace:
-        return namespace['model_post_init']
-
-    BaseModel = import_cached_base_model()
-
-    model_post_init = get_attribute_from_bases(bases, 'model_post_init')
-    if model_post_init is not BaseModel.model_post_init:
-        return model_post_init
+    pydantic_private = {}
+    for name, private_attr in self.__private_attributes__.items():
+        # Avoid needlessly creating a new dict for the validated data:
+        if private_attr.default_factory_takes_validated_data:
+            default = private_attr.get_default(
+                call_default_factory=True, validated_data={**self.__dict__, **pydantic_private}
+            )
+        else:
+            default = private_attr.get_default(call_default_factory=True)
+        if default is not PydanticUndefined:
+            pydantic_private[name] = default
+    object_setattr(self, '__pydantic_private__', pydantic_private)
 
 
 def inspect_namespace(

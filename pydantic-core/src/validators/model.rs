@@ -52,12 +52,23 @@ impl Revalidate {
 }
 
 #[derive(Debug)]
+struct PrivateAttribute {
+    name: Py<PyString>,
+    /// The `ModelPrivateAttr` instance.
+    attribute: Py<PyAny>,
+    default_factory_takes_validated_data: bool,
+}
+
+impl_py_gc_traverse!(PrivateAttribute { attribute });
+
+#[derive(Debug)]
 pub struct ModelValidator {
     revalidate: Revalidate,
     validator: Arc<CombinedValidator>,
     class: Py<PyType>,
     generic_origin: Option<Py<PyType>>,
     post_init: Option<Py<PyString>>,
+    private_attributes: Option<Vec<PrivateAttribute>>,
     frozen: bool,
     custom_init: bool,
     root_model: bool,
@@ -83,6 +94,32 @@ impl BuildValidator for ModelValidator {
         let validator = build_validator(&sub_schema, config.as_ref(), definitions)?;
         let name = class.getattr(intern!(py, "__name__"))?.extract()?;
 
+        // The attribute is not set for classes other than Pydantic models:
+        let private_attributes = match class.getattr_opt(intern!(py, "__private_attributes__"))? {
+            Some(private_attributes) => {
+                let private_attributes = private_attributes.cast_into::<PyDict>()?;
+                if private_attributes.is_empty() {
+                    None
+                } else {
+                    Some(
+                        private_attributes
+                            .iter()
+                            .map(|(name, attribute)| {
+                                Ok(PrivateAttribute {
+                                    name: name.cast_into::<PyString>()?.unbind(),
+                                    default_factory_takes_validated_data: attribute
+                                        .getattr(intern!(py, "default_factory_takes_validated_data"))?
+                                        .is_truthy()?,
+                                    attribute: attribute.unbind(),
+                                })
+                            })
+                            .collect::<PyResult<Vec<_>>>()?,
+                    )
+                }
+            }
+            None => None,
+        };
+
         Ok(CombinedValidator::Model(Self {
             revalidate: Revalidate::from_str(
                 schema_or_config_same::<Bound<'_, PyString>>(
@@ -98,6 +135,7 @@ impl BuildValidator for ModelValidator {
             class: class.into(),
             generic_origin: generic_origin.map(std::convert::Into::into),
             post_init: schema.get_as(intern!(py, "post_init"))?,
+            private_attributes,
             frozen: schema.get_as(intern!(py, "frozen"))?.unwrap_or(false),
             custom_init: schema.get_as(intern!(py, "custom_init"))?.unwrap_or(false),
             root_model: schema.get_as(intern!(py, "root_model"))?.unwrap_or(false),
@@ -112,6 +150,7 @@ impl BuildValidator for ModelValidator {
 impl_py_gc_traverse!(ModelValidator {
     class,
     generic_origin,
+    private_attributes,
     validator
 });
 
@@ -293,9 +332,11 @@ impl ModelValidator {
             };
             force_setattr(py, self_instance, intern!(py, DUNDER_FIELDS_SET_KEY), &fields_set)?;
             force_setattr(py, self_instance, root_field, &output)?;
+            self.set_root_model_private(self_instance, &output)?;
         } else {
             let (model_dict, model_extra, fields_set) = self.validate_inner_fields(py, input, state)?;
-            set_model_attrs(self_instance, &model_dict, &model_extra, &fields_set)?;
+            let model_private = self.init_private_attributes(py, model_dict.cast::<PyDict>()?)?;
+            set_model_attrs(self_instance, &model_dict, &model_extra, &model_private, &fields_set)?;
         }
         self.call_post_init(py, self_instance.clone(), input, state.extra())
     }
@@ -335,15 +376,64 @@ impl ModelValidator {
                 PySet::new(py, [root_field])?
             };
             force_setattr(py, &instance, intern!(py, DUNDER_FIELDS_SET_KEY), &fields_set)?;
-            force_setattr(py, &instance, root_field, output)?;
+            force_setattr(py, &instance, root_field, &output)?;
+            self.set_root_model_private(&instance, &output)?;
         } else {
             let (model_dict, model_extra, val_fields_set) = self.validate_inner_fields(py, input, state)?;
             instance = create_class(self.class.bind(py))?;
 
             let fields_set = existing_fields_set.unwrap_or(&val_fields_set);
-            set_model_attrs(&instance, &model_dict, &model_extra, fields_set)?;
+            let model_private = self.init_private_attributes(py, model_dict.cast::<PyDict>()?)?;
+            set_model_attrs(&instance, &model_dict, &model_extra, &model_private, fields_set)?;
         }
         self.call_post_init(py, instance, input, state.extra())
+    }
+
+    /// Build the value of the `__pydantic_private__` attribute: `None` if the model doesn't define any private
+    /// attribute, else a dictionary of the private attributes having a default value.
+    ///
+    /// Keep in sync with `init_private_attributes()` in `pydantic/_internal/_model_construction.py`.
+    fn init_private_attributes<'py>(
+        &self,
+        py: Python<'py>,
+        model_dict: &Bound<'py, PyDict>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let Some(private_attributes) = &self.private_attributes else {
+            return Ok(py.None().into_bound(py));
+        };
+
+        let model_private = PyDict::new(py);
+        for private_attribute in private_attributes {
+            let kwargs = PyDict::new(py);
+            kwargs.set_item(intern!(py, "call_default_factory"), true)?;
+            if private_attribute.default_factory_takes_validated_data {
+                // The default factory takes the fields and the private attributes set so far:
+                let validated_data = model_dict.copy()?;
+                validated_data.update(model_private.as_mapping())?;
+                kwargs.set_item(intern!(py, "validated_data"), validated_data)?;
+            }
+            let default =
+                private_attribute
+                    .attribute
+                    .bind(py)
+                    .call_method(intern!(py, "get_default"), (), Some(&kwargs))?;
+            if !default.is(&self.undefined) {
+                model_private.set_item(&private_attribute.name, default)?;
+            }
+        }
+        Ok(model_private.into_any())
+    }
+
+    /// Root models only have the `__pydantic_private__` attribute set if they define private attributes.
+    fn set_root_model_private(&self, instance: &Bound<'_, PyAny>, root: &Py<PyAny>) -> PyResult<()> {
+        if self.private_attributes.is_some() {
+            let py = instance.py();
+            let model_dict = PyDict::new(py);
+            model_dict.set_item(root_field_py_str(py), root)?;
+            let model_private = self.init_private_attributes(py, &model_dict)?;
+            force_setattr(py, instance, intern!(py, DUNDER_MODEL_PRIVATE_KEY), &model_private)?;
+        }
+        Ok(())
     }
 
     fn call_post_init<'py>(
@@ -387,12 +477,13 @@ fn set_model_attrs(
     instance: &Bound<'_, PyAny>,
     model_dict: &Bound<'_, PyAny>,
     model_extra: &Bound<'_, PyAny>,
+    model_private: &Bound<'_, PyAny>,
     fields_set: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
     let py = instance.py();
     force_setattr(py, instance, intern!(py, DUNDER_DICT), model_dict)?;
     force_setattr(py, instance, intern!(py, DUNDER_MODEL_EXTRA_KEY), model_extra)?;
-    force_setattr(py, instance, intern!(py, DUNDER_MODEL_PRIVATE_KEY), py.None())?;
+    force_setattr(py, instance, intern!(py, DUNDER_MODEL_PRIVATE_KEY), model_private)?;
     force_setattr(py, instance, intern!(py, DUNDER_FIELDS_SET_KEY), fields_set)?;
     Ok(())
 }
