@@ -75,6 +75,7 @@ pub(crate) mod url;
 mod uuid;
 mod validation_state;
 mod with_default;
+mod zoneinfo;
 
 pub use self::validation_state::{Exactness, ValidationState};
 pub use with_default::DefaultType;
@@ -670,6 +671,8 @@ fn build_validator_inner(
         url::MultiHostUrlValidator,
         // uuid types
         uuid::UuidValidator,
+        // zoneinfo
+        zoneinfo::ZoneInfoValidator,
         // recursive (self-referencing) models
         definitions::DefinitionRefValidator,
         definitions::DefinitionsValidatorBuilder,
@@ -849,6 +852,8 @@ pub enum CombinedValidator {
     MultiHostUrl(Box<url::MultiHostUrlValidator>),
     // uuid types
     Uuid(uuid::UuidValidator),
+    // zoneinfo
+    ZoneInfo(zoneinfo::ZoneInfoValidator),
     // reference to definition, useful for recursive (self-referencing) models
     DefinitionRef(definitions::DefinitionRefValidator),
     // input dependent

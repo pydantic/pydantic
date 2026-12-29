@@ -431,7 +431,7 @@ class GenerateSchema:
         pathlib.PurePosixPath: lambda self, obj: self._path_schema(obj, Any),
         pathlib.PureWindowsPath: lambda self, obj: self._path_schema(obj, Any),
         re.Pattern: lambda self, obj: self._pattern_schema(obj),
-        ZoneInfo: lambda self, obj: self._zoneinfo_schema(),
+        ZoneInfo: _copy_schema_handler(core_schema.zoneinfo_schema()),
     }
 
     _generic_handlers: ClassVar[dict[Any, Callable[[GenerateSchema, Any], core_schema.CoreSchema]]] = {
@@ -1749,17 +1749,6 @@ class GenerateSchema:
             core_schema.is_instance_schema(type),
             custom_error_type='is_type',
             custom_error_message='Input should be a type',
-        )
-
-    def _zoneinfo_schema(self) -> core_schema.CoreSchema:
-        """Generate schema for a zone_info.ZoneInfo object"""
-        from ._validators import validate_str_is_valid_iana_tz
-
-        metadata = {'pydantic_js_functions': [lambda _1, _2: {'type': 'string', 'format': 'zoneinfo'}]}
-        return core_schema.no_info_plain_validator_function(
-            validate_str_is_valid_iana_tz,
-            serialization=core_schema.to_string_ser_schema(),
-            metadata=metadata,
         )
 
     def _union_is_subclass_schema(self, union_type: Any) -> core_schema.CoreSchema:

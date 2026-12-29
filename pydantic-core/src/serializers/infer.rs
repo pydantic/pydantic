@@ -216,6 +216,9 @@ pub(crate) fn infer_to_python_known<'py>(
                 let uuid = super::type_serializers::uuid::uuid_to_string(value)?;
                 uuid.into_py_any(py)?
             }
+            ObType::ZoneInfo => super::type_serializers::zoneinfo::zoneinfo_key(value)?
+                .into_any()
+                .unbind(),
             ObType::PydanticSerializable => serialize_pydantic_serializable(value, state, serialize_to_python(py))?,
             ObType::Dataclass => infer_serialize_dataclass(value, state, serialize_to_python(py))?,
             ObType::Enum => {
@@ -530,6 +533,10 @@ fn infer_serialize_known_unguarded<'py, S: Serializer>(
             let uuid = super::type_serializers::uuid::uuid_to_string(value).map_err(py_err_se_err)?;
             serializer.serialize_str(&uuid)
         }
+        ObType::ZoneInfo => {
+            let key = super::type_serializers::zoneinfo::zoneinfo_key(value).map_err(py_err_se_err)?;
+            serializer.serialize_str(key.to_str().map_err(py_err_se_err)?)
+        }
         ObType::Enum => {
             let v = value.getattr(intern!(value.py(), "value")).map_err(py_err_se_err)?;
             infer_serialize(&v, serializer, state)
@@ -639,6 +646,10 @@ pub(crate) fn infer_json_key_known<'a, 'py>(
         ObType::Uuid => {
             let uuid = super::type_serializers::uuid::uuid_to_string(key)?;
             Ok(Cow::Owned(uuid))
+        }
+        ObType::ZoneInfo => {
+            let zoneinfo_key = super::type_serializers::zoneinfo::zoneinfo_key(key)?;
+            Ok(Cow::Owned(zoneinfo_key.to_str()?.to_owned()))
         }
         ObType::Timedelta => {
             let either_delta = EitherTimedelta::try_from(key)?;
