@@ -2579,6 +2579,36 @@ def test_dataclass_slots_validate_assignment():
         m.a = 'not_an_int'
 
 
+def test_dataclass_slots_class_used_as_instance() -> None:
+    """Attributes must not be set on a class when it is used in place of an instance."""
+
+    @pydantic.dataclasses.dataclass(slots=True)
+    class Model:
+        x: int
+
+    class NewReturnsClass(Model):
+        __slots__ = ()
+
+        def __new__(cls, *args, **kwargs):
+            return cls
+
+    x_descriptor = Model.__dict__['x']
+
+    def check(err: TypeError) -> bool:
+        return str(err) == "can't apply this __setattr__ to type object"
+
+    with pytest.raises(TypeError, check=check):
+        Model.__init__(Model, x=1)
+
+    with pytest.raises(TypeError, check=check):
+        Model.__pydantic_validator__.validate_assignment(Model, 'x', 1)
+
+    with pytest.raises(TypeError, check=check):
+        TypeAdapter(NewReturnsClass).validate_python({'x': 1})
+
+    assert Model.__dict__['x'] is x_descriptor
+
+
 @pytest.mark.parametrize(
     'dataclass_decorator',
     [

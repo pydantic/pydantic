@@ -402,6 +402,12 @@ where
     N: IntoPyObject<'py>,
     V: IntoPyObject<'py>,
 {
+    // `PyObject_GenericSetAttr()` must not be called on a class: it would replace the value in the class `__dict__`
+    // without calling `PyType_Modified()`, and the type attribute cache would keep a pointer to the freed value.
+    // Raise the same error as `object.__setattr__()`.
+    if obj.is_instance_of::<PyType>() {
+        return py_err!(PyTypeError; "can't apply this __setattr__ to {} object", obj.get_type().name()?);
+    }
     let attr_name = attr_name.into_pyobject_or_pyerr(py)?;
     let value = value.into_pyobject_or_pyerr(py)?;
     unsafe {
