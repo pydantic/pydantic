@@ -37,6 +37,7 @@ from typing_extensions import TypeAliasType, TypedDict, Unpack, deprecated
 
 import pydantic
 from pydantic import (
+    MISSING,
     AfterValidator,
     AllowInfNan,
     BaseModel,
@@ -6521,6 +6522,51 @@ def test_json_schema_serialization_defaults_required_typed_dict() -> None:
 
     assert TypeAdapter(TD).json_schema(mode='serialization')['required'] == ['a', 'c']
     assert TypeAdapter(PartialTD).json_schema(mode='serialization')['required'] == ['b', 'c']
+
+
+def test_json_schema_serialization_missing_sentinel_not_required() -> None:
+    """https://github.com/pydantic/pydantic/issues/14710"""
+
+    class Model(BaseModel):
+        model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+        id: int = 1
+        name: str | MISSING = MISSING
+        nickname: str | None | MISSING = MISSING
+
+        @computed_field
+        @property
+        def badge(self) -> str | MISSING:
+            return MISSING
+
+        @computed_field
+        @property
+        def label(self) -> str:
+            return 'label'
+
+    assert Model().model_dump_json() == '{"id":1,"label":"label"}'
+    assert Model.model_json_schema(mode='serialization')['required'] == ['id', 'label']
+
+    class PartialPayload(BaseModel):
+        id: int
+        name: str | MISSING
+
+    assert PartialPayload(id=1, name=MISSING).model_dump_json() == '{"id":1}'
+    assert PartialPayload.model_json_schema(mode='validation')['required'] == ['id', 'name']
+    assert PartialPayload.model_json_schema(mode='serialization')['required'] == ['id']
+
+    class TD(TypedDict):
+        id: int
+        name: str | MISSING
+
+    assert TypeAdapter(TD).json_schema(mode='serialization')['required'] == ['id']
+
+    @dataclass(config=ConfigDict(json_schema_serialization_defaults_required=True))
+    class DC:
+        id: int = 1
+        name: str | MISSING = MISSING
+
+    assert TypeAdapter(DC).json_schema(mode='serialization')['required'] == ['id']
 
 
 def test_json_schema_mode_override():

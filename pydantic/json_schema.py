@@ -1675,7 +1675,13 @@ class GenerateJsonSchema:
         computed_fields: list[ComputedField],
     ) -> list[tuple[str, bool, core_schema.ComputedField]]:
         return [
-            (field['property_name'], field.get('serialization_exclude_if') is None, field) for field in computed_fields
+            (
+                field['property_name'],
+                field.get('serialization_exclude_if') is None
+                and not _is_missing_sentinel_schema(field['return_schema']),
+                field,
+            )
+            for field in computed_fields
         ]
 
     def _named_required_fields_schema(
@@ -1959,6 +1965,9 @@ class GenerateJsonSchema:
 
         if self.mode == 'serialization':
             has_exclude_if = field.get('serialization_exclude_if') is not None
+            # A field holding `MISSING` is omitted from the serialized output:
+            if _is_missing_sentinel_schema(field['schema']):
+                return False
             if self._config.json_schema_serialization_defaults_required:
                 # A `TypedDict` key can be not required and without a default, in which case
                 # it may be absent from the serialized output:
@@ -3307,20 +3316,35 @@ def _get_ser_schema_for_default_value(schema: CoreSchema) -> core_schema.PlainSe
         return _get_ser_schema_for_default_value(schema['schema'])
 
 
+def _unwrap_schema(schema: CoreSchemaOrField) -> CoreSchemaOrField:
+    """Unwrap schemas that are transparent when generating the JSON Schema.
+
+    Handles default, validator function, chain, lax-or-strict and JSON-or-Python schemas. For the latter
+    three, the same inner schema as the one used to generate the serialization JSON Schema is checked
+    (see the corresponding `GenerateJsonSchema` methods).
+    """
+    if schema['type'] == 'default' or _core_utils.is_function_with_inner_schema(schema):
+        return _unwrap_schema(schema['schema'])
+    if schema['type'] == 'chain':
+        return _unwrap_schema(schema['steps'][-1])
+    if schema['type'] == 'lax-or-strict':
+        # See TODO in `GenerateJsonSchema.lax_or_strict_schema()`:
+        return _unwrap_schema(schema['strict_schema'] if schema.get('strict', False) else schema['lax_schema'])
+    if schema['type'] == 'json-or-python':
+        return _unwrap_schema(schema['json_schema'])
+    return schema
+
+
 def _is_nullable_schema(schema: CoreSchemaOrField) -> bool:
     """Whether the schema is a `'nullable'` schema, possibly wrapped in default, validator function, chain,
     lax-or-strict and JSON-or-Python schemas.
-
-    For the latter three, the same inner schema as the one used to generate the serialization JSON Schema
-    is checked (see the corresponding `GenerateJsonSchema` methods).
     """
-    if schema['type'] == 'default' or _core_utils.is_function_with_inner_schema(schema):
-        return _is_nullable_schema(schema['schema'])
-    if schema['type'] == 'chain':
-        return _is_nullable_schema(schema['steps'][-1])
-    if schema['type'] == 'lax-or-strict':
-        # See TODO in `GenerateJsonSchema.lax_or_strict_schema()`:
-        return _is_nullable_schema(schema['strict_schema'] if schema.get('strict', False) else schema['lax_schema'])
-    if schema['type'] == 'json-or-python':
-        return _is_nullable_schema(schema['json_schema'])
-    return schema['type'] == 'nullable'
+    return _unwrap_schema(schema)['type'] == 'nullable'
+
+
+def _is_missing_sentinel_schema(schema: CoreSchemaOrField) -> bool:
+    """Whether the schema allows the `MISSING` sentinel, which is omitted during serialization.
+
+    The schema may be wrapped in default, validator function, chain, lax-or-strict and JSON-or-Python schemas.
+    """
+    return _unwrap_schema(schema)['type'] == 'missing-sentinel'
