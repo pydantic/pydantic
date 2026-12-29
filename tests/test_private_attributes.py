@@ -5,7 +5,7 @@ from typing import Annotated, Any, ClassVar, Generic, TypeVar
 import pytest
 from pydantic_core import PydanticUndefined
 
-from pydantic import BaseModel, ConfigDict, PrivateAttr, PydanticUserError, ValidationError, computed_field
+from pydantic import BaseModel, ConfigDict, PrivateAttr, PydanticUserError, TypeAdapter, ValidationError, computed_field
 from pydantic.fields import ModelPrivateAttr
 
 
@@ -709,3 +709,9 @@ def test_private_attribute_factory_error_is_not_a_validation_error() -> None:
 
     with pytest.raises(ValueError, match='factory error', check=lambda e: not isinstance(e, ValidationError)):
         Model.model_construct()
+
+    # The error isn't collected as a union member error either:
+    ta = TypeAdapter(Model | int)
+
+    with pytest.raises(ValueError, match='factory error', check=lambda e: not isinstance(e, ValidationError)):
+        ta.validate_python({})
