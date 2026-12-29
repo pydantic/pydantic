@@ -119,6 +119,13 @@ __all__ = (
 T = TypeVar('T')
 
 
+class _PydanticGeneralMetadata(_fields.PydanticMetadata, BaseMetadata):
+    """Pydantic general metadata like `max_digits`."""
+
+    def __init__(self, **metadata: Any) -> None:
+        self.__dict__ = metadata
+
+
 @_dataclasses.dataclass
 class Strict(_fields.PydanticMetadata, BaseMetadata):
     """!!! abstract "Usage Documentation"
@@ -747,7 +754,7 @@ class StringConstraints(annotated_types.GroupedMetadata):
             or self.to_upper is not None
             or self.ascii_only is not None
         ):
-            yield _fields.pydantic_general_metadata(
+            yield _PydanticGeneralMetadata(
                 strip_whitespace=self.strip_whitespace,
                 to_upper=self.to_upper,
                 to_lower=self.to_lower,
@@ -1139,7 +1146,7 @@ def condecimal(
         Strict(strict) if strict is not None else None,
         annotated_types.Interval(gt=gt, ge=ge, lt=lt, le=le),
         annotated_types.MultipleOf(multiple_of) if multiple_of is not None else None,
-        _fields.pydantic_general_metadata(max_digits=max_digits, decimal_places=decimal_places),
+        _PydanticGeneralMetadata(max_digits=max_digits, decimal_places=decimal_places),
         AllowInfNan(allow_inf_nan) if allow_inf_nan is not None else None,
     ]
 

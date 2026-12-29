@@ -869,7 +869,7 @@ class FieldInfo(_repr.Representation):
                 else:
                     metadata.append(marker(value))
         if general_metadata:
-            metadata.append(_fields.pydantic_general_metadata(**general_metadata))
+            metadata.append(types._PydanticGeneralMetadata(**general_metadata))
         return metadata
 
     @property
