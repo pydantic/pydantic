@@ -5,7 +5,6 @@ from __future__ import annotations as _annotations
 import dataclasses
 import warnings
 from collections.abc import Callable, Mapping
-from functools import cache
 from inspect import Parameter, ismethoddescriptor
 from re import Pattern
 from typing import TYPE_CHECKING, Any, TypeVar, cast
@@ -27,8 +26,6 @@ from ._repr import Representation
 from ._utils import can_be_positional, get_first_not_none, smart_deepcopy
 
 if TYPE_CHECKING:
-    from annotated_types import BaseMetadata
-
     from ..fields import FieldInfo, ModelPrivateAttr
     from ..main import BaseModel
     from ._dataclasses import PydanticDataclass, StandardDataclass
@@ -77,32 +74,6 @@ class ModelNamespaceInfo:
 
     model_config_assigned: bool
     """Whether `model_config` was assigned a value in the namespace."""
-
-
-def pydantic_general_metadata(**metadata: Any) -> BaseMetadata:
-    """Create a new `_PydanticGeneralMetadata` class with the given metadata.
-
-    Args:
-        **metadata: The metadata to add.
-
-    Returns:
-        The new `_PydanticGeneralMetadata` class.
-    """
-    return _general_metadata_cls()(metadata)  # type: ignore
-
-
-@cache
-def _general_metadata_cls() -> type[BaseMetadata]:
-    """Do it this way to avoid importing `annotated_types` at import time."""
-    from annotated_types import BaseMetadata
-
-    class _PydanticGeneralMetadata(PydanticMetadata, BaseMetadata):
-        """Pydantic general metadata like `max_digits`."""
-
-        def __init__(self, metadata: Any):
-            self.__dict__ = metadata
-
-    return _PydanticGeneralMetadata  # type: ignore
 
 
 def _check_protected_namespaces(
