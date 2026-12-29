@@ -1038,3 +1038,169 @@ def test_field_name_preserved_wrap_validator() -> None:
     v.validate_python({'f': 1})
 
     assert field_names == [('val1', 'f'), ('val2', 'f')]
+
+
+def test_function_wrap_mode_python_json_or_python() -> None:
+    """https://github.com/pydantic/pydantic/issues/14701"""
+
+    def wrap(value: Any, handler: core_schema.ValidatorFunctionWrapHandler) -> Any:
+        if isinstance(value, str):
+            return handler({'number': value}, mode='python')
+        return handler(value)
+
+    row_schema = core_schema.typed_dict_schema(
+        {
+            'number': core_schema.typed_dict_field(
+                core_schema.json_or_python_schema(
+                    json_schema=core_schema.int_schema(),
+                    python_schema=core_schema.is_instance_schema(int),
+                )
+            )
+        }
+    )
+    v = SchemaValidator(core_schema.no_info_wrap_validator_function(wrap, row_schema))
+
+    assert v.validate_json('{"number": "7"}') == {'number': 7}
+
+    with pytest.raises(ValidationError) as exc_info:
+        v.validate_python('7')
+    assert exc_info.value.errors(include_url=False)[0]['type'] == 'is_instance_of'
+
+    with pytest.raises(ValidationError) as exc_info:
+        v.validate_json('"7"')
+    assert exc_info.value.errors(include_url=False)[0]['type'] == 'is_instance_of'
+
+
+def test_function_wrap_mode_python_retains_state_and_does_not_mutate_outer_mode() -> None:
+    """https://github.com/pydantic/pydantic/issues/14701"""
+
+    recorded: list[tuple[str, str | None, dict[str, Any] | None, Any]] = []
+
+    def inner_validator(value: Any, info: core_schema.ValidationInfo) -> Any:
+        recorded.append((info.mode, info.field_name, dict(info.data) if info.data is not None else None, info.context))
+        if isinstance(info.context, dict):
+            info.context['inner_mode'] = info.mode
+        return value
+
+    def wrap(value: Any, handler: core_schema.ValidatorFunctionWrapHandler, info: core_schema.ValidationInfo) -> Any:
+        assert info.mode == 'json'
+        try:
+            # First call uses Python mode (fails strict int on str), without mutating outer handler mode.
+            return handler('123', outer_location='python_try', mode='python')
+        except ValidationError as exc:
+            assert exc.errors(include_url=False)[0]['loc'] == ('python_try',)
+            # Second call with default mode=None still runs in JSON mode.
+            return handler(value, mode=None)
+
+    schema = core_schema.typed_dict_schema(
+        {
+            'a': core_schema.typed_dict_field(core_schema.int_schema()),
+            'b': core_schema.typed_dict_field(
+                core_schema.with_info_wrap_validator_function(
+                    wrap,
+                    core_schema.with_info_after_validator_function(
+                        inner_validator,
+                        core_schema.int_schema(strict=True),
+                    ),
+                )
+            ),
+        }
+    )
+    v = SchemaValidator(schema)
+
+    ctx: dict[str, Any] = {'tag': 'req'}
+    assert v.validate_json('{"a": 1, "b": 2}', context=ctx) == {'a': 1, 'b': 2}
+    assert recorded == [('json', 'b', {'a': 1}, {'tag': 'req', 'inner_mode': 'json'})]
+    assert ctx == {'tag': 'req', 'inner_mode': 'json'}
+
+
+def test_function_wrap_mode_python_in_validate_strings_and_definitions() -> None:
+    """https://github.com/pydantic/pydantic/issues/14701"""
+    seen_modes: list[str] = []
+
+    def record_mode(value: Any, info: core_schema.ValidationInfo) -> Any:
+        seen_modes.append(info.mode)
+        return value
+
+    def wrap(value: Any, handler: core_schema.ValidatorFunctionWrapHandler) -> Any:
+        if isinstance(value, str) and value.startswith('py:'):
+            return handler({'val': int(value[3:]), 'child': None}, mode='python')
+        return handler(value)
+
+    node_schema = core_schema.definitions_schema(
+        core_schema.definition_reference_schema('node'),
+        [
+            core_schema.no_info_wrap_validator_function(
+                wrap,
+                core_schema.typed_dict_schema(
+                    {
+                        'val': core_schema.typed_dict_field(
+                            core_schema.with_info_after_validator_function(
+                                record_mode,
+                                core_schema.json_or_python_schema(
+                                    json_schema=core_schema.int_schema(),
+                                    python_schema=core_schema.is_instance_schema(int),
+                                ),
+                            )
+                        ),
+                        'child': core_schema.typed_dict_field(
+                            core_schema.nullable_schema(core_schema.definition_reference_schema('node'))
+                        ),
+                    },
+                ),
+                ref='node',
+            )
+        ],
+    )
+    v = SchemaValidator(node_schema)
+
+    result = v.validate_json('{"val": "1", "child": "py:2"}')
+    assert result == {'val': 1, 'child': {'val': 2, 'child': None}}
+    assert seen_modes == ['json', 'python']
+
+    seen_modes.clear()
+    result_str = v.validate_strings({'val': '1', 'child': 'py:2'})
+    assert result_str == {'val': 1, 'child': {'val': 2, 'child': None}}
+    assert seen_modes == ['string', 'python']
+
+
+def test_function_wrap_mode_python_assignment_and_invalid_mode() -> None:
+    """https://github.com/pydantic/pydantic/issues/14701"""
+
+    class Model:
+        __slots__ = '__dict__', '__pydantic_extra__', '__pydantic_fields_set__', '__pydantic_private__'
+        x: int
+
+        def __init__(self, **kwargs: Any) -> None:
+            self.__dict__.update(kwargs)
+
+    def wrap_model(value: Any, handler: core_schema.ValidatorFunctionWrapHandler) -> Any:
+        return handler(value, mode='python')
+
+    v = SchemaValidator(
+        core_schema.model_schema(
+            Model,
+            core_schema.no_info_wrap_validator_function(
+                wrap_model,
+                core_schema.model_fields_schema({'x': core_schema.model_field(core_schema.int_schema())}),
+            ),
+        )
+    )
+    m = Model()
+    v.validate_python({'x': 1}, self_instance=m)
+    v.validate_assignment(m, 'x', '42')
+    assert m.x == 42
+
+    def bad_mode_str(value: Any, handler: core_schema.ValidatorFunctionWrapHandler) -> Any:
+        return handler(value, mode='json')  # type: ignore[arg-type]
+
+    v_bad = SchemaValidator(core_schema.no_info_wrap_validator_function(bad_mode_str, core_schema.int_schema()))
+    with pytest.raises(ValueError, match="Invalid validation mode: `json`, expected `'python'` or `None`"):
+        v_bad.validate_python(1)
+
+    def bad_mode_type(value: Any, handler: core_schema.ValidatorFunctionWrapHandler) -> Any:
+        return handler(value, mode=123)  # type: ignore[arg-type]
+
+    v_bad_type = SchemaValidator(core_schema.no_info_wrap_validator_function(bad_mode_type, core_schema.int_schema()))
+    with pytest.raises(TypeError):
+        v_bad_type.validate_python(1)

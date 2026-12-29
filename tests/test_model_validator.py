@@ -6,7 +6,10 @@ import pytest
 
 from pydantic import (
     BaseModel,
+    InstanceOf,
+    ModelWrapValidatorHandler,
     PydanticUserError,
+    ValidationError,
     ValidationInfo,
     ValidatorFunctionWrapHandler,
     model_validator,
@@ -159,3 +162,30 @@ def test_after_validator_classmethod(explicit_classmethod: bool, with_info: bool
 
         class Model(BaseModel):
             check = model_validator(mode='after')(classmethod(func) if explicit_classmethod else func)
+
+
+def test_model_validator_wrap_python_mode() -> None:
+    """https://github.com/pydantic/pydantic/issues/14701"""
+
+    class Model(BaseModel, validate_assignment=True):
+        number: InstanceOf[int]
+
+        @model_validator(mode='wrap')
+        @classmethod
+        def parse_record(cls, value: Any, handler: ModelWrapValidatorHandler[Model], info: ValidationInfo) -> Model:
+            if isinstance(value, str):
+                return handler({'number': value}, mode='python')
+            if isinstance(value, Model):
+                return handler(value, mode='python')
+            return handler(value)
+
+    assert Model.model_validate_json('{"number": "7"}') == Model(number=7)
+
+    with pytest.raises(ValidationError, check=lambda e: e.errors()[0]['type'] == 'is_instance_of'):
+        Model.model_validate_json('"7"')
+
+    m = Model(number=1)
+    m.number = 2
+    assert m.number == 2
+    with pytest.raises(ValidationError, check=lambda e: e.errors()[0]['type'] == 'is_instance_of'):
+        m.number = '3'  # type: ignore[assignment]

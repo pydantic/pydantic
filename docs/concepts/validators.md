@@ -319,6 +319,10 @@ In its simplest form, a field validator is a callable taking the value to be val
     as an argument. Internally, this handler will delegate validation of the value to Pydantic. You are free to wrap the call
     to the handler in a [`try..except`][handling exceptions] block, or not call it at all.
 
+    When validating JSON (for example via `model_validate_json()`), you can pass `mode='python'` to the handler
+    (e.g., `handler(replacement, mode='python')`) if your wrap validator constructs a replacement Python value
+    that should be validated using Python-mode rules while retaining the surrounding validation state and context.
+
     [handling exceptions]: https://docs.python.org/3/tutorial/errors.html#handling-exceptions
 
     === "Annotated pattern"

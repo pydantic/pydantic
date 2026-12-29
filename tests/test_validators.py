@@ -23,6 +23,7 @@ from pydantic import (
     ConfigDict,
     Field,
     GetCoreSchemaHandler,
+    InstanceOf,
     PlainSerializer,
     PydanticUserError,
     TypeAdapter,
@@ -2241,3 +2242,202 @@ def test_wrap_validator_forwards_runtime_settings() -> None:
     with pytest.raises(ValidationError, match='Input should be a valid dictionary'):
         Outer.model_validate({'inner': InnerObj()}, context='ctx')
     assert Outer.model_validate({'inner': InnerObj()}, from_attributes=True, context='ctx').inner.a == 1
+
+
+def test_wrap_validator_python_mode_replacement_input() -> None:
+    """https://github.com/pydantic/pydantic/issues/14701"""
+
+    class Row(BaseModel):
+        number: InstanceOf[int]
+
+    def parse(value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+        if isinstance(value, str):
+            return handler({'number': value}, mode='python')
+        return handler(value)
+
+    adapter = TypeAdapter(Annotated[Row, WrapValidator(parse)])
+
+    for call in (lambda: adapter.validate_python('7'), lambda: adapter.validate_json('"7"')):
+        with pytest.raises(ValidationError) as exc_info:
+            call()
+        assert exc_info.value.errors()[0]['type'] == 'is_instance_of'
+
+    # Native JSON structured values still use JSON semantics when mode='python' is not selected:
+    assert adapter.validate_json('{"number": "7"}') == Row(number=7)
+
+    # Mixed collection: JSON object uses JSON semantics while text record uses Python mode:
+    list_adapter = TypeAdapter(list[Annotated[Row, WrapValidator(parse)]])
+
+    def parse_ok(value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+        if isinstance(value, str):
+            return handler({'number': int(value)}, mode='python')
+        return handler(value)
+
+    mixed_adapter = TypeAdapter(list[Annotated[Row, WrapValidator(parse_ok)]])
+    assert mixed_adapter.validate_json('[{"number": "1"}, "2"]') == [Row(number=1), Row(number=2)]
+
+    with pytest.raises(ValidationError) as exc_info:
+        list_adapter.validate_json('[{"number": "1"}, "2"]')
+    assert exc_info.value.errors(include_url=False) == [
+        {
+            'type': 'is_instance_of',
+            'loc': (1, 'number'),
+            'msg': 'Input should be an instance of int',
+            'input': '2',
+            'ctx': {'class': 'int'},
+        }
+    ]
+
+
+def test_wrap_validator_python_mode_preserves_state_overrides_and_locations() -> None:
+    """https://github.com/pydantic/pydantic/issues/14701"""
+    observed: list[tuple[str, str | None, dict[str, Any], Any]] = []
+
+    class Inner(BaseModel):
+        model_config = ConfigDict(validate_by_name=True)
+
+        value: int = Field(alias='val_alias')
+
+        @field_validator('value', mode='after')
+        @classmethod
+        def _record(cls, v: int, info: ValidationInfo) -> int:
+            observed.append((info.mode, info.field_name, dict(info.data), info.context))
+            if isinstance(info.context, dict):
+                info.context['seen_inner'] = True
+            return v
+
+    class Outer(BaseModel):
+        prefix: str
+        inner: Inner
+
+        @field_validator('inner', mode='wrap')
+        @classmethod
+        def _wrap_inner(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Inner:
+            assert info.mode == 'json'
+            assert info.field_name == 'inner'
+            assert info.data == {'prefix': 'ok'}
+            if isinstance(v, str):
+                # Expect key=value record such as "val_alias=42"
+                key, raw_num = v.split('=', 1)
+                return handler({key: int(raw_num)}, mode='python')
+            return handler(v)
+
+    ctx: dict[str, Any] = {'req': 1}
+    m = Outer.model_validate_json('{"prefix": "ok", "inner": "val_alias=42"}', context=ctx)
+    assert m.inner.value == 42
+    assert ctx == {'req': 1, 'seen_inner': True}
+    assert observed == [('python', 'value', {}, {'req': 1, 'seen_inner': True})]
+
+    # Per-call strict/extra/by_alias/by_name overrides are preserved under mode='python':
+    def wrap_strict_str(v: Any, handler: ValidatorFunctionWrapHandler) -> Inner:
+        if isinstance(v, str):
+            return handler({'val_alias': v}, mode='python')
+        return handler(v)
+
+    ta_strict = TypeAdapter(Annotated[Inner, WrapValidator(wrap_strict_str)])
+    assert ta_strict.validate_json('"10"') == Inner(val_alias=10)
+    with pytest.raises(ValidationError, match='Input should be a valid integer'):
+        ta_strict.validate_json('"10"', strict=True)
+
+    # Extra behavior override preserved:
+    class AllowModel(BaseModel):
+        a: int
+
+    def wrap_allow(v: Any, handler: ValidatorFunctionWrapHandler) -> AllowModel:
+        if isinstance(v, str):
+            return handler({'a': int(v), 'extra_k': 'kept'}, mode='python')
+        return handler(v)
+
+    ta_allow = TypeAdapter(Annotated[AllowModel, WrapValidator(wrap_allow)])
+    assert ta_allow.validate_json('"5"', extra='allow').model_extra == {'extra_k': 'kept'}
+    with pytest.raises(ValidationError, match='Extra inputs are not permitted'):
+        ta_allow.validate_json('"5"', extra='forbid')
+
+    # by_alias / by_name overrides preserved:
+    assert ta_strict.validate_json('"10"', by_alias=True, by_name=False).value == 10
+    with pytest.raises(ValidationError, match='Field required'):
+        ta_strict.validate_json('"10"', by_alias=False, by_name=True)
+
+    # Error location composition with outer_location + field name:
+    class BadRow(BaseModel):
+        number: InstanceOf[int]
+
+    class Wrapper(BaseModel):
+        row: BadRow
+
+        @field_validator('row', mode='wrap')
+        @classmethod
+        def _wrap_row(cls, v: Any, handler: ValidatorFunctionWrapHandler) -> BadRow:
+            if isinstance(v, str):
+                return handler({'number': v}, 'parsed', mode='python')
+            return handler(v)
+
+    with pytest.raises(ValidationError) as exc_info:
+        Wrapper.model_validate_json('{"row": "7"}')
+    assert exc_info.value.errors()[0]['loc'] == ('row', 'parsed', 'number')
+    assert exc_info.value.errors()[0]['type'] == 'is_instance_of'
+
+
+def test_wrap_validator_python_mode_union_scoring() -> None:
+    """https://github.com/pydantic/pydantic/issues/14701"""
+
+    class ExactIntBox(BaseModel):
+        x: InstanceOf[int]
+
+    class CoercedIntBox(BaseModel):
+        x: int
+
+    def parse_exact(v: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+        if isinstance(v, str):
+            return handler({'x': int(v)}, mode='python')
+        return handler(v)
+
+    def parse_lax(v: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+        if isinstance(v, str):
+            return handler({'x': v}, mode='python')
+        return handler(v)
+
+    ta = TypeAdapter(
+        Annotated[CoercedIntBox, WrapValidator(parse_lax)] | Annotated[ExactIntBox, WrapValidator(parse_exact)]
+    )
+    # In Python mode, ExactIntBox receives an int (InstanceOf[int] -> Exact), while
+    # CoercedIntBox receives a str (int_schema -> Lax), so ExactIntBox wins:
+    assert isinstance(ta.validate_json('"7"'), ExactIntBox)
+
+
+def test_wrap_validator_python_mode_strict_enum_and_from_attributes() -> None:
+    """https://github.com/pydantic/pydantic/issues/14701"""
+
+    class Color(StrEnum):
+        RED = 'red'
+
+    class Palette(BaseModel, strict=True):
+        color: Color
+
+    def parse_palette(v: Any, handler: ValidatorFunctionWrapHandler) -> Palette:
+        if isinstance(v, str):
+            return handler({'color': v}, mode='python')
+        return handler(v)
+
+    ta = TypeAdapter(Annotated[Palette, WrapValidator(parse_palette)])
+    # Native JSON object works in strict mode for StrEnum:
+    assert ta.validate_json('{"color": "red"}') == Palette(color=Color.RED)
+    # Python-mode replacement rejects raw str when strict=True:
+    with pytest.raises(ValidationError) as exc_info:
+        ta.validate_json('"red"')
+    assert exc_info.value.errors()[0]['type'] == 'is_instance_of'
+
+    # from_attributes=True is preserved on replacement object:
+    class Obj:
+        color = Color.RED
+
+    def parse_obj(v: Any, handler: ValidatorFunctionWrapHandler) -> Palette:
+        if isinstance(v, str):
+            return handler(Obj(), mode='python')
+        return handler(v)
+
+    class AttrPalette(BaseModel, strict=True, from_attributes=True):
+        color: Color
+
+    ta_attr = TypeAdapter(Annotated[AttrPalette, WrapValidator(parse_obj)])
+    assert ta_attr.validate_json('"red"') == AttrPalette(color=Color.RED)

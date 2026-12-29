@@ -88,6 +88,8 @@ class WrapModelValidator(BaseModel):
     def valid_info(cls, value: Any, handler: ModelWrapValidatorHandler[Self], info: ValidationInfo) -> Self:
         rv = handler(value, 1)
         assert_type(rv, Self)
+        rv2 = handler(value, mode='python')
+        assert_type(rv2, Self)
         return rv
 
 
@@ -178,7 +180,8 @@ class WrapFieldValidator(BaseModel):
 
     @field_validator('foo', mode='wrap', json_schema_input_type=int)  # `json_schema_input_type` allowed here.
     @classmethod
-    def valid_with_info(cls, value: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo[int]) -> Any: ...
+    def valid_with_info(cls, value: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo[int]) -> Any:
+        return handler(value, 'loc', mode='python')
 
 
 class PlainModelSerializer(BaseModel):

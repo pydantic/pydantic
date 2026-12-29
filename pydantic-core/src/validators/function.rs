@@ -383,6 +383,16 @@ impl Validator for FunctionWrapValidator {
     }
 }
 
+fn parse_wrap_mode(mode: Option<&str>) -> PyResult<Option<InputType>> {
+    match mode {
+        None => Ok(None),
+        Some("python") => Ok(Some(InputType::Python)),
+        Some(other) => Err(PyValueError::new_err(format!(
+            "Invalid validation mode: `{other}`, expected `'python'` or `None`"
+        ))),
+    }
+}
+
 #[pyclass(module = "pydantic_core._pydantic_core")]
 #[derive(Debug)]
 struct ValidatorCallable {
@@ -391,15 +401,17 @@ struct ValidatorCallable {
 
 #[pymethods]
 impl ValidatorCallable {
-    #[pyo3(signature = (input_value, outer_location=None))]
+    #[pyo3(signature = (input_value, outer_location=None, *, mode=None))]
     fn __call__(
         &mut self,
         py: Python,
         input_value: &Bound<'_, PyAny>,
         outer_location: Option<&Bound<'_, PyAny>>,
+        mode: Option<&str>,
     ) -> PyResult<Py<PyAny>> {
         let outer_location = outer_location.map(Into::into);
-        self.validator.validate(py, input_value, outer_location)
+        let mode = parse_wrap_mode(mode)?;
+        self.validator.validate(py, input_value, outer_location, mode)
     }
 
     fn __repr__(&self) -> String {
@@ -425,20 +437,23 @@ struct AssignmentValidatorCallable {
 
 #[pymethods]
 impl AssignmentValidatorCallable {
-    #[pyo3(signature = (input_value, outer_location=None))]
+    #[pyo3(signature = (input_value, outer_location=None, *, mode=None))]
     fn __call__(
         &mut self,
         py: Python,
         input_value: &Bound<'_, PyAny>,
         outer_location: Option<&Bound<'_, PyAny>>,
+        mode: Option<&str>,
     ) -> PyResult<Py<PyAny>> {
         let outer_location = outer_location.map(Into::into);
+        let mode = parse_wrap_mode(mode)?;
         self.validator.validate_assignment(
             py,
             input_value,
             &self.updated_field_name,
             self.updated_field_value.bind(py),
             outer_location,
+            mode,
         )
     }
 

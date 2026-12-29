@@ -525,6 +525,8 @@ class ModelWrapValidatorHandler(core_schema.ValidatorFunctionWrapHandler, Protoc
         value: Any,
         outer_location: str | int | None = None,
         /,
+        *,
+        mode: Literal['python'] | None = None,
     ) -> _ModelTypeCo:  # pragma: no cover
         ...
 

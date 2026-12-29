@@ -151,7 +151,7 @@ impl ValidatorIterator {
                         }
                         match validator {
                             Some(validator) => validator
-                                .validate(py, next.borrow_input(), Some(index.into()))
+                                .validate(py, next.borrow_input(), Some(index.into()), None)
                                 .map(Some),
                             None => Ok(Some(next.into_py_any(py)?)),
                         }
@@ -282,9 +282,10 @@ impl InternalValidator {
         field_name: &PyBackedStr,
         field_value: &Bound<'py, PyAny>,
         outer_location: Option<LocItem>,
+        input_type: Option<InputType>,
     ) -> PyResult<Py<PyAny>> {
         let extra = Extra {
-            input_type: self.validation_mode,
+            input_type: input_type.unwrap_or(self.validation_mode),
             strict: self.strict,
             extra_behavior: self.extra_behavior,
             from_attributes: self.from_attributes,
@@ -325,9 +326,10 @@ impl InternalValidator {
         py: Python<'py>,
         input: &(impl Input<'py> + ?Sized),
         outer_location: Option<LocItem>,
+        input_type: Option<InputType>,
     ) -> PyResult<Py<PyAny>> {
         let extra = Extra {
-            input_type: self.validation_mode,
+            input_type: input_type.unwrap_or(self.validation_mode),
             strict: self.strict,
             extra_behavior: self.extra_behavior,
             from_attributes: self.from_attributes,
