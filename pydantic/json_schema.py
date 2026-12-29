@@ -1257,8 +1257,12 @@ class GenerateJsonSchema:
             (keys_schema.get('type') == 'string' and len(keys_schema) > 1)
             # If this is a definition reference schema, it most likely has constraints:
             or '$ref' in keys_schema
+            # patternProperties alone does not reject non-matching keys:
+            or keys_pattern is not None
         ):
             keys_schema.pop('type', None)
+            if keys_pattern is not None:
+                keys_schema['pattern'] = keys_pattern
             json_schema['propertyNames'] = keys_schema
 
         self.update_with_validations(json_schema, schema, self.ValidationsMapping.object)
@@ -2346,17 +2350,6 @@ class GenerateJsonSchema:
             The generated JSON schema.
         """
         return {'type': 'string', 'format': 'uuid'}
-
-    def zoneinfo_schema(self, schema: core_schema.ZoneInfoSchema) -> JsonSchemaValue:
-        """Generates a JSON schema that matches a [`ZoneInfo`][zoneinfo.ZoneInfo] instance.
-
-        Args:
-            schema: The core schema.
-
-        Returns:
-            The generated JSON schema.
-        """
-        return {'type': 'string', 'format': 'zoneinfo'}
 
     def definitions_schema(self, schema: core_schema.DefinitionsSchema) -> JsonSchemaValue:
         """Generates a JSON schema that matches a schema that defines a JSON object with definitions.
