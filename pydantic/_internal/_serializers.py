@@ -4,8 +4,9 @@ import collections
 import collections.abc
 import typing
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from pydantic_core import PydanticOmit, core_schema
+from pydantic_core import PydanticOmit, PydanticSerializationError, core_schema
 
 from ._typing_extra import is_namedtuple
 
@@ -57,3 +58,9 @@ def serialize_sequence_via_list(
     else:
         # named tuple: if some items were excluded, it can't be re-created
         return value_type(*items) if len(items) == len(v) else tuple(items)
+
+
+def serialize_zoneinfo(value: ZoneInfo, /) -> str:
+    if value.key is None:
+        raise PydanticSerializationError('Unable to serialize a `ZoneInfo` instance without a key')
+    return value.key

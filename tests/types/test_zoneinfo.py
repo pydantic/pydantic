@@ -1,7 +1,10 @@
+import struct
 from datetime import UTC, timezone
+from io import BytesIO
 from zoneinfo import ZoneInfo
 
 import pytest
+from pydantic_core import PydanticSerializationError
 
 from pydantic import ConfigDict, TypeAdapter, ValidationError
 
@@ -23,6 +26,28 @@ def test_zoneinfo_serialization() -> None:
     ta = TypeAdapter(ZoneInfo)
 
     assert ta.dump_json(ZoneInfo('America/Los_Angeles')) == b'"America/Los_Angeles"'
+
+
+def test_zoneinfo_without_key_serialization() -> None:
+    """https://github.com/pydantic/pydantic/issues/14709"""
+    ta = TypeAdapter(ZoneInfo)
+    tzif_data = b'TZif' + bytes(16) + struct.pack('>6l', 0, 0, 0, 0, 1, 4) + struct.pack('>lBB', 0, 0, 0) + b'UTC\x00'
+    tz = ZoneInfo.from_file(BytesIO(tzif_data))
+
+    assert tz.key is None
+    assert ta.dump_python(tz) is tz
+
+    with pytest.raises(
+        PydanticSerializationError,
+        check=lambda err: str(err) == 'Unable to serialize a `ZoneInfo` instance without a key',
+    ):
+        ta.dump_python(tz, mode='json')
+
+    with pytest.raises(
+        PydanticSerializationError,
+        check=lambda err: str(err).endswith('Unable to serialize a `ZoneInfo` instance without a key'),
+    ):
+        ta.dump_json(tz)
 
 
 def test_zoneinfo_parsing_fails_for_invalid_iana_tz_strs() -> None:
