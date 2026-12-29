@@ -239,7 +239,7 @@ class ModelMetaclass(ABCMeta):
                 )
 
             if config_wrapper.frozen and '__hash__' not in namespace:
-                set_default_hash_func(cls, bases)
+                set_default_hash_func(cls)
 
             # using super(cls, cls) on the next line ensures we only call the parent class's __pydantic_init_subclass__
             # I believe the `type: ignore` is only necessary because mypy doesn't realize that this code branch is
@@ -448,8 +448,9 @@ def inspect_namespace(
     )
 
 
-def set_default_hash_func(cls: type[BaseModel], bases: tuple[type[Any], ...]) -> None:
-    base_hash_func = get_attribute_from_bases(bases, '__hash__')
+def set_default_hash_func(cls: type[BaseModel]) -> None:
+    # The `__hash__` implementation `cls` inherits from its bases:
+    base_hash_func = super(cls, cls).__hash__
     new_hash_func = make_hash_func(cls)
     if base_hash_func in {None, object.__hash__} or getattr(base_hash_func, '__code__', None) == new_hash_func.__code__:
         # If `__hash__` is some default, we generate a hash function.
