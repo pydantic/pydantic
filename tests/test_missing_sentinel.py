@@ -291,12 +291,14 @@ def test_missing_sentinel_json_schema_serialization_not_required(container_class
         a: int
         b: int | MISSING
         c: Annotated[int | MISSING, AfterValidator(lambda v: v)]
-        d: list[int | MISSING]
+        d: Annotated[int | MISSING, AfterValidator(lambda v: v)] | None
+        e: Annotated[int | MISSING, AfterValidator(lambda v: v)] | str
+        f: list[int | MISSING]
 
     ta = TypeAdapter(Container)
 
-    assert ta.json_schema(mode='validation')['required'] == ['a', 'b', 'c', 'd']
-    assert ta.json_schema(mode='serialization')['required'] == ['a', 'd']
+    assert ta.json_schema(mode='validation')['required'] == ['a', 'b', 'c', 'd', 'e', 'f']
+    assert ta.json_schema(mode='serialization')['required'] == ['a', 'f']
 
 
 def test_missing_sentinel_json_schema_serialization_defaults_required() -> None:

@@ -3338,6 +3338,11 @@ def _allows_missing_sentinel(schema: CoreSchema) -> bool:
 
     Such fields may be omitted from the serialized output.
     """
-    while schema['type'] == 'default' or _core_utils.is_function_with_inner_schema(schema):
+    while schema['type'] in {'default', 'nullable', 'definitions'} or _core_utils.is_function_with_inner_schema(schema):
         schema = schema['schema']  # type: ignore[typeddict-item]
+    if schema['type'] == 'union':
+        return any(
+            _allows_missing_sentinel(choice[0] if isinstance(choice, tuple) else choice)
+            for choice in cast('core_schema.UnionSchema', schema)['choices']
+        )
     return schema['type'] == 'missing-sentinel'
