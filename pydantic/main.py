@@ -999,7 +999,9 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
             else:
                 args = tuple(_generics.replace_types(arg, typevars_map) for arg in parent_args)
 
-            origin = cls.__pydantic_generic_metadata__['origin'] or cls
+            origin = cls.__pydantic_generic_metadata__['origin']
+            if origin is None:
+                origin = cls
             model_name = origin.model_parametrized_name(args)
             params = tuple(
                 dict.fromkeys(_generics.iter_contained_typevars(typevars_map.values()))
@@ -1234,8 +1236,12 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
                 # When comparing instances of generic types for equality, as long as all field values are equal,
                 # only require their generic origin types to be equal, rather than exact type equality.
                 # This prevents headaches like MyGeneric(x=1) != MyGeneric[Any](x=1).
-                self_type = self.__pydantic_generic_metadata__['origin'] or self.__class__
-                other_type = other.__pydantic_generic_metadata__['origin'] or other.__class__
+                self_type = self.__pydantic_generic_metadata__['origin']
+                if self_type is None:
+                    self_type = self.__class__
+                other_type = other.__pydantic_generic_metadata__['origin']
+                if other_type is None:
+                    other_type = other.__class__
 
                 # Perform common checks first
                 if not (
