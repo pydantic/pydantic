@@ -1,3 +1,7 @@
+---
+description: "What to know about property-based testing with Hypothesis and Pydantic V2: the built-in plugin was removed, and where to follow its possible return."
+---
+
 [Hypothesis](https://hypothesis.readthedocs.io/) is the Python library for
 [property-based testing](https://increment.com/testing/in-praise-of-property-based-testing/).
 Hypothesis can infer how to construct type-annotated classes, and supports builtin types,

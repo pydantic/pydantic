@@ -1,3 +1,7 @@
+---
+description: "Generate Pydantic models from OpenAPI, JSON Schema, GraphQL, or sample JSON, YAML, and CSV data with the datamodel-code-generator command-line tool."
+---
+
 # Code Generation with datamodel-code-generator
 
 The [datamodel-code-generator](https://github.com/koxudaxi/datamodel-code-generator/) project is a library and command-line utility to generate pydantic models from just about any data source, including:

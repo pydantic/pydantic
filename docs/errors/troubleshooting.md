@@ -1,3 +1,7 @@
+---
+description: "Find the cause of a Pydantic ValidationError in production: record failed validations with Pydantic Logfire and see the input and trace behind each."
+---
+
 # Troubleshooting Validation Errors with Logfire
 
 When a [`ValidationError`][pydantic_core.ValidationError] is raised, the message tells you *what* went

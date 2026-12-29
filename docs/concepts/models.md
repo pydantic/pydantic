@@ -1,3 +1,7 @@
+---
+description: "Define Pydantic models by subclassing BaseModel with annotated fields, then validate untrusted data, serialize it, and generate JSON Schema from one class."
+---
+
 ??? api "API Documentation"
     [`pydantic.main.BaseModel`][pydantic.main.BaseModel]<br>
 

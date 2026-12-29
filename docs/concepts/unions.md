@@ -1,3 +1,7 @@
+---
+description: "How Pydantic validates unions: left to right mode, smart mode, and discriminated unions, how to choose one, and how to read union validation errors."
+---
+
 Unions are fundamentally different to all other types Pydantic validates - instead of requiring all fields/items/values to be valid, unions require only one member to be valid.
 
 This leads to some nuance around how to validate unions:

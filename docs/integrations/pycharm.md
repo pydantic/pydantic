@@ -1,3 +1,7 @@
+---
+description: "Use the Pydantic plugin for PyCharm to get autocompletion, inspection, and type checking for BaseModel, and to update calls when you rename fields."
+---
+
 While pydantic will work well with any IDE out of the box, a
 [PyCharm plugin](https://plugins.jetbrains.com/plugin/12861-pydantic)
 offering improved pydantic integration is available on the JetBrains Plugins Repository for PyCharm.

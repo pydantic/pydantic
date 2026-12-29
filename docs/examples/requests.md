@@ -1,3 +1,7 @@
+---
+description: "Validate HTTP API responses in Python with Pydantic: fetch JSON with httpx and check it against a model, or a list of models using TypeAdapter."
+---
+
 Pydantic models are a great way to validate and serialize data for requests and responses.
 Pydantic is instrumental in many web frameworks and libraries, such as FastAPI, Django, Flask, and HTTPX.
 

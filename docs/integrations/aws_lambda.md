@@ -1,3 +1,7 @@
+---
+description: "Install and run Pydantic in AWS Lambda functions: package pydantic-core for the right platform, fix missing-module errors, and validate the event data."
+---
+
 `pydantic` integrates well with AWS Lambda functions. In this guide, we'll discuss how to set up `pydantic` for an AWS Lambda function.
 
 ## Installing Python libraries for AWS Lambda functions

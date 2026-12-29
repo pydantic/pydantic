@@ -1,3 +1,7 @@
+---
+description: "Add Pydantic validation to standard Python dataclasses, configure them, use them inside models, and see how they differ from BaseModel."
+---
+
 ??? api "API Documentation"
     [`@pydantic.dataclasses.dataclass`][pydantic.dataclasses.dataclass]<br>
 

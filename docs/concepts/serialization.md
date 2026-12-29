@@ -1,3 +1,7 @@
+---
+description: "Turn Pydantic models into dicts or JSON with model_dump and model_dump_json, add custom serializers, include or exclude fields, and handle subclasses."
+---
+
 Beyond accessing model attributes directly via their field names (e.g. `model.foobar`), models can be converted, dumped,
 serialized, and exported in a number of ways. Serialization can be customized for the whole model, or on a per-field
 or per-type basis.

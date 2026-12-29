@@ -1,3 +1,7 @@
+---
+description: "Meet the people behind Pydantic: its maintainers, the community experts who answer the most questions, and the top contributors and reviewers."
+---
+
 # Pydantic People
 
 Pydantic has an amazing community of contributors, reviewers, and experts that help propel the project forward.

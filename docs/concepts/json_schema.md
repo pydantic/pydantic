@@ -1,3 +1,7 @@
+---
+description: "Generate JSON Schema from Pydantic models and other types, compatible with Draft 2020-12 and OpenAPI 3.1, and customize it per field or per model."
+---
+
 ??? api "API Documentation"
     [`pydantic.json_schema`][pydantic.json_schema]<br>
 

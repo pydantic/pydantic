@@ -1,3 +1,7 @@
+---
+description: "Derive a new Pydantic model from an existing one at runtime with create_model(), for example making every field optional while keeping its validators."
+---
+
 Models can be [created dynamically](../concepts/models.md#dynamic-model-creation) using the [`create_model()`][pydantic.create_model]
 factory function.
 

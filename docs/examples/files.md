@@ -1,3 +1,7 @@
+---
+description: "Validate data from JSON, JSON Lines, CSV, TOML, YAML, XML, and INI files with Pydantic models, with a short Python example for each file format."
+---
+
 `pydantic` is a great tool for validating data coming from various sources.
 In this section, we will look at how to validate data from different types of files.
 

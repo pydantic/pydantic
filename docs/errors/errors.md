@@ -1,3 +1,7 @@
+---
+description: "Read a Pydantic ValidationError: list every error with its type, location, and input, export them as JSON, and customize the error messages."
+---
+
 
 Pydantic will raise a [`ValidationError`][pydantic_core.ValidationError] whenever it finds an error in the data it's validating.
 

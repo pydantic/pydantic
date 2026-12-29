@@ -1,3 +1,7 @@
+---
+description: "Handle cyclic references in Pydantic: catch the recursion_loop error in validators and serializers, drop the repeated reference, and keep the rest."
+---
+
 As described in the [cyclic references](../concepts/models.md#cyclic-references) section, Pydantic detects cyclic
 references in validation inputs and raises a [`ValidationError`][pydantic_core.ValidationError] with the `recursion_loop`
 error type, rather than a [`RecursionError`][]. The same applies during serialization, where a [`ValueError`][] is raised.

@@ -1,3 +1,7 @@
+---
+description: "How Pydantic works inside: how the Python package builds core schemas, and how pydantic-core, written in Rust, validates and serializes with them."
+---
+
 !!! note
     This section is part of the *internals* documentation, and is partly targeted to contributors.
 
