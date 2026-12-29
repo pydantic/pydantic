@@ -2382,6 +2382,16 @@ class GenerateSchema:
                     return existing
                 schema['ref'] = new_ref  # pyright: ignore[reportGeneralTypeIssues]
 
+        if (
+            schema['type'] in {'function-before', 'function-wrap', 'function-after'}
+            and 'strict' in _known_annotated_metadata.collect_known_metadata([metadata])[0]
+        ):
+            # `strict` is applied to the wrapped schema, which may be a `definition-ref`
+            # that needs resolving here before the constraint can be attached.
+            schema = schema.copy()
+            schema['schema'] = self._apply_single_annotation(schema['schema'], metadata)
+            return schema
+
         maybe_updated_schema = _known_annotated_metadata.apply_known_metadata(metadata, schema)
 
         if maybe_updated_schema is not None:

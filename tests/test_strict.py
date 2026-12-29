@@ -1,8 +1,18 @@
-from typing import Annotated, Any
+from enum import Enum
+from typing import Annotated, Any, TypedDict
 
 import pytest
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    WrapValidator,
+)
 
 
 @pytest.fixture(scope='session', name='ModelWithStrictField')
@@ -85,3 +95,29 @@ def test_parse_model_with_strict_config_disabled(ModelWithStrictConfig: type[Bas
         Model(a=1, b=2, c=3, d=4),
     ]
     assert all(v.model_dump() == {'a': 1, 'b': 2, 'c': 3, 'd': 4} for v in values)
+
+
+def test_strict_after_function_validators_on_definition_refs() -> None:
+    class Item(BaseModel):
+        id: int
+
+    class ItemTD(TypedDict):
+        id: int
+
+    class Color(Enum):
+        RED = 'red'
+
+    annotations = [
+        Annotated[Item, AfterValidator(lambda v: v), Field(strict=True)],
+        Annotated[Item, BeforeValidator(lambda v: v), Field(strict=True)],
+        Annotated[Item, WrapValidator(lambda v, handler: handler(v)), Field(strict=True)],
+        Annotated[ItemTD, AfterValidator(lambda v: v), Field(strict=True)],
+        Annotated[Color, AfterValidator(lambda v: v), Field(strict=True)],
+    ]
+    for annotation in annotations:
+        TypeAdapter(annotation)
+
+    adapter = TypeAdapter(Annotated[Color, AfterValidator(lambda v: v), Field(strict=True)])
+    with pytest.raises(ValidationError) as exc_info:
+        adapter.validate_python('red')
+    assert exc_info.value.errors(include_url=False)[0]['type'] == 'is_instance_of'
