@@ -348,6 +348,32 @@ class InvalidSchemaError(Exception):
     """The core schema is invalid."""
 
 
+def _typevar_constraints_match(left: Any, right: Any) -> bool:
+    """Whether two type variables accept the same values.
+
+    Variance is ignored so a PEP 695 parameter matches `typing.TypeVar` with the same bound.
+    """
+    if not isinstance(left, TypeVar) or not isinstance(right, TypeVar):
+        return False
+    return left.__bound__ == right.__bound__ and tuple(left.__constraints__) == tuple(right.__constraints__)
+
+
+def _accept_equivalent_generic_origin(origin: type[Any]) -> Callable[[Any, Any], Any]:
+    """Return a wrap validator that keeps instances of `origin`.
+
+    `Box[U]` is a different class from `Box` when `U` is not `Box`'s own type variable, so
+    pydantic-core revalidates subclasses and drops their fields. If `U` has the same bound and
+    constraints as that parameter, validation should match `Box` itself.
+    """
+
+    def accept_origin_instance(value: Any, handler: Any) -> Any:
+        if isinstance(value, origin):
+            return value
+        return handler(value)
+
+    return accept_origin_instance
+
+
 class GenerateSchema:
     """Generate core schema for a Pydantic model, dataclass and types like `str`, `datetime`, ... ."""
 
@@ -973,6 +999,27 @@ class GenerateSchema:
                 schema = apply_model_validators(schema, model_validators, 'outer')
                 return self.defs.create_definition_reference_schema(schema)
 
+    def _equivalent_generic_origin(self, cls: type[Any]) -> type[Any] | None:
+        """Return the origin if `cls` only renames that origin's type variables.
+
+        `Box[U]` keeps parameter `U`. When `U` has the same bound and constraints as `Box`'s
+        parameter, instances of other `Box[...]` subclasses should be kept as-is. Concrete
+        arguments such as `Box[int]` are not treated as a rename.
+        """
+        metadata = getattr(cls, '__pydantic_generic_metadata__', None)
+        if not metadata:
+            return None
+        origin = metadata.get('origin')
+        args = metadata.get('args')
+        if origin is None or not args:
+            return None
+        origin_params = getattr(origin, '__pydantic_generic_metadata__', {}).get('parameters')
+        if not origin_params or len(origin_params) != len(args):
+            return None
+        if all(_typevar_constraints_match(arg, param) for arg, param in zip(args, origin_params, strict=True)):
+            return origin
+        return None
+
     def _resolve_self_type(self, obj: Any) -> Any:
         obj = self.model_type_stack.get()
         if obj is None:
@@ -1103,8 +1150,19 @@ class GenerateSchema:
         BaseModel = import_cached_base_model()
 
         if lenient_issubclass(obj, BaseModel):
+            # Only when nested. A top-level `Box[U]` still validates as that parameterization.
+            preserve_origin = self._equivalent_generic_origin(obj) if self.model_type_stack.get() is not None else None
             with self.model_type_stack.push(obj):
-                return self._model_schema(obj)
+                schema = self._model_schema(obj)
+            if preserve_origin is not None:
+                revalidate = (getattr(obj, 'model_config', None) or {}).get('revalidate_instances') or 'never'
+                # `subclass-instances` and `always` must still revalidate, matching `Box[T]` being `Box`.
+                if revalidate == 'never':
+                    schema = core_schema.no_info_wrap_validator_function(
+                        _accept_equivalent_generic_origin(preserve_origin),
+                        schema,
+                    )
+            return schema
 
         if isinstance(obj, PydanticRecursiveRef):
             return core_schema.definition_reference_schema(schema_ref=obj.type_ref)

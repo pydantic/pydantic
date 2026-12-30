@@ -790,6 +790,67 @@ def test_nested():
     ]
 
 
+def test_nested_generic_different_typevar_preserves_subclass() -> None:
+    """https://github.com/pydantic/pydantic/issues/14568"""
+    T = TypeVar('T', bound=int)
+    U = TypeVar('U', bound=int)
+
+    class Box(BaseModel, Generic[T], extra='forbid'):
+        value: T
+
+    class LabeledBox(Box[int]):
+        label: str
+
+    class Shared(BaseModel, Generic[T]):
+        box: Box[T]
+
+    class Separate(BaseModel, Generic[U]):
+        box: Box[U]
+
+    box = LabeledBox(value=1, label='one')
+    assert Shared(box=box).box is box
+    assert Shared[int](box=box).box is box
+    assert Separate[int](box=box).box is box
+    assert Separate(box=box).box is box
+    assert Separate(box=box).box.label == 'one'
+
+    # Dict inputs still build the parameterized class and still forbid extra fields.
+    built = Separate(box={'value': 1})
+    assert type(built.box) is Separate.model_fields['box'].annotation
+    assert built.box.value == 1
+    with pytest.raises(ValidationError):
+        Separate(box={'value': 1, 'label': 'one'})
+
+    # PEP 695 type parameters are a different TypeVar object with the same bound.
+    # Keep the syntax in exec so this module still parses on Python 3.11.
+    if sys.version_info >= (3, 12):
+        namespace: dict[str, Any] = {'BaseModel': BaseModel, 'Box': Box}
+        exec('class SeparatePep[V: int](BaseModel):\n    box: Box[V]\n', namespace)
+        assert namespace['SeparatePep'](box=box).box is box
+
+    class LooseBox(BaseModel, Generic[T]):
+        value: T
+
+    class LabeledLoose(LooseBox[int]):
+        label: str
+
+    class SeparateLoose(BaseModel, Generic[U]):
+        box: LooseBox[U]
+
+    loose = LabeledLoose(value=1, label='one')
+    assert SeparateLoose(box=loose).box is loose
+    assert SeparateLoose(box=loose).box.label == 'one'
+
+    # A different bound is not just a rename, so the value is still checked.
+    S = TypeVar('S', bound=str)
+
+    class SeparateStr(BaseModel, Generic[S]):
+        box: Box[S]
+
+    with pytest.raises(ValidationError):
+        SeparateStr(box=box)
+
+
 def test_partial_specification():
     AT = TypeVar('AT')
     BT = TypeVar('BT')
