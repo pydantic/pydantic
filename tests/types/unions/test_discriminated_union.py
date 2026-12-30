@@ -2640,3 +2640,64 @@ def test_discriminator_with_default_required_in_json_schema() -> None:
         'required': ['pet_type'],
     }
     assert 'required' not in ta.json_schema(mode='serialization')
+
+
+def test_discriminated_union_nullable_and_definition_ref_fields() -> None:
+    """https://github.com/pydantic/pydantic/issues/14563."""
+    from typing_extensions import TypeAliasType, TypedDict
+
+    class A(BaseModel):
+        kind: Literal['a'] | None
+
+    class B(BaseModel):
+        kind: Literal['b']
+
+    class ModelNullable(BaseModel):
+        item: Annotated[A | B, Field(discriminator='kind')]
+
+    assert isinstance(ModelNullable.model_validate({'item': {'kind': 'a'}}).item, A)
+    assert isinstance(ModelNullable.model_validate({'item': {'kind': None}}).item, A)
+    assert isinstance(ModelNullable.model_validate({'item': {'kind': 'b'}}).item, B)
+
+    TagA = TypeAliasType('TagA', Literal['a'])
+
+    class C(BaseModel):
+        kind: TagA
+        other: TagA
+
+    class D(BaseModel):
+        kind: Literal['d']
+
+    class ModelTypeAlias(BaseModel):
+        item: Annotated[C | D, Field(discriminator='kind')]
+
+    assert isinstance(ModelTypeAlias.model_validate({'item': {'kind': 'a', 'other': 'a'}}).item, C)
+    assert isinstance(ModelTypeAlias.model_validate({'item': {'kind': 'd'}}).item, D)
+
+    TagT = TypeAliasType('TagT', Literal['t'])
+
+    class TD1(TypedDict):
+        kind: TagT
+
+    class TD2(TypedDict):
+        kind: Literal['u']
+
+    td_adapter = TypeAdapter(Annotated[TD1 | TD2, Field(discriminator='kind')])
+    assert td_adapter.validate_python({'kind': 't'}) == {'kind': 't'}
+    assert td_adapter.validate_python({'kind': 'u'}) == {'kind': 'u'}
+
+    class TagRoot(RootModel[Literal['r']]):
+        pass
+
+    class R1(BaseModel):
+        kind: TagRoot
+        other: TagRoot
+
+    class R2(BaseModel):
+        kind: Literal['s']
+
+    class ModelRootRef(BaseModel):
+        item: Annotated[R1 | R2, Field(discriminator='kind')]
+
+    assert isinstance(ModelRootRef.model_validate({'item': {'kind': 'r', 'other': 'r'}}).item, R1)
+    assert isinstance(ModelRootRef.model_validate({'item': {'kind': 's'}}).item, R2)

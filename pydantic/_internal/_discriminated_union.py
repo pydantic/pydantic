@@ -478,6 +478,13 @@ class _ApplyInferredDiscriminator:
             case {'type': 'model', 'root_model': True, 'schema': inner_schema}:
                 # Support RootModel[Literal[...]] as discriminator field type
                 return self._infer_discriminator_values_for_inner_schema(inner_schema, source)
+            case {'type': 'nullable', 'schema': inner_schema}:
+                values = self._infer_discriminator_values_for_inner_schema(inner_schema, source)
+                return values if None in values else [*values, None]
+            case {'type': 'definition-ref', 'schema_ref': schema_ref}:
+                if schema_ref not in self.definitions:
+                    raise MissingDefinitionForUnionRef(schema_ref)
+                return self._infer_discriminator_values_for_inner_schema(self.definitions[schema_ref], source)
             case {'type': 'function-before' | 'function-wrap' | 'function-plain' as schema_type}:
                 validator_type = repr(schema_type.split('-')[1])
                 raise PydanticUserError(
