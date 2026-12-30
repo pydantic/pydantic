@@ -10,6 +10,7 @@ from pydantic_core import to_jsonable_python
 from pydantic import (
     AwareDatetime,
     BaseModel,
+    ConfigDict,
     FutureDate,
     FutureDatetime,
     NaiveDatetime,
@@ -885,3 +886,19 @@ def test_ser_json_timedelta_only_applies_to_timedelta_inference(config, expected
         to_jsonable_python(TEMPORAL_VALUES, timedelta_mode=config['ser_json_timedelta'], temporal_mode=temporal_mode)
         == expected
     )
+
+
+def test_ser_json_temporal_milliseconds_timedelta_subclass() -> None:
+    """https://github.com/pydantic/pydantic/issues/14731"""
+
+    class Duration(timedelta):
+        pass
+
+    class Model(BaseModel):
+        model_config = ConfigDict(ser_json_temporal='milliseconds')
+
+        d: timedelta
+
+    assert json.loads(Model(d=timedelta(hours=2)).model_dump_json()) == {'d': 7200000.0}
+    assert json.loads(Model(d=Duration(hours=2)).model_dump_json()) == {'d': 7200000.0}
+    assert json.loads(Model(d=Duration(hours=-2)).model_dump_json()) == {'d': -7200000.0}
