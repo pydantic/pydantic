@@ -459,6 +459,20 @@ class _ApplyInferredDiscriminator:
                 return expected
             case {'type': 'none'}:
                 return [None]
+            case {'type': 'nullable', 'schema': inner_schema}:
+                # `Literal['a'] | None` is nullable around a literal, not a literal that includes None.
+                # None is a tag for this field. Do not set `_should_be_nullable` (that flag means the
+                # union member itself may be None).
+                values = list(self._infer_discriminator_values_for_inner_schema(inner_schema, source))
+                if None not in values:
+                    values.append(None)
+                return values
+            case {'type': 'definition-ref', 'schema_ref': schema_ref}:
+                # Reused TypeAliasType / RootModel[Literal[...]] stay as definition-refs.
+                # A missing def defers discriminator application, same as a choice-level ref.
+                if schema_ref not in self.definitions:
+                    raise MissingDefinitionForUnionRef(schema_ref)
+                return self._infer_discriminator_values_for_inner_schema(self.definitions[schema_ref], source)
             case {'type': 'union', 'choices': choices}:
                 # Generally when multiple values are allowed they should be placed in a single `Literal`, but
                 # we add this case to handle the situation where a field is annotated as a `Union` of `Literal`s.

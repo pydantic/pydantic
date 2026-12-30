@@ -27,7 +27,7 @@ from pydantic import (
     field_validator,
 )
 from pydantic._internal._config import ConfigWrapper
-from pydantic._internal._discriminated_union import apply_discriminator
+from pydantic._internal._discriminated_union import MissingDefinitionForUnionRef, apply_discriminator
 from pydantic._internal._generate_schema import GenerateSchema
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from pydantic.errors import PydanticUserError
@@ -2640,3 +2640,105 @@ def test_discriminator_with_default_required_in_json_schema() -> None:
         'required': ['pet_type'],
     }
     assert 'required' not in ta.json_schema(mode='serialization')
+
+
+def test_discriminator_nullable_literal_and_definition_ref() -> None:
+    """https://github.com/pydantic/pydantic/issues/14563"""
+
+    class A(BaseModel):
+        kind: Literal['a'] | None
+
+    class AMulti(BaseModel):
+        kind: Literal['a'] | Literal['a1'] | None
+
+    class B(BaseModel):
+        kind: Literal['b']
+
+    class ModelNullable(BaseModel):
+        item: Annotated[A | B, Field(discriminator='kind')]
+
+    class ModelNullableMulti(BaseModel):
+        item: Annotated[AMulti | B, Field(discriminator='kind')]
+
+    assert isinstance(ModelNullable.model_validate({'item': {'kind': 'a'}}).item, A)
+    none_item = ModelNullable.model_validate({'item': {'kind': None}}).item
+    assert isinstance(none_item, A)
+    assert none_item.kind is None
+    assert isinstance(ModelNullable.model_validate({'item': {'kind': 'b'}}).item, B)
+    assert isinstance(ModelNullableMulti.model_validate({'item': {'kind': 'a1'}}).item, AMulti)
+    assert ModelNullableMulti.model_validate({'item': {'kind': None}}).item.kind is None
+    with pytest.raises(ValidationError) as exc_info:
+        ModelNullable.model_validate({'item': {'kind': 'nope'}})
+    assert exc_info.value.errors()[0]['type'] == 'union_tag_invalid'
+    # The field may be None; the union member itself may not.
+    with pytest.raises(ValidationError):
+        ModelNullable.model_validate({'item': None})
+
+    nullable_mapping = ModelNullable.model_json_schema()['properties']['item']['discriminator']['mapping']
+    assert set(nullable_mapping) == {'a', 'b', 'null'}
+
+    TagA = TypeAliasType('TagA', Literal['a'])
+
+    class C(BaseModel):
+        kind: TagA
+        other: TagA
+
+    class D(BaseModel):
+        kind: Literal['d']
+
+    class ModelTypeAlias(BaseModel):
+        item: Annotated[C | D, Field(discriminator='kind')]
+
+    alias_item = ModelTypeAlias.model_validate({'item': {'kind': 'a', 'other': 'a'}}).item
+    assert isinstance(alias_item, C)
+    assert alias_item.kind == 'a'
+    assert alias_item.other == 'a'
+    assert isinstance(ModelTypeAlias.model_validate({'item': {'kind': 'd'}}).item, D)
+    with pytest.raises(ValidationError) as exc_info:
+        ModelTypeAlias.model_validate({'item': {'kind': 'nope', 'other': 'a'}})
+    assert exc_info.value.errors()[0]['type'] == 'union_tag_invalid'
+
+    TagT = TypeAliasType('TagT', Literal['t'])
+
+    class TD1(TypedDict):
+        kind: TagT
+
+    class TD2(TypedDict):
+        kind: Literal['u']
+
+    td_adapter = TypeAdapter(Annotated[TD1 | TD2, Field(discriminator='kind')])
+    assert td_adapter.validate_python({'kind': 't'}) == {'kind': 't'}
+    assert td_adapter.validate_python({'kind': 'u'}) == {'kind': 'u'}
+    with pytest.raises(ValidationError) as exc_info:
+        td_adapter.validate_python({'kind': 'nope'})
+    assert exc_info.value.errors()[0]['type'] == 'union_tag_invalid'
+
+    class TagRoot(RootModel[Literal['r']]):
+        pass
+
+    class R1(BaseModel):
+        kind: TagRoot
+        other: TagRoot
+
+    class R2(BaseModel):
+        kind: Literal['s']
+
+    class ModelRootRef(BaseModel):
+        item: Annotated[R1 | R2, Field(discriminator='kind')]
+
+    root_item = ModelRootRef.model_validate({'item': {'kind': 'r', 'other': 'r'}}).item
+    assert isinstance(root_item, R1)
+    assert isinstance(root_item.kind, TagRoot)
+    assert root_item.kind.root == 'r'
+    assert root_item.other.root == 'r'
+    assert ModelRootRef.model_validate({'item': {'kind': 's'}}).item.kind == 's'
+    with pytest.raises(ValidationError) as exc_info:
+        ModelRootRef.model_validate({'item': {'kind': 'nope', 'other': 'r'}})
+    assert exc_info.value.errors()[0]['type'] == 'union_tag_invalid'
+
+    missing_ref = core_schema.typed_dict_schema(
+        {'kind': core_schema.typed_dict_field({'type': 'definition-ref', 'schema_ref': 'missing-tag'})}
+    )
+    present = core_schema.typed_dict_schema({'kind': core_schema.typed_dict_field(core_schema.literal_schema(['dog']))})
+    with pytest.raises(MissingDefinitionForUnionRef):
+        apply_discriminator(core_schema.union_schema([missing_ref, present]), 'kind')
