@@ -2382,6 +2382,18 @@ class GenerateSchema:
                     return existing
                 schema['ref'] = new_ref  # pyright: ignore[reportGeneralTypeIssues]
 
+        # `strict` has to be stored on the schema it constrains. Function validators wrap that
+        # schema, and for models, typed dicts, and enums the inner schema is often a
+        # `definition-ref`. Resolve it here so `apply_known_metadata()` does not see the ref
+        # directly and raise `RuntimeError`.
+        if schema['type'] in {'function-before', 'function-wrap', 'function-after'}:
+            schema_update, _remaining = _known_annotated_metadata.collect_known_metadata([metadata])
+            if 'strict' in schema_update:
+                inner = self._apply_single_annotation(schema['schema'], metadata)  # type: ignore[typeddict-item]
+                schema = schema.copy()
+                schema['schema'] = inner  # type: ignore[typeddict-item]
+                return schema
+
         maybe_updated_schema = _known_annotated_metadata.apply_known_metadata(metadata, schema)
 
         if maybe_updated_schema is not None:
