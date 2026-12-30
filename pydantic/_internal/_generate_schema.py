@@ -2365,6 +2365,13 @@ class GenerateSchema:
                 schema['schema'] = inner
             return schema
 
+        if schema['type'] in {'function-before', 'function-wrap', 'function-after'}:
+            schema_update, other_metadata = _known_annotated_metadata.collect_known_metadata([metadata])
+            if not other_metadata and schema_update.keys() == {'strict'}:
+                schema = schema.copy()
+                schema['schema'] = self._apply_single_annotation(schema['schema'], metadata)  # type: ignore
+                return schema
+
         original_schema = schema
         ref = schema.get('ref')
         if ref is not None:

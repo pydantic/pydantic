@@ -1,8 +1,18 @@
-from typing import Annotated, Any
+from enum import Enum
+from typing import Annotated, Any, TypedDict
 
 import pytest
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    WrapValidator,
+)
 
 
 @pytest.fixture(scope='session', name='ModelWithStrictField')
@@ -85,3 +95,53 @@ def test_parse_model_with_strict_config_disabled(ModelWithStrictConfig: type[Bas
         Model(a=1, b=2, c=3, d=4),
     ]
     assert all(v.model_dump() == {'a': 1, 'b': 2, 'c': 3, 'd': 4} for v in values)
+
+
+@pytest.mark.parametrize(
+    'validator',
+    [
+        AfterValidator(lambda v: v),
+        BeforeValidator(lambda v: v),
+        WrapValidator(lambda v, h: h(v)),
+    ],
+    ids=['after', 'before', 'wrap'],
+)
+def test_strict_after_function_validator_on_definition_ref(validator: Any) -> None:
+    class Item(BaseModel):
+        id: int
+
+    class ItemTD(TypedDict):
+        id: int
+
+    class Color(Enum):
+        RED = 'red'
+
+    item_ta = TypeAdapter(Annotated[Item, validator, Field(strict=True)])
+    assert item_ta.core_schema['schema']['strict'] is True  # type: ignore[typeddict-item]
+    assert item_ta.validate_python(Item(id=1)) == Item(id=1)
+
+    td_ta = TypeAdapter(Annotated[ItemTD, validator, Field(strict=True)])
+    assert td_ta.core_schema['schema']['strict'] is True  # type: ignore[typeddict-item]
+    assert td_ta.validate_python({'id': 1}) == {'id': 1}
+
+    enum_ta = TypeAdapter(Annotated[Color, validator, Field(strict=True)])
+    assert enum_ta.core_schema['schema']['strict'] is True  # type: ignore[typeddict-item]
+    assert enum_ta.validate_python(Color.RED) is Color.RED
+    with pytest.raises(ValidationError):
+        enum_ta.validate_python('red')
+
+
+def test_strict_after_chained_validators_and_alias() -> None:
+    class Item(BaseModel):
+        id: int
+
+    ValidatedItem = Annotated[Item, AfterValidator(lambda v: v)]
+    ta_alias = TypeAdapter(Annotated[ValidatedItem, Field(strict=True)])
+    assert ta_alias.core_schema['schema']['strict'] is True  # type: ignore[typeddict-item]
+    assert ta_alias.validate_python(Item(id=1)) == Item(id=1)
+
+    ta_chained = TypeAdapter(
+        Annotated[Item, BeforeValidator(lambda v: v), AfterValidator(lambda v: v), Field(strict=True)]
+    )
+    assert ta_chained.core_schema['schema']['schema']['strict'] is True  # type: ignore[typeddict-item]
+    assert ta_chained.validate_python(Item(id=1)) == Item(id=1)
