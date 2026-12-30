@@ -472,6 +472,12 @@ class _ApplyInferredDiscriminator:
             case {'type': 'default', 'schema': inner_schema}:
                 # This will happen if the field has a default value; we ignore it while extracting the discriminator values
                 return self._infer_discriminator_values_for_inner_schema(inner_schema, source)
+            case {'type': 'nullable', 'schema': inner_schema}:
+                return self._infer_discriminator_values_for_inner_schema(inner_schema, source)
+            case {'type': 'definition-ref', 'schema_ref': schema_ref}:
+                if schema_ref not in self.definitions:
+                    raise MissingDefinitionForUnionRef(schema_ref)
+                return self._infer_discriminator_values_for_inner_schema(self.definitions[schema_ref], source)
             case {'type': 'function-after', 'schema': inner_schema}:
                 # After validators don't affect the discriminator values
                 return self._infer_discriminator_values_for_inner_schema(inner_schema, source)

@@ -2640,3 +2640,57 @@ def test_discriminator_with_default_required_in_json_schema() -> None:
         'required': ['pet_type'],
     }
     assert 'required' not in ta.json_schema(mode='serialization')
+
+
+def test_infer_discriminator_nullable_and_definition_ref():
+    class A(BaseModel):
+        kind: Literal['a'] | None
+
+    class B(BaseModel):
+        kind: Literal['b']
+
+    class ModelNullable(BaseModel):
+        item: Annotated[A | B, Field(discriminator='kind')]
+
+    assert ModelNullable.model_validate({'item': {'kind': 'a'}}).item == A(kind='a')
+    assert ModelNullable.model_validate({'item': {'kind': 'b'}}).item == B(kind='b')
+
+    TagA = TypeAliasType('TagA', Literal['a'])
+
+    class C(BaseModel):
+        kind: TagA
+        other: TagA
+
+    class D(BaseModel):
+        kind: Literal['d']
+
+    class ModelTypeAlias(BaseModel):
+        item: Annotated[C | D, Field(discriminator='kind')]
+
+    assert ModelTypeAlias.model_validate({'item': {'kind': 'a', 'other': 'a'}}).item == C(kind='a', other='a')
+
+    TagT = TypeAliasType('TagT', Literal['t'])
+
+    class TD1(TypedDict):
+        kind: TagT
+
+    class TD2(TypedDict):
+        kind: Literal['u']
+
+    ta_typed_dict = TypeAdapter(Annotated[TD1 | TD2, Field(discriminator='kind')])
+    assert ta_typed_dict.validate_python({'kind': 't'}) == {'kind': 't'}
+
+    class TagRoot(RootModel[Literal['r']]):
+        pass
+
+    class R1(BaseModel):
+        kind: TagRoot
+        other: TagRoot
+
+    class R2(BaseModel):
+        kind: Literal['s']
+
+    class ModelRootRef(BaseModel):
+        item: Annotated[R1 | R2, Field(discriminator='kind')]
+
+    assert ModelRootRef.model_validate({'item': {'kind': 'r', 'other': 'r'}}).item == R1(kind='r', other='r')
