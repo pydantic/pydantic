@@ -63,9 +63,12 @@ jobs:
           uv sync --locked --no-dev --group tests --extra all
           uv pip uninstall pydantic pydantic-core
           # TODO: stop installing `pydantic-settings` from `main` once a version that doesn't import
-          # `deep_update()` from the Pydantic internals is released (and locked by FastAPI):
+          # `deep_update()` from the Pydantic internals is released (and locked by FastAPI).
+          # TODO: stop installing FastMCP from the fork once https://github.com/PrefectHQ/fastmcp/pull/8183
+          # is merged and released (the locked version imports the removed `pydantic.json` module):
           uv pip install --no-config -e ./pydantic-latest -e ./pydantic-latest/pydantic-core \
-            'pydantic-settings @ git+https://github.com/pydantic/pydantic-settings@main'
+            'pydantic-settings @ git+https://github.com/pydantic/pydantic-settings@main' \
+            'fastmcp-slim[client,server] @ git+https://github.com/Viicos/fastmcp@remove-pydantic-json-import#subdirectory=fastmcp_slim'
 
       - name: List installed dependencies
         run: uv pip list
@@ -415,7 +418,10 @@ jobs:
         run: |
           uv sync --no-progress --dev --frozen
           uv pip uninstall pydantic
-          uv pip install --no-config -e ./../pydantic-latest
+          # TODO: stop installing `pydantic-settings` from `main` once a version that doesn't import
+          # `deep_update()` from the Pydantic internals is released (and locked by Polar):
+          uv pip install --no-config -e ./../pydantic-latest \
+            'pydantic-settings @ git+https://github.com/pydantic/pydantic-settings@main'
 
       - name: List installed dependencies
         working-directory: ./server
@@ -938,7 +944,9 @@ jobs:
       - name: Checkout FastMCP
         uses: actions/checkout@v7.0.1
         with:
-          repository: PrefectHQ/fastmcp
+          # TODO: switch back to `PrefectHQ/fastmcp` once https://github.com/PrefectHQ/fastmcp/pull/8183 is merged:
+          repository: Viicos/fastmcp
+          ref: remove-pydantic-json-import
           persist-credentials: false
 
       - name: Checkout Pydantic
