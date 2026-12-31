@@ -276,24 +276,6 @@ impl<T: std::fmt::Debug> DefinitionsBuilder<T> {
         Ok(())
     }
 
-    /// Build the definition with the given config if it wasn't referenced, so that an invalid schema
-    /// is reported even if unused.
-    pub fn build_unreferenced_definition(
-        &mut self,
-        py: Python<'_>,
-        reference: &str,
-        config: Option<&Bound<'_, PyDict>>,
-    ) -> PyResult<()> {
-        let referenced = self
-            .definitions
-            .get(&reference.to_string())
-            .is_some_and(|entry| !entry.config_variants.is_empty());
-        if !referenced {
-            self.get_definition(py, reference, config)?;
-        }
-        Ok(())
-    }
-
     /// Consume this builder into the definitions that were built
     pub fn finish(self) -> PyResult<Definitions<T>> {
         let mut definitions = Vec::with_capacity(self.definitions.len());

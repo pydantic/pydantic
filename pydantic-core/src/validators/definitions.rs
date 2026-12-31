@@ -31,22 +31,14 @@ impl BuildValidator for DefinitionsValidatorBuilder {
         let schema_definitions: Bound<'_, PyList> = schema.get_as_req(intern!(py, "definitions"))?;
 
         // Definitions are built when referenced, with the config that applies where the reference is used.
-        let mut references = Vec::with_capacity(schema_definitions.len());
         for schema_definition in schema_definitions {
             let schema_definition = schema_definition.cast_into::<PyDict>()?;
             let reference = schema_definition.get_as_req::<String>(intern!(py, "ref"))?;
-            definitions.add_definition_schema(reference.clone(), &schema_definition)?;
-            references.push(reference);
+            definitions.add_definition_schema(reference, &schema_definition)?;
         }
 
         let inner_schema = schema.get_as_req(intern!(py, "schema"))?;
-        let validator = build_validator(&inner_schema, config, definitions)?;
-
-        for reference in references {
-            definitions.build_unreferenced_definition(py, &reference, config)?;
-        }
-
-        Ok(validator)
+        build_validator(&inner_schema, config, definitions)
     }
 }
 
