@@ -12,11 +12,11 @@ use std::{
     },
 };
 
-use pyo3::{PyTraverseError, PyVisit, intern, prelude::*, types::PyDict};
+use pyo3::{PyTraverseError, PyVisit, prelude::*, types::PyDict};
 
 use ahash::AHashMap;
 
-use crate::{build_tools::py_schema_err, py_gc::PyGcTraverse, tools::SchemaDict};
+use crate::{build_tools::py_schema_err, py_gc::PyGcTraverse};
 
 /// Definitions are validators and serializers that are
 /// shared by reference.
@@ -143,6 +143,10 @@ impl<T: PyGcTraverse> PyGcTraverse for Definitions<T> {
 pub type BuildDefinition<T> =
     fn(&Bound<'_, PyDict>, Option<&Bound<'_, PyDict>>, &mut DefinitionsBuilder<T>) -> PyResult<T>;
 
+/// Function returning the config that a schema is built with, given the config of its parent.
+pub type ResolveConfig =
+    for<'py> fn(&Bound<'py, PyDict>, Option<&Bound<'py, PyDict>>) -> PyResult<Option<Bound<'py, PyDict>>>;
+
 /// The schema of a definition, and what was built from it.
 struct DefinitionEntry<T> {
     /// `None` until the `'definitions'` schema providing this definition is built.
@@ -172,14 +176,16 @@ pub struct DefinitionsBuilder<T> {
     definitions: AHashMap<Arc<String>, DefinitionEntry<T>>,
     use_prebuilt: bool,
     build_definition: BuildDefinition<T>,
+    resolve_config: ResolveConfig,
 }
 
 impl<T: std::fmt::Debug> DefinitionsBuilder<T> {
-    pub fn new(use_prebuilt: bool, build_definition: BuildDefinition<T>) -> Self {
+    pub fn new(use_prebuilt: bool, build_definition: BuildDefinition<T>, resolve_config: ResolveConfig) -> Self {
         Self {
             definitions: AHashMap::new(),
             use_prebuilt,
             build_definition,
+            resolve_config,
         }
     }
 
@@ -212,10 +218,15 @@ impl<T: std::fmt::Debug> DefinitionsBuilder<T> {
             });
         let schema = entry.schema.as_ref().map(|schema| schema.bind(py).clone());
 
+        // The key is the config the definition ends up being built with. In particular, a model, a dataclass
+        // or a typed dict uses the config from its schema, so it is built once no matter the configs it is
+        // referenced with. If the schema isn't known yet, the given config is used: at worst the definition
+        // is built more than once.
         let config = match &schema {
-            Some(schema) if ignores_parent_config(schema)? => None,
-            _ => config,
+            Some(schema) => (self.resolve_config)(schema, config)?,
+            None => config.cloned(),
         };
+        let config = config.as_ref();
 
         let key = config_key(config);
         if let Some(variant) = entry.config_variants.get(&key) {
@@ -291,13 +302,6 @@ impl<T: std::fmt::Debug> DefinitionsBuilder<T> {
         }
         Ok(Definitions(definitions))
     }
-}
-
-/// Whether the validator and serializer built from the schema use their own config, ignoring the one
-/// they are built with. Such definitions don't need to be built for each config they are referenced with.
-fn ignores_parent_config(schema: &Bound<'_, PyDict>) -> PyResult<bool> {
-    let type_: Bound<'_, pyo3::types::PyString> = schema.get_as_req(intern!(schema.py(), "type"))?;
-    Ok(matches!(type_.to_str()?, "model" | "dataclass" | "typed-dict"))
 }
 
 /// Because definitions can create recursive structures, we often need to be able to populate

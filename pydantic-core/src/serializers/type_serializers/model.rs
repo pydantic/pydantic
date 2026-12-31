@@ -109,24 +109,23 @@ impl BuildSerializer for ModelSerializer {
 
     fn build(
         schema: &Bound<'_, PyDict>,
-        _config: Option<&Bound<'_, PyDict>>,
+        config: Option<&Bound<'_, PyDict>>,
         definitions: &mut DefinitionsBuilder<Arc<CombinedSerializer>>,
     ) -> PyResult<Arc<CombinedSerializer>> {
         let py = schema.py();
 
-        // models ignore the parent config and always use the config from this model
-        let config = schema.get_as(intern!(py, "config"))?;
+        // `config` is the config from this schema, not the one of the parent (see `effective_config()`).
 
         let class: Py<PyType> = schema.get_as_req(intern!(py, "cls"))?;
         let sub_schema = schema.get_as_req(intern!(py, "schema"))?;
-        let serializer = CombinedSerializer::build(&sub_schema, config.as_ref(), definitions)?;
+        let serializer = CombinedSerializer::build(&sub_schema, config, definitions)?;
         let root_model = schema.get_as(intern!(py, "root_model"))?.unwrap_or(false);
         let name = class.bind(py).getattr(intern!(py, "__name__"))?.extract()?;
 
         Ok(CombinedSerializer::Model(Self {
             class,
             serializer,
-            has_extra: has_extra(schema, config.as_ref())?,
+            has_extra: has_extra(schema, config)?,
             root_model,
             name,
         })

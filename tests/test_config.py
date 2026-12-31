@@ -24,6 +24,7 @@ from pydantic import (
     ValidationError,
     create_model,
     field_validator,
+    model_serializer,
     validate_call,
     with_config,
 )
@@ -1010,3 +1011,25 @@ def test_config_applied_to_shared_definition_serialization() -> None:
         TypeAdapter(tuple[AsFloat, AsIso]).dump_json((AsFloat(delta, delta), AsIso(delta, delta)))
         == b'[{"a":90.0,"b":90.0},{"a":"PT1M30S","b":"PT1M30S"}]'
     )
+
+
+def test_config_applied_to_shared_definition_with_custom_serializer() -> None:
+    class Child(BaseModel):
+        @model_serializer
+        def ser(self) -> timedelta:
+            return timedelta(seconds=90)
+
+    @stdlib_dataclass
+    @with_config(ser_json_timedelta='float')
+    class Dataclass:
+        # Used twice, so the model schema is stored as a definition. The model has its own configuration,
+        # but the return value of the custom serializer is serialized using the configuration of the parent:
+        a: Child
+        b: Child
+
+    class Model(BaseModel, ser_json_timedelta='float'):
+        a: Child
+        b: Child
+
+    assert TypeAdapter(Dataclass).dump_json(Dataclass(Child(), Child())) == b'{"a":90.0,"b":90.0}'
+    assert Model(a=Child(), b=Child()).model_dump_json() == '{"a":90.0,"b":90.0}'

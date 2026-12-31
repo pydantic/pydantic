@@ -81,17 +81,16 @@ impl BuildValidator for ModelValidator {
 
     fn build(
         schema: &Bound<'_, PyDict>,
-        _config: Option<&Bound<'_, PyDict>>,
+        config: Option<&Bound<'_, PyDict>>,
         definitions: &mut DefinitionsBuilder<Arc<CombinedValidator>>,
     ) -> PyResult<Arc<CombinedValidator>> {
         let py = schema.py();
-        // models ignore the parent config and always use the config from this model
-        let config = schema.get_as(intern!(py, "config"))?;
+        // `config` is the config from this schema, not the one of the parent (see `effective_config()`).
 
         let class: Bound<'_, PyType> = schema.get_as_req(intern!(py, "cls"))?;
         let generic_origin: Option<Bound<'_, PyType>> = schema.get_as(intern!(py, "generic_origin"))?;
         let sub_schema = schema.get_as_req(intern!(py, "schema"))?;
-        let validator = build_validator(&sub_schema, config.as_ref(), definitions)?;
+        let validator = build_validator(&sub_schema, config, definitions)?;
         let name = class.getattr(intern!(py, "__name__"))?.extract()?;
 
         // The attribute is not set for classes other than Pydantic models:
@@ -122,14 +121,10 @@ impl BuildValidator for ModelValidator {
 
         Ok(CombinedValidator::Model(Self {
             revalidate: Revalidate::from_str(
-                schema_or_config_same::<Bound<'_, PyString>>(
-                    schema,
-                    config.as_ref(),
-                    intern!(py, "revalidate_instances"),
-                )?
-                .as_ref()
-                .map(|s| s.to_str())
-                .transpose()?,
+                schema_or_config_same::<Bound<'_, PyString>>(schema, config, intern!(py, "revalidate_instances"))?
+                    .as_ref()
+                    .map(|s| s.to_str())
+                    .transpose()?,
             )?,
             validator,
             class: class.into(),

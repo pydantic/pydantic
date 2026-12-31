@@ -92,20 +92,16 @@ impl BuildSerializer for DataclassSerializer {
 
     fn build(
         schema: &Bound<'_, PyDict>,
-        _config: Option<&Bound<'_, PyDict>>,
+        config: Option<&Bound<'_, PyDict>>,
         definitions: &mut DefinitionsBuilder<Arc<CombinedSerializer>>,
     ) -> PyResult<Arc<CombinedSerializer>> {
         let py = schema.py();
 
-        // The parent config is ignored, the config from this dataclass schema is always used.
-        // Pydantic dataclasses never use the parent config. A stdlib dataclass without its own config should
-        // use it (see the "Configuration propagation" section of the docs), but Pydantic already does this
-        // during schema generation, by setting the parent config on this schema.
-        let config = schema.get_as(intern!(py, "config"))?;
+        // `config` is the config from this schema, not the one of the parent (see `effective_config()`).
 
         let class: Bound<'_, PyType> = schema.get_as_req(intern!(py, "cls"))?;
         let sub_schema = schema.get_as_req(intern!(py, "schema"))?;
-        let serializer = CombinedSerializer::build(&sub_schema, config.as_ref(), definitions)?;
+        let serializer = CombinedSerializer::build(&sub_schema, config, definitions)?;
 
         let fields = schema
             .get_as_req::<Bound<'_, PyList>>(intern!(py, "fields"))?

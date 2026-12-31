@@ -475,17 +475,12 @@ impl BuildValidator for DataclassValidator {
 
     fn build(
         schema: &Bound<'_, PyDict>,
-        _config: Option<&Bound<'_, PyDict>>,
+        config: Option<&Bound<'_, PyDict>>,
         definitions: &mut DefinitionsBuilder<Arc<CombinedValidator>>,
     ) -> PyResult<Arc<CombinedValidator>> {
         let py = schema.py();
 
-        // The parent config is ignored, the config from this dataclass schema is always used.
-        // Pydantic dataclasses never use the parent config. A stdlib dataclass without its own config should
-        // use it (see the "Configuration propagation" section of the docs), but Pydantic already does this
-        // during schema generation, by setting the parent config on this schema.
-        let config = schema.get_as(intern!(py, "config"))?;
-        let config = config.as_ref();
+        // `config` is the config from this schema, not the one of the parent (see `effective_config()`).
 
         let class = schema.get_as_req::<Bound<'_, PyType>>(intern!(py, "cls"))?;
         let generic_origin: Option<Bound<'_, PyType>> = schema.get_as(intern!(py, "generic_origin"))?;
