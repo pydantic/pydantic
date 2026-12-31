@@ -2,7 +2,6 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::convert::Infallible;
 use std::ops::Rem;
-use std::str::FromStr;
 
 use jiter::{JsonArray, JsonValue, PartialMode, StringCacheMode};
 use num_bigint::BigInt;
@@ -13,13 +12,14 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyComplex, PyFloat, PyFrozenSet, PyIterator, PyList, PyMapping, PySet, PyString};
 
 use pyo3::IntoPyObjectExt;
-use serde::{Serialize, Serializer, ser::Error};
+use serde::{Serialize, Serializer};
 use smallvec::SmallVec;
 
 use crate::errors::{
     ErrorType, ErrorTypeDefaults, InputValue, ToErrorValue, ValError, ValLineError, ValResult, py_err_string,
 };
 use crate::py_gc::PyGcTraverse;
+use crate::serializers::ser::RawNumber;
 use crate::tools::new_py_string;
 use crate::validators::{CombinedValidator, Exactness, ValidationState, Validator};
 
@@ -640,10 +640,7 @@ fn serialize_bigint_as_number<S>(big_int: &BigInt, serializer: S) -> Result<S::O
 where
     S: Serializer,
 {
-    serde_json::Number::from_str(&big_int.to_string())
-        .map_err(S::Error::custom)
-        .expect("a valid number")
-        .serialize(serializer)
+    RawNumber(&big_int.to_string()).serialize(serializer)
 }
 
 impl PartialOrd for Int {
