@@ -922,3 +922,44 @@ jobs:
             --durations=50 \
             -m "not integration and not client_process and not subprocess_heavy and not conformance" \
             tests/
+
+  test-typer:
+    name: Test Typer (main branch) on Python ${{ matrix.python-version }}
+    if: contains(github.event.pull_request.labels.*.name, 'third-party-tests')
+
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13', '3.14']
+    steps:
+      - name: Checkout Typer
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: fastapi/typer
+          persist-credentials: false
+
+      - name: Checkout Pydantic
+        uses: actions/checkout@v7.0.1
+        with:
+          path: pydantic-latest
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install Typer dependencies
+        run: |
+          uv sync --locked --no-dev --group tests
+          uv pip uninstall pydantic pydantic-core
+          uv pip install --no-config -e ./pydantic-latest -e ./pydantic-latest/pydantic-core
+
+      - name: List installed dependencies
+        run: uv pip list
+
+      - run: mkdir coverage
+
+      - name: Run Typer tests
+        # Explicitly passing the `tests` directory, so that the Pydantic tests aren't collected:
+        run: uv run --no-sync bash scripts/test.sh tests
