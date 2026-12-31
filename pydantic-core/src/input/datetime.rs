@@ -174,7 +174,7 @@ impl EitherTimedelta<'_> {
                 let total_seconds: f64 = py_timedelta
                     .call_method0(intern!(py_timedelta.py(), "total_seconds"))?
                     .extract()?;
-                Ok(total_seconds / 1000.0)
+                Ok(total_seconds * 1000.0)
             }
         }
     }
