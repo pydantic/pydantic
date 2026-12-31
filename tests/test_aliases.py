@@ -916,7 +916,6 @@ def test_validation_alias_path_index_too_large() -> None:
 
 
 def test_validation_alias_path_smallest_negative_index() -> None:
-    # The smallest index supported depends on the platform (e.g. `-(2**31)` on 32-bit platforms):
     index = -sys.maxsize - 1
 
     class Model(BaseModel):

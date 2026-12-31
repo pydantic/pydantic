@@ -800,7 +800,6 @@ impl TryFrom<i32> for TzInfo {
     type Error = PyErr;
 
     fn try_from(seconds: i32) -> PyResult<Self> {
-        // `unsigned_abs()` is used as `abs()` overflows for `i32::MIN`:
         if seconds.unsigned_abs() >= 86400 {
             Err(PyValueError::new_err(format!(
                 "TzInfo offset must be strictly between -86400 and 86400 (24 hours) seconds, got {seconds}"
