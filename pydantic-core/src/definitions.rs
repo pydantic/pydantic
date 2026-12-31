@@ -253,10 +253,12 @@ impl<T: std::fmt::Debug> DefinitionsBuilder<T> {
                 schema: None,
                 config_variants: AHashMap::new(),
             });
-        if entry.schema.is_some() {
-            return py_schema_err!("Duplicate ref: `{reference}`");
+        match &entry.schema {
+            // A definition containing a `'definitions'` schema registers it every time it is built:
+            Some(existing) if existing.is(schema) => return Ok(()),
+            Some(_) => return py_schema_err!("Duplicate ref: `{reference}`"),
+            None => entry.schema = Some(schema.clone().unbind()),
         }
-        entry.schema = Some(schema.clone().unbind());
 
         // Build the definitions that were referenced before their schema was known.
         let pending: Vec<_> = entry
