@@ -1080,13 +1080,19 @@ def test_no_exponential_blowup():
     There was a performance bug which led to exponential blowup when trying to
     build a schema with many intermingled recursive definitions.
     """
-    unions = core_schema.union_schema([core_schema.definition_reference_schema(f'foo_{i}') for i in range(100)])
+    # A definition is built when first referenced, so here each definition is built inside the previous one.
+    # PyPy and Windows don't have enough stack space for Rust debug builds to recurse that deep:
+    low_stack_space = pydantic_core._pydantic_core.build_profile == 'debug' and (
+        platform.python_implementation() == 'PyPy' or platform.system() == 'Windows'
+    )
+    count = 15 if low_stack_space else 100
+    unions = core_schema.union_schema([core_schema.definition_reference_schema(f'foo_{i}') for i in range(count)])
 
     schema = core_schema.definitions_schema(
         core_schema.typed_dict_schema({'x': core_schema.typed_dict_field(unions)}),
         definitions=[
             core_schema.typed_dict_schema({'a': core_schema.typed_dict_field(unions)}, ref=f'foo_{i}')
-            for i in range(100)
+            for i in range(count)
         ],
     )
 
