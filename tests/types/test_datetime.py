@@ -3,6 +3,7 @@ from decimal import Decimal
 from typing import Annotated
 
 import pytest
+from pydantic_core import TzInfo
 
 from pydantic import Field, TypeAdapter, ValidationError
 
@@ -85,3 +86,9 @@ def test_strict_datetime():
             'input': '2017-05-05T10:10:10',
         }
     ]
+
+
+@pytest.mark.parametrize('seconds', [-(2**31), -3e9, -86400, 86400, 2**31 - 1])
+def test_tzinfo_offset_out_of_range(seconds: float) -> None:
+    with pytest.raises(ValueError, match='TzInfo offset must be strictly between -86400 and 86400'):
+        TzInfo(seconds)
