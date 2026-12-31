@@ -158,40 +158,8 @@ impl EitherTimedelta<'_> {
 
     pub fn total_seconds(&self) -> PyResult<f64> {
         match self {
-            Self::Raw(timedelta) => {
-                let mut days: i64 = i64::from(timedelta.day);
-                let mut seconds: i64 = i64::from(timedelta.second);
-                let mut microseconds = i64::from(timedelta.microsecond);
-                if !timedelta.positive {
-                    days = -days;
-                    seconds = -seconds;
-                    microseconds = -microseconds;
-                }
-
-                let days_seconds = (86_400 * days) + seconds;
-                if let Some(days_seconds_as_micros) = days_seconds.checked_mul(1_000_000) {
-                    let total_microseconds = days_seconds_as_micros + microseconds;
-                    Ok(total_microseconds as f64 / 1_000_000.0)
-                } else {
-                    // Fall back to floating-point operations if the multiplication overflows
-                    let total_seconds = days_seconds as f64 + microseconds as f64 / 1_000_000.0;
-                    Ok(total_seconds)
-                }
-            }
-            Self::PyExact(py_timedelta) => {
-                let days: i64 = py_timedelta.get_days().into(); // -999999999 to 999999999
-                let seconds: i64 = py_timedelta.get_seconds().into(); // 0 through 86399
-                let microseconds = py_timedelta.get_microseconds(); // 0 through 999999
-                let days_seconds = (86_400 * days) + seconds;
-                if let Some(days_seconds_as_micros) = days_seconds.checked_mul(1_000_000) {
-                    let total_microseconds = days_seconds_as_micros + i64::from(microseconds);
-                    Ok(total_microseconds as f64 / 1_000_000.0)
-                } else {
-                    // Fall back to floating-point operations if the multiplication overflows
-                    let total_seconds = days_seconds as f64 + f64::from(microseconds) / 1_000_000.0;
-                    Ok(total_seconds)
-                }
-            }
+            Self::Raw(timedelta) => Ok(duration_as_f64(timedelta, 1_000_000.0)),
+            Self::PyExact(py_timedelta) => Ok(pytimedelta_exact_as_f64(py_timedelta, 1_000_000.0)),
             Self::PySubclass(py_timedelta) => py_timedelta
                 .call_method0(intern!(py_timedelta.py(), "total_seconds"))?
                 .extract(),
@@ -200,46 +168,44 @@ impl EitherTimedelta<'_> {
 
     pub fn total_milliseconds(&self) -> PyResult<f64> {
         match self {
-            Self::Raw(timedelta) => {
-                let mut days: i64 = i64::from(timedelta.day);
-                let mut seconds: i64 = i64::from(timedelta.second);
-                let mut microseconds = i64::from(timedelta.microsecond);
-                if !timedelta.positive {
-                    days = -days;
-                    seconds = -seconds;
-                    microseconds = -microseconds;
-                }
-
-                let days_seconds = (86_400 * days) + seconds;
-                if let Some(days_seconds_as_micros) = days_seconds.checked_mul(1_000_000) {
-                    let total_microseconds = days_seconds_as_micros + microseconds;
-                    Ok(total_microseconds as f64 / 1_000.0)
-                } else {
-                    // Fall back to floating-point operations if the multiplication overflows
-                    let total_seconds = days_seconds as f64 + microseconds as f64 / 1_000.0;
-                    Ok(total_seconds)
-                }
-            }
-            Self::PyExact(py_timedelta) => {
-                let days: i64 = py_timedelta.get_days().into(); // -999999999 to 999999999
-                let seconds: i64 = py_timedelta.get_seconds().into(); // 0 through 86399
-                let microseconds = py_timedelta.get_microseconds(); // 0 through 999999
-                let days_seconds = (86_400 * days) + seconds;
-                if let Some(days_seconds_as_micros) = days_seconds.checked_mul(1_000_000) {
-                    let total_microseconds = days_seconds_as_micros + i64::from(microseconds);
-                    Ok(total_microseconds as f64 / 1_000.0)
-                } else {
-                    // Fall back to floating-point operations if the multiplication overflows
-                    let total_milliseconds = days_seconds as f64 * 1_000.0 + f64::from(microseconds) / 1_000.0;
-                    Ok(total_milliseconds)
-                }
-            }
+            Self::Raw(timedelta) => Ok(duration_as_f64(timedelta, 1_000.0)),
+            Self::PyExact(py_timedelta) => Ok(pytimedelta_exact_as_f64(py_timedelta, 1_000.0)),
             Self::PySubclass(py_timedelta) => {
                 let total_seconds: f64 = py_timedelta
                     .call_method0(intern!(py_timedelta.py(), "total_seconds"))?
                     .extract()?;
                 Ok(total_seconds / 1000.0)
             }
+        }
+    }
+}
+
+fn duration_as_f64(duration: &Duration, microseconds_per_unit: f64) -> f64 {
+    microseconds_as_f64(
+        duration.signed_total_seconds(),
+        i64::from(duration.signed_microseconds()),
+        microseconds_per_unit,
+    )
+}
+
+fn pytimedelta_exact_as_f64(py_timedelta: &Bound<'_, PyDelta>, microseconds_per_unit: f64) -> f64 {
+    let days: i64 = py_timedelta.get_days().into(); // -999999999 to 999999999
+    let seconds: i64 = py_timedelta.get_seconds().into(); // 0 through 86399
+    let microseconds: i64 = py_timedelta.get_microseconds().into(); // 0 through 999999
+    microseconds_as_f64(86_400 * days + seconds, microseconds, microseconds_per_unit)
+}
+
+/// Convert a duration of `days_seconds` seconds and `microseconds` microseconds to a float number
+/// of seconds (if `microseconds_per_unit` is `1_000_000.0`) or milliseconds (if it is `1_000.0`).
+fn microseconds_as_f64(days_seconds: i64, microseconds: i64, microseconds_per_unit: f64) -> f64 {
+    let total_microseconds = days_seconds
+        .checked_mul(1_000_000)
+        .and_then(|days_seconds_as_micros| days_seconds_as_micros.checked_add(microseconds));
+    match total_microseconds {
+        Some(total_microseconds) => total_microseconds as f64 / microseconds_per_unit,
+        // Fall back to floating-point operations if the total number of microseconds overflows:
+        None => {
+            days_seconds as f64 * (1_000_000.0 / microseconds_per_unit) + microseconds as f64 / microseconds_per_unit
         }
     }
 }
@@ -834,7 +800,7 @@ impl TryFrom<i32> for TzInfo {
     type Error = PyErr;
 
     fn try_from(seconds: i32) -> PyResult<Self> {
-        if seconds.abs() >= 86400 {
+        if seconds.unsigned_abs() >= 86400 {
             Err(PyValueError::new_err(format!(
                 "TzInfo offset must be strictly between -86400 and 86400 (24 hours) seconds, got {seconds}"
             )))
