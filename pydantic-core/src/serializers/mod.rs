@@ -67,7 +67,7 @@ impl SchemaSerializer {
     ) -> PyResult<Self> {
         // use_prebuilt=true by default, but false during rebuilds to avoid stale references
         // to old serializers (see https://github.com/pydantic/pydantic/issues/12446)
-        let mut definitions_builder = DefinitionsBuilder::new(_use_prebuilt);
+        let mut definitions_builder = DefinitionsBuilder::new(_use_prebuilt, CombinedSerializer::build);
         let serializer = CombinedSerializer::build(schema.cast()?, config, &mut definitions_builder)?;
         Ok(Self {
             serializer,

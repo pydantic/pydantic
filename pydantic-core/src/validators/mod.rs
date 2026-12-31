@@ -150,7 +150,9 @@ impl SchemaValidator {
     ) -> PyResult<Self> {
         // _use_prebuilt=true by default, but false during rebuilds to avoid stale references
         // to old validators (see pydantic-core issue #1894)
-        let mut definitions_builder = DefinitionsBuilder::new(_use_prebuilt);
+        let mut definitions_builder = DefinitionsBuilder::new(_use_prebuilt, |schema, config, definitions| {
+            build_validator(schema, config, definitions)
+        });
 
         let validator = build_validator(schema, config, &mut definitions_builder)?;
         let definitions = definitions_builder.finish()?;
