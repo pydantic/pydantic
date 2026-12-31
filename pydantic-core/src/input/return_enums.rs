@@ -12,7 +12,6 @@ use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyComplex, PyFloat, PyFrozenSet, PyIterator, PyList, PyMapping, PySet, PyString};
 
-use pyo3::IntoPyObjectExt;
 use serde::{Serialize, Serializer, ser::Error};
 use smallvec::SmallVec;
 
@@ -547,26 +546,13 @@ impl<'py> EitherInt<'py> {
         }
     }
 
-    pub fn into_i64(self, py: Python<'py>) -> ValResult<i64> {
+    /// The integer as an `i64`, or `None` if it doesn't fit.
+    pub fn as_i64(&self) -> Option<i64> {
         match self {
-            EitherInt::I64(i) => Ok(i),
-            EitherInt::U64(u) => match i64::try_from(u) {
-                Ok(u) => Ok(u),
-                Err(_) => Err(ValError::new(
-                    ErrorTypeDefaults::IntParsingSize,
-                    u.into_bound_py_any(py)?,
-                )),
-            },
-            EitherInt::BigInt(u) => match i64::try_from(u) {
-                Ok(u) => Ok(u),
-                Err(e) => Err(ValError::new(
-                    ErrorTypeDefaults::IntParsingSize,
-                    e.into_original().into_bound_py_any(py)?,
-                )),
-            },
-            EitherInt::Py(i) => i
-                .extract()
-                .map_err(|_| ValError::new(ErrorTypeDefaults::IntParsingSize, &i)),
+            EitherInt::I64(i) => Some(*i),
+            EitherInt::U64(u) => i64::try_from(*u).ok(),
+            EitherInt::BigInt(b) => i64::try_from(b).ok(),
+            EitherInt::Py(i) => i.extract().ok(),
         }
     }
 

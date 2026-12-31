@@ -55,3 +55,16 @@ def test_literal_field(typing_literal):
     ta = TypeAdapter(typing_literal['foo'])
 
     assert ta.validate_python('foo') == 'foo'
+
+
+def test_literal_large_int() -> None:
+    """Integers larger than 64 bits can be used alongside smaller ones."""
+    large_int = 2**64 + 1
+    ta = TypeAdapter(Literal[large_int, -large_int, 1])
+
+    for value in (large_int, -large_int, 1):
+        assert ta.validate_python(value) == value
+        assert ta.validate_json(str(value)) == value
+
+    with pytest.raises(ValidationError, check=lambda e: e.errors()[0]['type'] == 'literal_error'):
+        ta.validate_python(large_int + 1)

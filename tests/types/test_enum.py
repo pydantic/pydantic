@@ -418,3 +418,22 @@ def test_enum_with_namedtuple_values() -> None:
 
     with pytest.raises(ValidationError):
         Model2(value=NT('bar'))
+
+
+@pytest.mark.parametrize('base', [Enum, IntEnum])
+def test_enum_large_int_value(base: type[Enum]) -> None:
+    """Integer values larger than 64 bits can be used alongside smaller ones."""
+    large_int = 2**64 + 1
+
+    class MyEnum(base):
+        LARGE = large_int
+        SMALL = 1
+
+    ta = TypeAdapter(MyEnum)
+
+    assert ta.validate_python(large_int) is MyEnum.LARGE
+    assert ta.validate_json(str(large_int)) is MyEnum.LARGE
+    assert ta.validate_python(1) is MyEnum.SMALL
+
+    with pytest.raises(ValidationError, check=lambda e: e.errors()[0]['type'] == 'enum'):
+        ta.validate_python(large_int + 1)

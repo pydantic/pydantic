@@ -114,13 +114,13 @@ impl<T: Debug> LiteralLookup<T> {
                 return Ok(Some((input, &self.values[*false_value])));
             }
         }
+        // Integers which don't fit in an `i64` are looked up in `expected_py_dict` below:
         if let Some(expected_ints) = &self.expected_int
             && let Ok(either_int) = input.exact_int()
+            && let Some(int) = either_int.as_i64()
+            && let Some(id) = expected_ints.get(&int)
         {
-            let int = either_int.into_i64(py)?;
-            if let Some(id) = expected_ints.get(&int) {
-                return Ok(Some((input, &self.values[*id])));
-            }
+            return Ok(Some((input, &self.values[*id])));
         }
         if let Some(expected_strings) = &self.expected_str {
             let validation_result = if input.as_python().is_some() {
@@ -210,13 +210,26 @@ impl<T: Debug> LiteralLookup<T> {
         input: &'a I,
         strict: bool,
     ) -> ValResult<Option<&T>> {
-        if let Some(expected_ints) = &self.expected_int
-            && let Ok(either_int) = input.validate_int(strict)
-            && let Some(id) = expected_ints.get(&either_int.into_inner().into_i64(py)?)
-        {
-            return Ok(Some(&self.values[*id]));
+        if self.expected_int.is_none() && self.expected_py_dict.is_none() {
+            return Ok(None);
         }
-        Ok(None)
+        let Ok(either_int) = input.validate_int(strict) else {
+            return Ok(None);
+        };
+        let either_int = either_int.into_inner();
+        let id = match either_int.as_i64() {
+            Some(int) => self.expected_int.as_ref().and_then(|ints| ints.get(&int)).copied(),
+            // Integers which don't fit in an `i64` are stored in `expected_py_dict`:
+            None => match &self.expected_py_dict {
+                Some(expected_py_dict) => expected_py_dict
+                    .bind(py)
+                    .get_item(either_int)?
+                    .map(|id| id.extract())
+                    .transpose()?,
+                None => None,
+            },
+        };
+        Ok(id.map(|id| &self.values[id]))
     }
 
     /// Used by str enums
