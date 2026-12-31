@@ -270,7 +270,7 @@ def field_serializer(  # noqa: D417
             - `wrap` means the function will be called with an argument to optionally call the
                default serialization logic.
         return_type: Optional return type for the function, if omitted it will be inferred from the type annotation.
-        when_used: Determines the serializer will be used for serialization.
+        when_used: Determines when the serializer will be used for serialization.
         check_fields: Whether to check that the fields actually exist on the model.
 
     Raises:
@@ -366,7 +366,7 @@ def model_serializer(  # pyright: ignore[reportInconsistentOverload]
 ):
     """Decorator that enables custom model serialization.
 
-    This is useful when a model need to be serialized in a customized manner, allowing for flexibility beyond just specific fields.
+    This is useful when a model needs to be serialized in a customized manner, allowing for flexibility beyond just specific fields.
 
     An example would be to serialize temperature to the same temperature scale, such as degrees Celsius.
 

@@ -5,11 +5,12 @@ use std::str::FromStr;
 use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString};
-use pyo3::{PyErrArguments, intern};
+use pyo3::{PyErrArguments, PyTraverseError, PyVisit, intern};
 
 use crate::ValidationError;
 use crate::errors::{PyLineError, ValError};
 use crate::input::InputType;
+use crate::py_gc::PyGcTraverse;
 use crate::tools::SchemaDict;
 
 pub fn schema_or_config<'py, T>(
@@ -39,6 +40,27 @@ where
     T: FromPyObjectOwned<'py>,
 {
     schema_or_config(schema, config, key, key)
+}
+
+/// The config that a schema is built with, given the config of its parent.
+///
+/// Models, dataclasses and typed dicts ignore the parent config, the config from their schema is always used.
+/// Pydantic models and dataclasses never use the parent config. A stdlib dataclass or a `TypedDict` without
+/// its own config should use it (see the "Configuration propagation" section of the docs), but Pydantic already
+/// does this during schema generation, by setting the parent config on their schema.
+///
+/// For serializers, see also `CombinedSerializer::effective_config()`.
+pub fn effective_config<'py>(
+    schema: &Bound<'py, PyDict>,
+    parent_config: Option<&Bound<'py, PyDict>>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let py = schema.py();
+    let type_: Bound<'_, PyString> = schema.get_as_req(intern!(py, "type"))?;
+    if matches!(type_.to_str()?, "model" | "dataclass" | "typed-dict") {
+        schema.get_as(intern!(py, "config"))
+    } else {
+        Ok(parent_config.cloned())
+    }
 }
 
 pub fn is_strict(schema: &Bound<'_, PyDict>, config: Option<&Bound<'_, PyDict>>) -> PyResult<bool> {
@@ -122,6 +144,13 @@ impl SchemaError {
 
 #[pymethods]
 impl SchemaError {
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        match &self.0 {
+            SchemaErrorEnum::Message(_) => Ok(()),
+            SchemaErrorEnum::ValidationError(err) => err.py_gc_traverse(&visit),
+        }
+    }
+
     #[new]
     fn py_new(message: String) -> Self {
         Self(SchemaErrorEnum::Message(message))

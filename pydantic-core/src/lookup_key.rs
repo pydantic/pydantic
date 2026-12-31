@@ -14,7 +14,7 @@ use smallvec::SmallVec;
 use crate::build_tools::py_schema_err;
 use crate::errors::{ErrorType, LocItem, Location, ValError, ValLineError, ValResult, py_err_string};
 use crate::input::StringMapping;
-use crate::tools::{mapping_get, py_err, py_get_attrs};
+use crate::tools::{mapping_get, py_err};
 
 /// The possible choices for an alias value in Python
 #[derive(FromPyObject)]
@@ -24,7 +24,7 @@ pub(crate) enum ValidationAlias {
     /// `list[int | str]`
     AliasPath(LookupPath),
     /// `list[list[int | str]]`
-    AliasChoices(#[pyo3(from_py_with = LookupPath::from_mulitiple_list)] SmallVec<[LookupPath; 1]>),
+    AliasChoices(#[pyo3(from_py_with = LookupPath::from_multiple_list)] SmallVec<[LookupPath; 1]>),
 }
 
 impl ValidationAlias {
@@ -85,7 +85,7 @@ impl LookupPath {
         Ok(Self { first_item, rest })
     }
 
-    fn from_mulitiple_list(obj: &Bound<'_, PyAny>) -> PyResult<SmallVec<[LookupPath; 1]>> {
+    fn from_multiple_list(obj: &Bound<'_, PyAny>) -> PyResult<SmallVec<[LookupPath; 1]>> {
         let list = obj.cast::<PyList>()?;
         if list.is_empty() {
             return py_schema_err!("Lookup paths should have at least one element");
@@ -111,7 +111,7 @@ impl LookupPath {
     }
 
     pub fn simple_py_get_attr<'py>(&self, obj: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.get_impl(obj, py_get_attrs, |d, loc| loc.py_get_attrs(&d))
+        self.get_impl(obj, PyAnyMethods::getattr_opt, |d, loc| loc.py_get_attrs(&d))
     }
 
     pub fn py_get_attr<'py>(
@@ -258,6 +258,14 @@ impl fmt::Display for PathItem {
     }
 }
 
+/// Convert the absolute value of a negative index (as stored in [`PathItem::Neg`]) to the index.
+///
+/// The absolute value is at most `isize::MIN.unsigned_abs()`, so the index always fits in an `i64`
+/// (but negating the absolute value cast as an `i64` would overflow for `i64::MIN`).
+pub(crate) fn negative_index(abs_index: usize) -> i64 {
+    0_i64.wrapping_sub_unsigned(abs_index as u64)
+}
+
 impl<'py> IntoPyObject<'py> for &'_ PathItem {
     type Target = PyAny;
     type Output = Bound<'py, PyAny>;
@@ -267,10 +275,7 @@ impl<'py> IntoPyObject<'py> for &'_ PathItem {
         match self {
             PathItem::S(path_item_string) => path_item_string.into_bound_py_any(py),
             PathItem::Pos(val) => val.into_bound_py_any(py),
-            PathItem::Neg(val) => {
-                let neg_value = -(*val as i64);
-                neg_value.into_bound_py_any(py)
-            }
+            PathItem::Neg(val) => negative_index(*val).into_bound_py_any(py),
         }
     }
 }
@@ -294,7 +299,10 @@ impl PathItem {
             Err(e) => e.into_inner(),
         };
 
-        if let Ok(usize_key) = obj.extract::<usize>() {
+        // Positive indices are converted to an `i64` (e.g. in error locations), so larger values are rejected:
+        if let Ok(usize_key) = obj.extract::<usize>()
+            && i64::try_from(usize_key).is_ok()
+        {
             Ok(Self::Pos(usize_key))
         } else if let Ok(int_key) = obj.extract::<isize>() {
             // usize has more possible positive values than isize, so guaranteed negative here
@@ -351,7 +359,7 @@ impl PathItem {
         match self {
             Self::S(PathItemString(key)) => LocItem::from(key.clone()),
             Self::Pos(index) => LocItem::from(*index),
-            Self::Neg(index) => LocItem::from(-(*index as i64)),
+            Self::Neg(index) => LocItem::from(negative_index(*index)),
         }
     }
 }
@@ -366,7 +374,7 @@ impl PathItemString {
             // FIXME: should this instance check be for Mapping instead of Dict, and use `mapping_get`?
             Ok(obj.get_item(self).ok())
         } else {
-            py_get_attrs(obj, self)
+            obj.getattr_opt(self)
         }
     }
 }

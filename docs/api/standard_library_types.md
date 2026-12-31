@@ -17,8 +17,8 @@ Built-in type: [`bool`][]
 <h3>Validation</h3>
 
 * A valid [`bool`][] instance, i.e. `True` or `False`.
-* The integers `0` or `1`.
-* A string, which when converted to lowercase is one of `'0'`, `'off'`, `'f'`, `'false'`, `'n'`, `'no'`, `'1'`, `'on'` `'t'`, `'true'`, `'y'`, `'yes'`.
+* The integers `0` or `1`, as well as floats and [`Decimal`][decimal.Decimal] instances equal to `0` or `1` (e.g. `1.0`).
+* A string, which when converted to lowercase is one of `'0'`, `'off'`, `'f'`, `'false'`, `'n'`, `'no'`, `'1'`, `'on'`, `'t'`, `'true'`, `'y'`, `'yes'`.
 * [`bytes`][] objects that are valid per the previous rule when decoded to a string.
 
 <h3>Strictness</h3>
@@ -130,12 +130,13 @@ See also: [`ByteSize`][pydantic.types.ByteSize].
 <h3>Validation</h3>
 
 * [`bytes`][] instances are validated as is.
-* Strings and [`bytearray`][] instances are converted as bytes, following the [`val_json_bytes`][pydantic.ConfigDict.val_json_bytes] configuration value
+* Strings are converted as bytes, following the [`val_json_bytes`][pydantic.ConfigDict.val_json_bytes] configuration value
   (despite its name, it applies to both Python and JSON modes).
+* [`bytearray`][] instances are converted directly to [`bytes`][], preserving their contents.
 
 <h3>Constraints</h3>
 
-Strings support the following constraints:
+Bytes support the following constraints:
 
 | Constraint         | Description                     | JSON Schema                                                                                      |
 | ------------------ | --------------------------------| -------------------------------------------------------------------------------------------------|
@@ -144,6 +145,22 @@ Strings support the following constraints:
 
 The `MinLen` and `MaxLen` metadata types from the [`annotated-types`](https://github.com/annotated-types/annotated-types)
 library can also be used.
+
+The constraints apply to the number of bytes, while the `minLength` and `maxLength` JSON Schema keywords apply to the number
+of characters of the encoded string. As such, the generated values depend on the [`val_json_bytes`][pydantic.ConfigDict.val_json_bytes]
+configuration value (or [`ser_json_bytes`][pydantic.ConfigDict.ser_json_bytes] in serialization mode), and are computed so that
+any valid value is accepted by the JSON Schema:
+
+| Encoding   | `minLength`                | `maxLength`                | Reason                                       |
+| ---------- | -------------------------- | -------------------------- | -------------------------------------------- |
+| `'utf8'`   | `ceil(min_length / 4)`     | `max_length`               | A character is encoded as one to four bytes. |
+| `'hex'`    | `2 * min_length`           | `2 * max_length`           | A byte is encoded as two characters.         |
+| `'base64'` | `ceil(4 * min_length / 3)` | `4 * ceil(max_length / 3)` | Three bytes are encoded as four characters.  |
+
+With the `'base64'` encoding, the padding is optional during validation, so only the upper bound includes it.
+
+With the `'utf8'` and `'base64'` encodings, the JSON Schema may accept strings that fail validation, as the exact number
+of bytes can't be expressed with these keywords.
 
 <h3>Strictness</h3>
 
@@ -219,29 +236,29 @@ Built-in type: [`float`][].
 <h4>Validation</h4>
 
 * Floats are validated as-is.
-* String and bytes are attempted to be converted to floats and validated as-is.
+* Strings and bytes are attempted to be converted to floats and validated as-is
   (see the [Rust implementation](https://doc.rust-lang.org/src/core/num/float_parse.rs.html) for details).
 * If the input has a [`__float__()`][object.__float__] method, it will be called to convert the input into
   a float. If `__float__()` is not defined, it falls back to [`__index__()`][object.__index__]. This includes
-  (but not limited to) the [`Decimal`][decimal.Decimal] and [`Fraction`][fractions.Fraction] types.
+  (but is not limited to) the [`Decimal`][decimal.Decimal] and [`Fraction`][fractions.Fraction] types.
 
 <h4>Constraints</h4>
 
 Floats support the following constraints:
 
-| Constraint      | Description                                             | JSON Schema                                                                                             |
-| --------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `le`            | The value must be less than or equal to this number     | [`maximum`](https://json-schema.org/understanding-json-schema/reference/numeric#range) keyword          |
-| `ge`            | The value must be greater than or equal to this number  | [`minimum`](https://json-schema.org/understanding-json-schema/reference/numeric#range) keyword          |
-| `lt`            | The value must be strictly less than this number        | [`exclusiveMaximum`](https://json-schema.org/understanding-json-schema/reference/numeric#range) keyword |
-| `gt`            | The value must be strictly greater than this number     | [`exclusiveMinimum`](https://json-schema.org/understanding-json-schema/reference/numeric#range) keyword |
-| `multiple_of`   | The value must be a multiple of this number             | [`multipleOf`](https://json-schema.org/understanding-json-schema/reference/numeric#multiples) keyword   |
-| `allow_inf_nan` | Whether to allow NaN (not-a-number) and infinite values | N/A                                                                                                     |
+| Constraint      | Description                                                                  | JSON Schema                                                                                             |
+| --------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `le`            | The value must be less than or equal to this number                          | [`maximum`](https://json-schema.org/understanding-json-schema/reference/numeric#range) keyword          |
+| `ge`            | The value must be greater than or equal to this number                       | [`minimum`](https://json-schema.org/understanding-json-schema/reference/numeric#range) keyword          |
+| `lt`            | The value must be strictly less than this number                             | [`exclusiveMaximum`](https://json-schema.org/understanding-json-schema/reference/numeric#range) keyword |
+| `gt`            | The value must be strictly greater than this number                          | [`exclusiveMinimum`](https://json-schema.org/understanding-json-schema/reference/numeric#range) keyword |
+| `multiple_of`   | The value must be a multiple of this number                                  | [`multipleOf`](https://json-schema.org/understanding-json-schema/reference/numeric#multiples) keyword   |
+| `allow_inf_nan` | Whether to allow NaN (not-a-number) and infinite values. Defaults to `True`. | N/A                                                                                                     |
 
 These constraints can be provided using the [`Field()`][pydantic.Field] function.
 
 The [`annotated-types`](https://github.com/annotated-types/annotated-types) library also provides the `Le`, `Ge`, `Lt`, `Gt` and `MultipleOf` metadata types,
-as well as the `IsFinite`, `IsNotFinite`, `IsNan`, `IsNotNan`, `IsAscii`, `IsInfinite` and `IsNotInfinite` predicates
+as well as the `IsFinite`, `IsNotFinite`, `IsNan`, `IsNotNan`, `IsInfinite` and `IsNotInfinite` predicates
 (must be parameterized with `float`, e.g. `IsFinite[float]`). The [`AllowInfNan`][pydantic.types.AllowInfNan] type can also be used.
 
 Pydantic also provides the following types as convenience aliases:
@@ -270,7 +287,7 @@ Standard library type: [`enum.IntEnum`][].
 <h4>Validation</h4>
 
 * If the [`enum.IntEnum`][] type is used directly, any [`enum.IntEnum`][] instance is validated as-is
-* If an [`enum.IntEnum`][] subclass is used as a type, any enum member or value that correspond to the
+* If an [`enum.IntEnum`][] subclass is used as a type, any enum member or value that corresponds to the
   enum members values is validated as-is.
 
 See [Enums](#enums) for more details.
@@ -286,7 +303,8 @@ Standard library type: [`decimal.Decimal`][].
 <h4>Validation</h4>
 
 * [`Decimal`][decimal.Decimal] instances are validated as is.
-* Any value accepted by the [`Decimal`][decimal.Decimal] constructor.
+* Floats are converted to strings before being passed to the [`Decimal`][decimal.Decimal] constructor.
+* All other values are passed to the [`Decimal`][decimal.Decimal] constructor, except boolean values which are rejected.
 
 <h4>Constraints</h4>
 
@@ -299,9 +317,9 @@ Decimals support the following constraints (numbers must be coercible to decimal
 | `lt`             | The value must be strictly less than this number                                                                    | [`exclusiveMaximum`](https://json-schema.org/understanding-json-schema/reference/numeric#range) keyword                        |
 | `gt`             | The value must be strictly greater than this number                                                                 | [`exclusiveMinimum`](https://json-schema.org/understanding-json-schema/reference/numeric#range) keyword                        |
 | `multiple_of`    | The value must be a multiple of this number                                                                         | [`multipleOf`](https://json-schema.org/understanding-json-schema/reference/numeric#multiples) keyword                          |
-| `allow_inf_nan`  | Whether to allow NaN (not-a-number) and infinite values                                                             | N/A                                                                                                                            |
-| `max_digits`     | The maximum number of decimal digits allowed. The zero before the decimal point and trailing zeros are not counted. | N/A (see below)                                                                                                           |
-| `decimal_places` | The maximum number of decimal places allowed. Trailing zeros are not counted.                                       | N/A (see below)                                                                                                           |
+| `allow_inf_nan`  | Whether to allow NaN (not-a-number) and infinite values. Defaults to `False`.                                       | N/A                                                                                                                            |
+| `max_digits`     | The maximum number of decimal digits allowed. The zero before the decimal point and trailing zeros are not counted. | N/A (see below)                                                                                                                |
+| `decimal_places` | The maximum number of decimal places allowed. Trailing zeros are not counted.                                       | N/A (see below)                                                                                                                |
 
 /// version-changed | v2.12
 The JSON Schema includes a [`pattern`](https://json-schema.org/understanding-json-schema/reference/string#regexp) matching the `max_digits`
@@ -378,7 +396,7 @@ print(my_model.model_dump_json())  # (2)!
 #> {"f":2.1}
 ```
 
-1. In Python mode, `f`remains a [`Decimal`][decimal.Decimal] instance.
+1. In Python mode, `f` remains a [`Decimal`][decimal.Decimal] instance.
 2. In JSON mode, `f` is serialized as a float.
 
 <!-- old anchor added for backwards compatibility -->
@@ -396,7 +414,7 @@ Built-in type: [`complex`][].
 
 * [`complex`][] instances are validated as-is.
 * In Python mode, data is validated using the [`complex()`][complex] constructor.
-* In JSON mode, string are validated using the [`complex()`][complex] constructor,
+* In JSON mode, strings are validated using the [`complex()`][complex] constructor,
    numbers (integers and floats) are used as the real part.
 
 <h4>Strictness</h4>
@@ -425,8 +443,8 @@ Standard library type: [`fractions.Fraction`][].
 <h4>Validation</h4>
 
 * [`Fraction`][fractions.Fraction] instances are validated as is.
-* Floats, strings and [`decimal.Decimal`][] instances are validated using the [`Fraction()`][fractions.Fraction]
-  constructor.
+* Integers, floats, strings and [`decimal.Decimal`][] instances are validated using the
+  [`Fraction()`][fractions.Fraction] constructor.
 
 <h4>Strictness</h4>
 
@@ -445,6 +463,10 @@ and [JSON](../concepts/serialization.md#json-mode) modes.
 
 Pydantic supports the following [date and time](https://docs.python.org/library/datetime.html#available-types)
 types from the [`datetime`][] standard library:
+
+!!! warning "Mocking the current time"
+    Pydantic does not work well with [freezegun](https://pypi.org/project/freezegun/) as freezegun replaces the
+    [`datetime`][] classes with its own subclasses. Instead, we recommend using [time-machine](https://pypi.org/project/time-machine/).
 
 <!-- old anchor added for backwards compatibility -->
 <!-- markdownlint-disable-next-line no-empty-links -->
@@ -627,7 +649,7 @@ In [JSON mode](../concepts/serialization.md#json-mode), they are serialized as s
 
 <h4>Constraints</h4>
 
-Time support the following constraints (constraint values must be coercible to a [`time`][datetime.time] instance):
+Times support the following constraints (constraint values must be coercible to a [`time`][datetime.time] instance):
 
 | Constraint | Description                                          | JSON Schema |
 | ---------- | ---------------------------------------------------- | ----------- |
@@ -687,15 +709,20 @@ Standard library type: [`datetime.timedelta`][].
 <h4>Validation</h4>
 
 * [`timedelta`][datetime.timedelta] instances are validated as is.
-* Strings and bytes are validated according to the [RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) time format.
+* Strings and bytes are validated as durations, in one of the following formats:
+    * The [ISO 8601](https://en.wikipedia.org/wiki/ISO_8601#Durations) duration format, e.g. `P3DT12H30M5S`.
+    * An optional number of days followed by an optional `HH:MM[:SS[.ffffff]]` time, e.g. `1 day, 01:02:03`,
+      `2 days` or `12:30:00`.
+
+    See the [speedate](https://docs.rs/speedate/latest/speedate/struct.Duration.html) documentation for more details.
 * Integers and floats (or values that can be coerced to such numbers) are validated as seconds.
 
 <h4>Constraints</h4>
 
-Timedeltas support the following constraints (constraint values must be coercible to a [`timedata`][datetime.timedelta] instance):
+Timedeltas support the following constraints (constraint values must be coercible to a [`timedelta`][datetime.timedelta] instance):
 
 | Constraint | Description                                               | JSON Schema |
-| ---------- | ---------------------------------------------------- -----| ----------- |
+| ---------- | --------------------------------------------------------- | ----------- |
 | `le`       | The value must be less than or equal to this timedelta    | N/A         |
 | `ge`       | The value must be greater than or equal to this timedelta | N/A         |
 | `lt`       | The value must be strictly less than this timedelta       | N/A         |
@@ -715,7 +742,7 @@ In [JSON mode](../concepts/serialization.md#json-mode), they are serialized as s
 <h4>Strictness</h4>
 
 In [strict mode](../concepts/strict_mode.md), only [`timedelta`][datetime.timedelta] instances are accepted. In JSON mode, only strings complying to the
-[RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) format are accepted.
+duration formats listed above are accepted.
 
 <h4>JSON keys</h4>
 
@@ -759,7 +786,7 @@ Standard library type: [`enum.Enum`][].
 <h3>Validation</h3>
 
 * If the [`enum.Enum`][] type is used directly, any [`enum.Enum`][] instance is validated as-is.
-* If an [`enum.Enum`][] subclass is used as a type, any enum member or value that correspond to the
+* If an [`enum.Enum`][] subclass is used as a type, any enum member or value that corresponds to the
   enum members [values][enum.Enum.value] is validated as-is.
 
 <h3>Serialization</h3>
@@ -787,12 +814,12 @@ Keys for non-string values and `Flag` combinations were previously rejected.
 <h3>Example</h3>
 
 ```python
-from enum import Enum, IntEnum
+from enum import IntEnum, StrEnum
 
 from pydantic import BaseModel, ValidationError
 
 
-class FruitEnum(str, Enum):
+class FruitEnum(StrEnum):
     PEAR = 'pear'
     BANANA = 'banana'
 
@@ -849,6 +876,19 @@ using [`list`][] or [`tuple`][] will allow most other iterables as input, with b
 !!! note "Strictness on collection types"
     When applying [strict mode](../concepts/strict_mode.md) on collection types, strictness will *not* apply
     to the inner types. This may change in the future, see [this issue](https://github.com/pydantic/pydantic/issues/12319).
+
+!!! warning "Hash collisions with untrusted input"
+    Building a [set](#sets) or [dictionary](#dictionaries) from crafted values can take quadratic time, as some hashes
+    (most notably for integers) aren't randomized in CPython. If the input is untrusted and this is a concern, the number
+    of items can be bounded using the `max_length` constraint:
+
+    ```python
+    from typing import Annotated
+
+    from pydantic import Field, TypeAdapter
+
+    ta = TypeAdapter(Annotated[dict[int, int], Field(max_length=100)])
+    ```
 
 ### Lists
 
@@ -1053,7 +1093,7 @@ Standard library type: [`collections.deque`][] (deprecated alias: [`typing.Deque
 
 <h4>Validation</h4>
 
-Any iterable (except strings, bytes and mappings) is accepted and converted to a [`deque`][collections.deque],
+Any iterable (except strings, bytes, bytearrays and mappings) is accepted and converted to a [`deque`][collections.deque],
 with each item validated against the parameter type. If the input is already a `deque` instance, its
 [`maxlen`][collections.deque.maxlen] attribute is preserved.
 
@@ -1109,7 +1149,7 @@ will apply. The [`Sequence`][collections.abc.Sequence] type can be used when you
 
 <h4>Validation</h4>
 
-Any [`collections.abc.Sequence`][] instance (expect strings and bytes) is accepted. It is converted to a list using the [`list()`][list]
+Any [`collections.abc.Sequence`][] instance (except strings, bytes and bytearrays) is accepted. It is converted to a list using the [`list()`][list]
 constructor, and then converted back to the original input type.
 
 !!! warning "Strings aren't treated as sequences"
@@ -1393,7 +1433,7 @@ Standard library type: [`typing.TypedDict`][] (see also: the [typing specificati
 
 !!! note
     Because of runtime limitations, Pydantic will require using the [`TypedDict`][typing_extensions.TypedDict] type from
-    [`typing_extensions`][] when using Python 3.12 and lower.
+    [`typing_extensions`][] when using Python 3.11 and lower.
 
 [`TypedDict`][typing.TypedDict] declares a dictionary type that expects all of its instances to have a certain set of keys
  where each key is associated with a value of a consistent type.

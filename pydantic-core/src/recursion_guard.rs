@@ -34,9 +34,11 @@ impl<S: ContainsRecursionState> RecursionGuard<'_, S> {
             if !state.insert(obj_id, node_id) {
                 return Err(RecursionError::Cyclic);
             }
-            if state.incr_depth() {
+            if state.at_depth_limit() {
+                state.remove(obj_id, node_id);
                 return Err(RecursionError::Depth);
             }
+            let _ = state.incr_depth();
             Ok(())
         })?;
         Ok(RecursionGuard { state, obj_id, node_id })
@@ -131,6 +133,11 @@ impl RecursionState {
         }
     }
 
+    /// Whether increasing the depth (`incr_depth()`) would exceed the limit.
+    pub fn at_depth_limit(&self) -> bool {
+        self.depth >= RECURSION_GUARD_LIMIT
+    }
+
     pub fn decr_depth(&mut self) {
         // for the same reason as incr_depth, use saturating_sub
         self.depth = self.depth.saturating_sub(1);
@@ -202,26 +209,11 @@ impl RecursionStack {
             Self::Array { data, len } => {
                 *len = len.checked_sub(1).expect("remove from empty recursion guard");
                 // Safety: this is reading what was the back of the initialized array
-                let removed = unsafe { data.get_unchecked_mut(*len) };
+                let removed = unsafe { data.get_unchecked(*len) };
                 assert!(unsafe { removed.assume_init_ref() } == v, "remove did not match insert");
-                // this should compile away to a noop
-                unsafe { std::ptr::drop_in_place(removed.as_mut_ptr()) }
             }
             Self::Set(set) => {
                 set.remove(v);
-            }
-        }
-    }
-}
-
-impl Drop for RecursionStack {
-    fn drop(&mut self) {
-        // This should compile away to a noop as Recursion>Key doesn't implement Drop, but it seemed
-        // desirable to leave this in for safety in case that should change in the future
-        if let Self::Array { data, len } = self {
-            for value in data.iter_mut().take(*len) {
-                // Safety: reading values within bounds
-                unsafe { std::ptr::drop_in_place(value.as_mut_ptr()) };
             }
         }
     }

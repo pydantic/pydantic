@@ -9,13 +9,12 @@ use num_bigint::BigInt;
 
 use pyo3::exceptions::PyTypeError;
 use pyo3::ffi;
-use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::PyFunction;
-use pyo3::types::{PyBytes, PyComplex, PyFloat, PyFrozenSet, PyIterator, PyMapping, PySet, PyString};
+use pyo3::types::{PyBytes, PyComplex, PyFloat, PyFrozenSet, PyIterator, PyList, PyMapping, PySet, PyString};
 
 use pyo3::IntoPyObjectExt;
 use serde::{Serialize, Serializer, ser::Error};
+use smallvec::SmallVec;
 
 use crate::errors::{
     ErrorType, ErrorTypeDefaults, InputValue, ToErrorValue, ValError, ValLineError, ValResult, py_err_string,
@@ -117,6 +116,8 @@ macro_rules! any_next_error {
     };
 }
 
+type ValidationVec = SmallVec<[Py<PyAny>; 8]>;
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn validate_iter_to_vec<'py>(
     py: Python<'py>,
@@ -126,8 +127,8 @@ pub(crate) fn validate_iter_to_vec<'py>(
     validator: &CombinedValidator,
     state: &mut ValidationState<'_, 'py>,
     fail_fast: bool,
-) -> ValResult<Vec<Py<PyAny>>> {
-    let mut output: Vec<Py<PyAny>> = Vec::with_capacity(capacity);
+) -> ValResult<Bound<'py, PyList>> {
+    let mut output = ValidationVec::with_capacity(capacity);
     let mut errors: Vec<ValLineError> = Vec::new();
     let allow_partial = state.allow_partial;
 
@@ -157,7 +158,7 @@ pub(crate) fn validate_iter_to_vec<'py>(
     }
 
     if errors.is_empty() {
-        Ok(output)
+        Ok(PyList::new(py, output.drain(..))?)
     } else {
         Err(ValError::LineErrors(errors))
     }
@@ -278,14 +279,16 @@ pub(crate) fn no_validator_iter_to_vec<'py>(
     input: &(impl Input<'py> + ?Sized),
     iter: impl Iterator<Item = PyResult<impl BorrowInput<'py>>>,
     mut max_length_check: MaxLengthCheck<'_, impl Input<'py> + ?Sized>,
-) -> ValResult<Vec<Py<PyAny>>> {
-    iter.enumerate()
+) -> ValResult<Bound<'py, PyList>> {
+    let mut output = iter
+        .enumerate()
         .map(|(index, result)| {
             let v = result.map_err(|e| any_next_error!(py, e, input, index))?;
             max_length_check.incr()?;
             Ok(v.borrow_input().to_object(py)?.unbind())
         })
-        .collect()
+        .collect::<ValResult<ValidationVec>>()?;
+    Ok(PyList::new(py, output.drain(..))?)
 }
 
 pub(crate) fn iterate_mapping_items<'a, 'py>(
@@ -322,36 +325,6 @@ fn mapping_err<'py>(err: PyErr, py: Python<'py>, input: &'py (impl Input<'py> + 
 }
 
 const MAPPING_TUPLE_ERROR: &str = "Mapping items must be tuples of (key, value) pairs";
-
-/// Iterate over attributes of an object
-pub(crate) fn iterate_attributes<'a, 'py>(
-    object: &'a Bound<'py, PyAny>,
-) -> PyResult<impl Iterator<Item = ValResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> + 'a> {
-    Ok(object.dir()?.into_iter().filter_map(|attr| {
-        let name = match attr.cast_into::<PyString>() {
-            Ok(name) => name,
-            Err(e) => return Some(Err(e.into())),
-        };
-
-        // skip private attributes
-        // from benchmarks this is 14x faster than using the python `startswith` method
-        if !name.to_string_lossy().starts_with('_')
-                // getattr is most likely to fail due to an exception in a @property, skip
-                && let Ok(attr) = object.getattr(&name)
-                // we don't want bound methods to be included, is there a better way to check?
-                // ref https://stackoverflow.com/a/18955425/949890
-                && matches!(attr.hasattr(intern!(attr.py(), "__self__")), Ok(true))
-                // the PyFunction::is_type_of(attr) catches `staticmethod`, but also any other function,
-                // I think that's better than including static methods in the yielded attributes,
-                // if someone really wants fields, they can use an explicit field, or a function to modify input
-                && !attr.is_instance_of::<PyFunction>()
-        {
-            return Some(Ok((name.into_any(), attr)));
-        }
-
-        None
-    }))
-}
 
 #[derive(Debug)]
 pub enum GenericIterator<'data> {

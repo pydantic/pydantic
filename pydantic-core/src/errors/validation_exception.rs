@@ -4,12 +4,13 @@ use std::fmt;
 use std::fmt::{Display, Write};
 use std::str::from_utf8;
 
-use pyo3::exceptions::{PyKeyError, PyTypeError, PyValueError};
-use pyo3::ffi::{self, c_str};
+use pyo3::exceptions::{PyBaseExceptionGroup, PyKeyError, PyTypeError, PyValueError};
+use pyo3::ffi;
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple, PyType};
+use pyo3::{PyTraverseError, PyVisit};
 use serde::ser::{Error, SerializeMap, SerializeSeq};
 use serde::{Serialize, Serializer};
 
@@ -19,6 +20,7 @@ use crate::build_tools::py_schema_error_type;
 use crate::errors::LocItem;
 use crate::get_pydantic_version;
 use crate::input::InputType;
+use crate::py_gc::PyGcTraverse;
 use crate::serializers::{Extra, SerMode, SerializationConfig, SerializationState, WarningsMode};
 use crate::tools::{SchemaDict, safe_repr, write_truncated_to_limited_bytes};
 
@@ -28,7 +30,7 @@ use super::types::ErrorType;
 use super::value_exception::PydanticCustomError;
 use super::{InputValue, ValError};
 
-#[pyclass(extends=PyValueError, module="pydantic_core._pydantic_core", subclass, skip_from_py_object, frozen)]
+#[pyclass(extends=PyValueError, module="pydantic_core._pydantic_core", subclass, frozen)]
 #[derive(Clone)]
 #[cfg_attr(debug_assertions, derive(Debug))]
 pub struct ValidationError {
@@ -37,6 +39,8 @@ pub struct ValidationError {
     input_type: InputType,
     hide_input: bool,
 }
+
+impl_py_gc_traverse!(ValidationError { line_errors, title });
 
 impl ValidationError {
     pub fn new(line_errors: Vec<PyLineError>, title: Py<PyAny>, input_type: InputType, hide_input: bool) -> Self {
@@ -138,26 +142,11 @@ impl ValidationError {
                         line_error.location.to_string().trim()
                     ))
                 };
-
-                // Notes only support 3.11 upwards:
-                #[cfg(Py_3_11)]
-                {
-                    // Add the location context as a note, no direct c api for this,
-                    // fine performance wise, add_note() goes directly to C: "(PyCFunction)BaseException_add_note":
-                    // https://github.com/python/cpython/blob/main/Objects/exceptions.c
-                    if err.call_method1(py, "add_note", (format!("\n{note}"),)).is_ok() {
-                        user_py_errs.push(err.clone_ref(py));
-                    }
-                }
-
-                // Pre 3.11 notes support, use a UserWarning exception instead:
-                #[cfg(not(Py_3_11))]
-                {
-                    use pyo3::exceptions::PyUserWarning;
-
-                    let wrapped = PyUserWarning::new_err((note,));
-                    wrapped.set_cause(py, Some(PyErr::from_value(err.clone_ref(py).into_bound(py))));
-                    user_py_errs.push(wrapped);
+                // Add the location context as a note, no direct c api for this,
+                // fine performance wise, add_note() goes directly to C: "(PyCFunction)BaseException_add_note":
+                // https://github.com/python/cpython/blob/main/Objects/exceptions.c
+                if err.call_method1(py, "add_note", (format!("\n{note}"),)).is_ok() {
+                    user_py_errs.push(err.clone_ref(py));
                 }
             }
         }
@@ -165,38 +154,12 @@ impl ValidationError {
         // Only add the cause if there are actually python user exceptions to show:
         if !user_py_errs.is_empty() {
             let title = "Pydantic User Code Exceptions";
-
-            // Native ExceptionGroup(s) only supported 3.11 and later:
-            #[cfg(Py_3_11)]
-            let cause = {
-                use pyo3::exceptions::PyBaseExceptionGroup;
-                Some(PyBaseExceptionGroup::new_err((title, user_py_errs)).into_value(py))
-            };
-
-            // Pre 3.11 ExceptionGroup support, use the python backport instead:
-            // If something's gone wrong with the backport, just don't add the cause:
-            #[cfg(not(Py_3_11))]
-            let cause = {
-                use pyo3::exceptions::PyImportError;
-                match py.import("exceptiongroup") {
-                    Ok(py_mod) => match py_mod.getattr("ExceptionGroup") {
-                        Ok(group_cls) => group_cls.call1((title, user_py_errs)).ok(),
-                        Err(_) => None,
-                    },
-                    Err(_) => {
-                        return Some(PyImportError::new_err(
-                            "validation_error_cause flag requires the exceptiongroup module backport to be installed when used on Python <3.11.",
-                        ));
-                    }
-                }
-            };
+            let cause = PyBaseExceptionGroup::new_err((title, user_py_errs)).into_value(py);
 
             // Set the cause to the ValidationError:
-            if let Some(cause) = cause {
-                unsafe {
-                    // PyException_SetCause _steals_ a reference to cause, so must use .into_ptr()
-                    ffi::PyException_SetCause(self_.as_ptr(), cause.into_ptr());
-                }
+            unsafe {
+                // PyException_SetCause _steals_ a reference to cause, so must use .into_ptr()
+                ffi::PyException_SetCause(self_.as_ptr(), cause.into_ptr());
             }
         }
         None
@@ -206,35 +169,15 @@ impl ValidationError {
 static URL_ENV_VAR: PyOnceLock<bool> = PyOnceLock::new();
 
 fn include_url_env(py: Python) -> bool {
-    *URL_ENV_VAR.get_or_init(py, || {
-        // Check the legacy env var first.
-        // Using `var_os` here instead of `var` because we don't care about
-        // the value (or whether we're able to decode it as UTF-8), just
-        // whether it exists (and if it does, whether it's non-empty).
-        match std::env::var_os("PYDANTIC_ERRORS_OMIT_URL") {
-            Some(val) => {
-                // We don't care whether warning succeeded or not, hence the assignment
-                let _ = PyErr::warn(
-                    py,
-                    &py.get_type::<pyo3::exceptions::PyDeprecationWarning>(),
-                    c_str!("PYDANTIC_ERRORS_OMIT_URL is deprecated, use PYDANTIC_ERRORS_INCLUDE_URL instead"),
-                    1,
-                );
-                // If OMIT_URL exists but is empty, we include the URL:
-                val.is_empty()
-            }
-            // If the legacy env var doesn't exist, check the documented one:
-            None => match std::env::var("PYDANTIC_ERRORS_INCLUDE_URL") {
-                Ok(val) => val == "1" || val.to_lowercase() == "true",
-                Err(_) => true,
-            },
-        }
+    *URL_ENV_VAR.get_or_init(py, || match std::env::var("PYDANTIC_ERRORS_INCLUDE_URL") {
+        Ok(val) => val == "1" || val.to_lowercase() == "true",
+        Err(_) => true,
     })
 }
 
 static URL_PREFIX: PyOnceLock<String> = PyOnceLock::new();
 
-fn get_formated_url(py: Python) -> &'static str {
+fn get_formatted_url(py: Python) -> &'static str {
     let pydantic_version = match get_pydantic_version(py) {
         // include major and minor version only
         Some(value) => value.split('.').collect::<Vec<&str>>()[..2].join("."),
@@ -244,7 +187,7 @@ fn get_formated_url(py: Python) -> &'static str {
 }
 
 fn get_url_prefix(py: Python<'_>, include_url: bool) -> Option<&str> {
-    if include_url { Some(get_formated_url(py)) } else { None }
+    if include_url { Some(get_formatted_url(py)) } else { None }
 }
 
 // used to convert a validation error back to ValError for wrap functions
@@ -256,6 +199,10 @@ impl ValidationError {
 
 #[pymethods]
 impl ValidationError {
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        self.py_gc_traverse(&visit)
+    }
+
     #[new]
     #[pyo3(signature = (title, line_errors, input_type="python", hide_input=false))]
     fn py_new(title: Py<PyAny>, line_errors: Vec<PyLineError>, input_type: &str, hide_input: bool) -> PyResult<Self> {
@@ -399,13 +346,28 @@ impl ValidationError {
         let py = slf.py();
         let callable = slf.getattr("from_exception_data")?;
         let borrow = slf.try_borrow()?;
-        let args = (
-            &borrow.title,
-            borrow.errors(py, include_url_env(py), true, true)?,
-            borrow.input_type,
-            borrow.hide_input,
-        )
-            .into_pyobject(py)?;
+        let errors = borrow.errors(py, include_url_env(py), true, true)?;
+        // Custom error types can't be looked up from their type string when unpickling,
+        // so pass the `PydanticCustomError` itself:
+        for (line_error, error) in borrow.line_errors.iter().zip(errors.bind(py).iter()) {
+            if let ErrorType::CustomError {
+                error_type,
+                message_template,
+                context,
+            } = &line_error.error_type
+            {
+                let custom_error = Bound::new(
+                    py,
+                    PydanticCustomError::py_new(
+                        error_type.clone(),
+                        message_template.clone(),
+                        context.as_ref().map(|c| c.bind(py).clone()),
+                    ),
+                )?;
+                error.cast::<PyDict>()?.set_item(intern!(py, "type"), custom_error)?;
+            }
+        }
+        let args = (&borrow.title, errors, borrow.input_type, borrow.hide_input).into_pyobject(py)?;
         Ok((callable, args))
     }
 }
@@ -433,6 +395,11 @@ pub struct PyLineError {
     location: Location,
     input_value: Py<PyAny>,
 }
+
+impl_py_gc_traverse!(PyLineError {
+    error_type,
+    input_value
+});
 
 impl From<PyLineError> for ValLineError {
     /// Used to extract line errors from a validation error for wrap functions

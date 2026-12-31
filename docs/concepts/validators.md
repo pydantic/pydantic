@@ -597,7 +597,7 @@ rejected value in its structured errors, so you can see what broke the rule.
 
 ## Validation info
 
-Both the field and model validators callables (in all modes) can optionally take an extra
+Both the field and model validator callables (in all modes) can optionally take an extra
 [`ValidationInfo`][pydantic.ValidationInfo] argument, providing useful extra information, such as:
 
 * [already validated data](#validation-data)

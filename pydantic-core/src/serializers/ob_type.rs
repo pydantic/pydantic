@@ -9,6 +9,7 @@ use pyo3::{PyTypeInfo, intern};
 use strum::Display;
 use strum_macros::EnumString;
 
+use crate::common::frozendict::{as_frozendict, frozendict_type_raw};
 use crate::url::{PyMultiHostUrl, PyUrl};
 
 #[derive(Debug, Clone)]
@@ -21,10 +22,8 @@ pub struct ObTypeLookup {
     string: usize,
     list: usize,
     dict: usize,
-    // `frozendict` builtin, only available on Python 3.15+ (`None` on older versions)
-    // TODO: remove when https://github.com/PyO3/pyo3/pull/6174 gets released, and use a
-    // `frozendict: usize` field from `PyFrozenDict::type_object_raw()` instead, like `dict`:
-    frozendict_object: Option<Py<PyAny>>,
+    // `frozendict` builtin, only available on Python 3.15+ (`0` on older versions)
+    frozendict: usize,
     ordered_dict_object: Py<PyAny>,
     counter_object: Py<PyAny>,
     // other numeric types
@@ -56,6 +55,8 @@ pub struct ObTypeLookup {
     pattern_object: Py<PyAny>,
     // uuid type
     uuid_object: Py<PyAny>,
+    // zoneinfo type
+    zoneinfo_object: Py<PyAny>,
     // `complex` builtin
     complex: usize,
     // ip address types
@@ -83,12 +84,7 @@ impl ObTypeLookup {
             float: PyFloat::type_object_raw(py) as usize,
             list: PyList::type_object_raw(py) as usize,
             dict: PyDict::type_object_raw(py) as usize,
-            frozendict_object: py
-                .import("builtins")
-                .unwrap()
-                .getattr("frozendict")
-                .ok()
-                .map(Bound::unbind),
+            frozendict: frozendict_type_raw(py),
             ordered_dict_object: py
                 .import("collections")
                 .unwrap()
@@ -116,6 +112,7 @@ impl ObTypeLookup {
             path_object: py.import("pathlib").unwrap().getattr("Path").unwrap().unbind(),
             pattern_object: py.import("re").unwrap().getattr("Pattern").unwrap().unbind(),
             uuid_object: py.import("uuid").unwrap().getattr("UUID").unwrap().unbind(),
+            zoneinfo_object: py.import("zoneinfo").unwrap().getattr("ZoneInfo").unwrap().unbind(),
             complex: PyComplex::type_object_raw(py) as usize,
             ipv4_address: py.import("ipaddress").unwrap().getattr("IPv4Address").unwrap().unbind(),
             ipv6_address: py.import("ipaddress").unwrap().getattr("IPv6Address").unwrap().unbind(),
@@ -170,10 +167,7 @@ impl ObTypeLookup {
             ObType::Str => self.string == ob_type,
             ObType::List => self.list == ob_type,
             ObType::Dict => self.dict == ob_type,
-            ObType::Frozendict => self
-                .frozendict_object
-                .as_ref()
-                .is_some_and(|t| t.as_ptr() as usize == ob_type),
+            ObType::Frozendict => self.frozendict == ob_type,
             ObType::OrderedDict => self.ordered_dict_object.as_ptr() as usize == ob_type,
             ObType::Counter => self.counter_object.as_ptr() as usize == ob_type,
             ObType::Decimal => self.decimal_object.as_ptr() as usize == ob_type,
@@ -198,6 +192,7 @@ impl ObTypeLookup {
             ObType::Path => self.path_object.as_ptr() as usize == ob_type,
             ObType::Pattern => self.pattern_object.as_ptr() as usize == ob_type,
             ObType::Uuid => self.uuid_object.as_ptr() as usize == ob_type,
+            ObType::ZoneInfo => self.zoneinfo_object.as_ptr() as usize == ob_type,
             ObType::Complex => self.complex == ob_type,
             ObType::Ipv4Address => self.ipv4_address.as_ptr() as usize == ob_type,
             ObType::Ipv6Address => self.ipv6_address.as_ptr() as usize == ob_type,
@@ -258,11 +253,7 @@ impl ObTypeLookup {
             ObType::List
         } else if ob_type == self.dict {
             ObType::Dict
-        } else if self
-            .frozendict_object
-            .as_ref()
-            .is_some_and(|t| t.as_ptr() as usize == ob_type)
-        {
+        } else if ob_type == self.frozendict {
             ObType::Frozendict
         } else if ob_type == self.ordered_dict_object.as_ptr() as usize {
             ObType::OrderedDict
@@ -300,6 +291,8 @@ impl ObTypeLookup {
             ObType::Complex
         } else if ob_type == self.uuid_object.as_ptr() as usize {
             ObType::Uuid
+        } else if ob_type == self.zoneinfo_object.as_ptr() as usize {
+            ObType::ZoneInfo
         } else if is_pydantic_serializable(op_value) {
             ObType::PydanticSerializable
         } else if is_dataclass(op_value) {
@@ -368,11 +361,7 @@ impl ObTypeLookup {
             ObType::Counter
         } else if value.is_instance_of::<PyDict>() {
             ObType::Dict
-        } else if self
-            .frozendict_object
-            .as_ref()
-            .is_some_and(|t| value.is_instance(t.bind(py)).unwrap_or(false))
-        {
+        } else if as_frozendict(value).is_some() {
             ObType::Frozendict
         } else if value.is_instance_of::<PyBool>() {
             ObType::Bool
@@ -404,6 +393,8 @@ impl ObTypeLookup {
             ObType::Fraction
         } else if value.is_instance(self.uuid_object.bind(py)).unwrap_or(false) {
             ObType::Uuid
+        } else if value.is_instance(self.zoneinfo_object.bind(py)).unwrap_or(false) {
+            ObType::ZoneInfo
         } else if value.is_instance(self.enum_object.bind(py)).unwrap_or(false) {
             ObType::Enum
         } else if value.is_instance(self.generator_object.bind(py)).unwrap_or(false) {
@@ -508,6 +499,8 @@ pub enum ObType {
     Pattern,
     // Uuid
     Uuid,
+    // ZoneInfo
+    ZoneInfo,
     // complex builtin
     Complex,
     // ip address types

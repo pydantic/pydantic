@@ -31,9 +31,6 @@ On Pydantic models, configuration can be specified in two ways:
 
     1. A plain dictionary (i.e. `{'str_max_length': 5}`) can also be used.
 
-    !!! note
-        In Pydantic V1, the `Config` class was used. This is still supported, but **deprecated**.
-
 * Using class arguments:
 
     ```python
@@ -89,7 +86,7 @@ print(ta.validate_python([1, 2]))
 #> ['1', '2']
 ```
 
-Configuration can't be provided if the type adapter directly wraps a type that support it, and a
+Configuration can't be provided if the type adapter directly wraps a type that supports it, and a
 [usage error](../errors/usage_errors.md) is raised in this case.
 The [configuration propagation](#configuration-propagation) rules also apply.
 

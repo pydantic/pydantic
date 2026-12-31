@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable, Hashable, Iterator
 from datetime import date, datetime
 from decimal import Decimal
-from enum import Enum
+from fractions import Fraction
 from pathlib import Path
 from re import Pattern
 from types import ModuleType
@@ -21,6 +21,7 @@ from typing import (
     ClassVar,
     Generic,
     Literal,
+    Protocol,
     TypeAlias,
     TypeVar,
     cast,
@@ -31,19 +32,15 @@ import annotated_types
 from annotated_types import BaseMetadata, MaxLen, MinLen
 from pydantic_core import CoreSchema, PydanticCustomError, SchemaSerializer, core_schema
 from typing_extensions import (  # noqa: UP035 (for `get_args` and `get_origin`)
-    Protocol,
     TypeAliasType,
-    deprecated,
     get_args,
     get_origin,
 )
 
 from ._internal import _fields, _utils, _validators
-from ._migration import getattr_migration
 from .annotated_handlers import GetCoreSchemaHandler, GetJsonSchemaHandler
 from .errors import PydanticUserError
 from .json_schema import JsonSchemaValue
-from .warnings import PydanticDeprecatedSince20
 
 if TYPE_CHECKING:
     from ._internal._core_metadata import CoreMetadata
@@ -88,7 +85,6 @@ __all__ = (
     'StrictBytes',
     'StrictInt',
     'StrictFloat',
-    'PaymentCardNumber',
     'ByteSize',
     'PastDate',
     'FutureDate',
@@ -117,6 +113,13 @@ __all__ = (
 
 
 T = TypeVar('T')
+
+
+class _PydanticGeneralMetadata(_fields.PydanticMetadata, BaseMetadata):
+    """Pydantic general metadata like `max_digits`."""
+
+    def __init__(self, **metadata: Any) -> None:
+        self.__dict__ = metadata
 
 
 @_dataclasses.dataclass
@@ -747,7 +750,7 @@ class StringConstraints(annotated_types.GroupedMetadata):
             or self.to_upper is not None
             or self.ascii_only is not None
         ):
-            yield _fields.pydantic_general_metadata(
+            yield _PydanticGeneralMetadata(
                 strip_whitespace=self.strip_whitespace,
                 to_upper=self.to_upper,
                 to_lower=self.to_lower,
@@ -889,7 +892,6 @@ def conlist(
     *,
     min_length: int | None = None,
     max_length: int | None = None,
-    unique_items: bool | None = None,
 ) -> type[list[AnyItemType]]:
     """A wrapper around [`list`][] that adds validation.
 
@@ -897,22 +899,10 @@ def conlist(
         item_type: The type of the items in the list.
         min_length: The minimum length of the list. Defaults to None.
         max_length: The maximum length of the list. Defaults to None.
-        unique_items: Whether the items in the list must be unique. Defaults to None.
-            !!! warning Deprecated
-                The `unique_items` parameter is deprecated, use `Set` instead.
-                See [this issue](https://github.com/pydantic/pydantic-core/issues/296) for more details.
 
     Returns:
         The wrapped list type.
     """
-    if unique_items is not None:
-        raise PydanticUserError(
-            (
-                '`unique_items` is removed, use `Set` instead'
-                '(this feature is discussed in https://github.com/pydantic/pydantic-core/issues/296)'
-            ),
-            code='removed-kwargs',
-        )
     return Annotated[list[item_type], annotated_types.Len(min_length or 0, max_length)]  # pyright: ignore[reportReturnType]
 
 
@@ -1139,7 +1129,7 @@ def condecimal(
         Strict(strict) if strict is not None else None,
         annotated_types.Interval(gt=gt, ge=ge, lt=lt, le=le),
         annotated_types.MultipleOf(multiple_of) if multiple_of is not None else None,
-        _fields.pydantic_general_metadata(max_digits=max_digits, decimal_places=decimal_places),
+        _PydanticGeneralMetadata(max_digits=max_digits, decimal_places=decimal_places),
         AllowInfNan(allow_inf_nan) if allow_inf_nan is not None else None,
     ]
 
@@ -1339,7 +1329,7 @@ class PathType:
     def validate_new(path: Path, _: core_schema.ValidationInfo) -> Path:
         if path.exists():
             raise PydanticCustomError('path_exists', 'Path already exists')
-        elif not path.parent.exists():
+        elif not path.parent.is_dir():
             raise PydanticCustomError('parent_does_not_exist', 'Parent directory does not exist')
         else:
             return path
@@ -1943,127 +1933,6 @@ class SecretBytes(_SecretField[bytes]):
         return _secret_display(self._secret_value).encode()
 
 
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ PAYMENT CARD TYPES ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-
-class PaymentCardBrand(str, Enum):
-    amex = 'American Express'
-    mastercard = 'Mastercard'
-    visa = 'Visa'
-    other = 'other'
-
-    def __str__(self) -> str:
-        return self.value
-
-
-@deprecated(
-    'The `PaymentCardNumber` class is deprecated, use `pydantic_extra_types` instead. '
-    'See https://pydantic.dev/docs/validation/latest/api/pydantic-extra-types/pydantic_extra_types_payment/#pydantic_extra_types.payment.PaymentCardNumber.',
-    category=PydanticDeprecatedSince20,
-)
-class PaymentCardNumber(str):
-    """Based on: https://en.wikipedia.org/wiki/Payment_card_number."""
-
-    strip_whitespace: ClassVar[bool] = True
-    min_length: ClassVar[int] = 12
-    max_length: ClassVar[int] = 19
-    bin: str
-    last4: str
-    brand: PaymentCardBrand
-
-    def __init__(self, card_number: str):
-        self.validate_digits(card_number)
-
-        card_number = self.validate_luhn_check_digit(card_number)
-
-        self.bin = card_number[:6]
-        self.last4 = card_number[-4:]
-        self.brand = self.validate_brand(card_number)
-
-    @classmethod
-    def __get_pydantic_core_schema__(cls, source: type[Any], handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
-        return core_schema.with_info_after_validator_function(
-            cls.validate,
-            core_schema.str_schema(
-                min_length=cls.min_length, max_length=cls.max_length, strip_whitespace=cls.strip_whitespace
-            ),
-        )
-
-    @classmethod
-    def validate(cls, input_value: str, /, _: core_schema.ValidationInfo) -> PaymentCardNumber:
-        """Validate the card number and return a `PaymentCardNumber` instance."""
-        return cls(input_value)
-
-    @property
-    def masked(self) -> str:
-        """Mask all but the last 4 digits of the card number.
-
-        Returns:
-            A masked card number string.
-        """
-        num_masked = len(self) - 10  # len(bin) + len(last4) == 10
-        return f'{self.bin}{"*" * num_masked}{self.last4}'
-
-    @classmethod
-    def validate_digits(cls, card_number: str) -> None:
-        """Validate that the card number is all digits."""
-        if not card_number.isdigit():
-            raise PydanticCustomError('payment_card_number_digits', 'Card number is not all digits')
-
-    @classmethod
-    def validate_luhn_check_digit(cls, card_number: str) -> str:
-        """Based on: https://en.wikipedia.org/wiki/Luhn_algorithm."""
-        sum_ = int(card_number[-1])
-        length = len(card_number)
-        parity = length % 2
-        for i in range(length - 1):
-            digit = int(card_number[i])
-            if i % 2 == parity:
-                digit *= 2
-            if digit > 9:
-                digit -= 9
-            sum_ += digit
-        valid = sum_ % 10 == 0
-        if not valid:
-            raise PydanticCustomError('payment_card_number_luhn', 'Card number is not luhn valid')
-        return card_number
-
-    @staticmethod
-    def validate_brand(card_number: str) -> PaymentCardBrand:
-        """Validate length based on BIN for major brands:
-        https://en.wikipedia.org/wiki/Payment_card_number#Issuer_identification_number_(IIN).
-        """
-        if card_number[0] == '4':
-            brand = PaymentCardBrand.visa
-        elif 51 <= int(card_number[:2]) <= 55:
-            brand = PaymentCardBrand.mastercard
-        elif card_number[:2] in {'34', '37'}:
-            brand = PaymentCardBrand.amex
-        else:
-            brand = PaymentCardBrand.other
-
-        required_length: None | int | str = None
-        if brand in PaymentCardBrand.mastercard:
-            required_length = 16
-            valid = len(card_number) == required_length
-        elif brand == PaymentCardBrand.visa:
-            required_length = '13, 16 or 19'
-            valid = len(card_number) in {13, 16, 19}
-        elif brand == PaymentCardBrand.amex:
-            required_length = 15
-            valid = len(card_number) == required_length
-        else:
-            valid = True
-
-        if not valid:
-            raise PydanticCustomError(
-                'payment_card_number_brand',
-                'Length for a {brand} card must be {required_length}',
-                {'brand': brand, 'required_length': required_length},
-            )
-        return brand
-
-
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ BYTE SIZE TYPE ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 
@@ -2104,7 +1973,7 @@ class ByteSize(int):
     ```
     """
 
-    byte_sizes: dict[str, float] = {
+    byte_sizes: ClassVar[dict[str, float]] = {
         'b': 1,
         'kb': 10**3,
         'mb': 10**6,
@@ -2134,8 +2003,8 @@ class ByteSize(int):
     }
     byte_sizes.update({k.lower()[0]: v for k, v in byte_sizes.items() if 'i' not in k})
 
-    byte_string_pattern = r'^\s*(\d*\.?\d+)\s*(\w+)?'
-    byte_string_re = re.compile(byte_string_pattern, re.IGNORECASE)
+    byte_string_pattern: ClassVar[str] = r'^\s*(\d*\.?\d+)\s*(\w+)?'
+    byte_string_re: ClassVar[Pattern[str]] = re.compile(byte_string_pattern, re.IGNORECASE)
 
     @classmethod
     def __get_pydantic_core_schema__(cls, source: type[Any], handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
@@ -2174,10 +2043,15 @@ class ByteSize(int):
         except KeyError:
             raise PydanticCustomError('byte_size_unit', 'could not interpret byte unit: {unit}', {'unit': unit})
 
-        try:
-            return cls(int(float(scalar) * unit_mult))
-        except OverflowError:
+        # Matches the default `default_max_str_digits` value (https://docs.python.org/3/library/sys.html#sys.int_info.default_max_str_digits)
+        # to avoid potential DoS issues from the `Fraction()` constructor:
+        if len(scalar) > 4300:
             raise PydanticCustomError('byte_size', 'could not parse value and unit from byte string')
+
+        # `Fraction` keeps the computation exact (using `float(scalar)` would turn `'1.005 KB'` into 1004 bytes).
+        # All the `unit_mult` are exactly representable as floats, so `Fraction(unit_mult)` is exact as well
+        # (see https://docs.python.org/3/tutorial/floatingpoint.html#representation-error).
+        return cls(int(Fraction(scalar) * Fraction(unit_mult)))
 
     def human_readable(self, decimal: bool = False, separator: str = '') -> str:
         """Converts a byte size to a human readable string.
@@ -2201,7 +2075,8 @@ class ByteSize(int):
 
         num = float(self)
         for unit in units:
-            if abs(num) < divisor:
+            # Check the rounded value, so that e.g. 1023.99KiB is shown as 1.0MiB and not 1024.0KiB:
+            if round(abs(num), 1) < divisor:
                 if unit == 'B':
                     return f'{num:0.0f}{separator}{unit}'
                 else:
@@ -2738,8 +2613,8 @@ Note:
 `Base64Bytes` now uses [`base64.b64encode()`][base64.b64encode] and [`base64.b64decode()`][base64.b64decode]
 instead of [`base64.encodebytes()`][base64.encodebytes] and [`base64.decodebytes()`][base64.decodebytes].
 
-These methods are considered legacy implementation. If you'd still like to use these legacy encoders/decoders,
-you can achieve this by creating a custom annotated type, like follows:
+These methods are considered legacy implementations. If you'd still like to use these legacy encoders/decoders,
+you can achieve this by creating a custom annotated type, as follows:
 ```python
 import base64
 from typing import Annotated, Literal
@@ -2814,7 +2689,7 @@ Note:
 `Base64Str` now uses [`base64.b64encode()`][base64.b64encode] and [`base64.b64decode()`][base64.b64decode]
 instead of [`base64.encodebytes()`][base64.encodebytes] and [`base64.decodebytes()`][base64.decodebytes].
 
-These methods are considered legacy implementation. See the documentation about the [`Base64Bytes`][pydantic.types.Base64Bytes] type
+These methods are considered legacy implementations. See the documentation about the [`Base64Bytes`][pydantic.types.Base64Bytes] type
 for more information on how to replicate the old behavior with the legacy encoders/decoders.
 ///
 
@@ -2886,9 +2761,6 @@ print(m)
 #> base64url_str='Hw?tw>Mw'
 ```
 """
-
-
-__getattr__ = getattr_migration(__name__)
 
 
 @_dataclasses.dataclass(slots=True)

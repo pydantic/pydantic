@@ -47,6 +47,7 @@ FRACTION_CONSTRAINTS = {*NUMERIC_CONSTRAINTS, *STRICT}
 INT_CONSTRAINTS = {*NUMERIC_CONSTRAINTS, *STRICT}
 BOOL_CONSTRAINTS = STRICT
 UUID_CONSTRAINTS = STRICT
+ZONEINFO_CONSTRAINTS = STRICT
 
 DATE_TIME_CONSTRAINTS = {*INEQUALITY, *STRICT}
 TIMEDELTA_CONSTRAINTS = {*NUMERIC_CONSTRAINTS, *STRICT}
@@ -84,6 +85,7 @@ constraint_schema_pairings: list[tuple[set[str], tuple[str, ...]]] = [
     (URL_CONSTRAINTS, ('url', 'multi-host-url')),
     (BOOL_CONSTRAINTS, ('bool',)),
     (UUID_CONSTRAINTS, ('uuid',)),
+    (ZONEINFO_CONSTRAINTS, ('zoneinfo',)),
     (LAX_OR_STRICT_CONSTRAINTS, ('lax-or-strict',)),
     (ENUM_CONSTRAINTS, ('enum',)),
     (DECIMAL_CONSTRAINTS, ('decimal',)),
@@ -100,6 +102,15 @@ def as_jsonable_value(v: Any) -> Any:
     if type(v) not in (int, str, float, bytes, bool, type(None)):
         return to_jsonable_python(v)
     return v
+
+
+def _is_grouped_metadata(annotation: Any) -> bool:
+    """Check whether `annotation` is an instance of the `annotated_types.GroupedMetadata` protocol."""
+    # `annotated_types.GroupedMetadata` is a `@runtime_checkable` protocol, and `isinstance()` checks
+    # are quite slow. Instead, we check against the `__is_annotated_types_grouped_metadata__` property
+    # (see https://github.com/annotated-types/annotated-types/blob/96eef3cb/annotated_types/__init__.py#L169-L171).
+    # The `is True` check excludes classes (for which the property object itself is returned):
+    return getattr(annotation, '__is_annotated_types_grouped_metadata__', False) is True
 
 
 def expand_grouped_metadata(annotations: Iterable[Any]) -> Iterable[Any]:
@@ -121,12 +132,10 @@ def expand_grouped_metadata(annotations: Iterable[Any]) -> Iterable[Any]:
         #> [Ge(ge=4), MinLen(min_length=5)]
         ```
     """
-    import annotated_types as at
-
     FieldInfo = import_cached_field_info()
 
     for annotation in annotations:
-        if isinstance(annotation, at.GroupedMetadata):
+        if _is_grouped_metadata(annotation):
             yield from annotation
         elif isinstance(annotation, FieldInfo):
             yield from annotation.metadata
@@ -366,7 +375,7 @@ def collect_known_metadata(annotations: Iterable[Any]) -> tuple[dict[str, Any], 
     remaining: list[Any] = []
 
     for annotation in annotations:
-        # isinstance(annotation, PydanticMetadata) also covers ._fields:_PydanticGeneralMetadata
+        # isinstance(annotation, PydanticMetadata) also covers `pydantic.types._PydanticGeneralMetadata`
         if isinstance(annotation, PydanticMetadata):
             res.update(annotation.__dict__)
         # we don't use dataclasses.asdict because that recursively calls asdict on the field values

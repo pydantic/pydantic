@@ -1,7 +1,7 @@
 """The networks module contains types for common network-related fields.
 
 /// version-added | v2.12
-By default, validation of URL types add a trailing slash if no path is present:
+By default, validation of URL types adds a trailing slash if no path is present:
 
 ```python
 from pydantic import AnyUrl, BaseModel
@@ -40,7 +40,7 @@ from dataclasses import fields
 from functools import lru_cache
 from importlib.metadata import version
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network, IPv6Address, IPv6Interface, IPv6Network
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, TypeAlias, overload
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Self, TypeAlias, overload
 
 from pydantic_core import (
     MultiHostHost,
@@ -51,12 +51,10 @@ from pydantic_core import (
 )
 from pydantic_core import MultiHostUrl as _CoreMultiHostUrl
 from pydantic_core import Url as _CoreUrl
-from typing_extensions import Self
 
 from pydantic.errors import PydanticUserError
 
 from ._internal import _repr, _schema_generation_shared
-from ._migration import getattr_migration
 from .annotated_handlers import GetCoreSchemaHandler
 from .json_schema import JsonSchemaValue
 from .type_adapter import TypeAdapter
@@ -1370,7 +1368,7 @@ def validate_email(value: str) -> tuple[str, str]:
 
         * Raw IP address (literal) domain parts are not allowed.
         * `"John Doe <local_part@domain.com>"` style "pretty" email addresses are processed.
-        * Spaces are striped from the beginning and end of addresses, but no error is raised.
+        * Spaces are stripped from the beginning and end of addresses, but no error is raised.
     """
     if email_validator is None:
         import_email_validator()
@@ -1412,6 +1410,3 @@ def validate_email(value: str) -> tuple[str, str]:
     assert email is not None
     name = name or parts.local_part
     return name, email
-
-
-__getattr__ = getattr_migration(__name__)

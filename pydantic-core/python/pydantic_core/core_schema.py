@@ -6,27 +6,19 @@ validate and serialize.
 from __future__ import annotations as _annotations
 
 import sys
-import warnings
 from collections.abc import Callable, Generator, Mapping
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from re import Pattern
-from typing import TYPE_CHECKING, Any, Literal, Union, overload
+from typing import TYPE_CHECKING, Any, Literal, Required, TypeAlias, Union
 
-from typing_extensions import TypeVar, deprecated
+from typing_extensions import Protocol, TypeVar, deprecated
 
 if sys.version_info < (3, 12):
     from typing_extensions import TypedDict
 else:
     from typing import TypedDict
-
-if sys.version_info < (3, 11):
-    from typing import TypeAlias
-
-    from typing_extensions import Protocol, Required
-else:
-    from typing import Protocol, Required, TypeAlias
 
 if TYPE_CHECKING:
     from pydantic_core import PydanticUndefined
@@ -74,7 +66,6 @@ class CoreConfig(TypedDict, total=False):
         val_json_bytes: The validation option for `bytes` values, complementing ser_json_bytes. Default is 'utf8'.
         hide_input_in_errors: Whether to hide input data from `ValidationError` representation.
         validation_error_cause: Whether to add user-python excs to the __cause__ of a ValidationError.
-            Requires exceptiongroup backport pre Python 3.11.
         coerce_numbers_to_str: Whether to enable coercion of any `Number` type to `str` (not applicable in `strict` mode).
         regex_engine: The regex engine to use for regex pattern validation. Default is 'rust-regex'. See `StringSchema`.
         cache_strings: Whether to cache strings. Default is `True`, `True` or `'all'` is required to cache strings
@@ -130,7 +121,7 @@ class CoreConfig(TypedDict, total=False):
 
 IncExCall: TypeAlias = 'set[int | str] | dict[int | str, IncExCall] | None'
 
-ContextT = TypeVar('ContextT', covariant=True, default='Any | None')
+ContextT = TypeVar('ContextT', covariant=True, default='Any | None')  # noqa: PLC0105
 
 
 class SerializationInfo(Protocol[ContextT]):
@@ -270,6 +261,7 @@ ExpectedSerializationTypes: TypeAlias = Literal[
     'multi-host-url',
     'json',
     'uuid',
+    'zoneinfo',
     'any',
 ]
 
@@ -459,7 +451,7 @@ def to_string_ser_schema(*, when_used: WhenUsed = 'json-unless-none') -> ToStrin
     Args:
         when_used: Same meaning as for [general_function_plain_ser_schema], but with a different default
     """
-    s = dict(type='to-string')
+    s = {'type': 'to-string'}
     if when_used != 'json-unless-none':
         # just to avoid extra elements in schema, and to use the actual default defined in rust
         s['when_used'] = when_used
@@ -536,6 +528,8 @@ def computed_field(
         property_name: The name of the property on the model or dataclass
         return_schema: The schema used for the type returned by the computed field
         alias: The name to use in the serialized output
+        serialization_exclude_if: A callable that determines whether to exclude the computed field when serializing
+            based on its value
         metadata: Any other information you want to include with the schema, not used by pydantic-core
     """
     return _dict_not_none(
@@ -666,7 +660,7 @@ def int_schema(
     serialization: SerSchema | None = None,
 ) -> IntSchema:
     """
-    Returns a schema that matches a int value, e.g.:
+    Returns a schema that matches an int value, e.g.:
 
     ```py
     from pydantic_core import SchemaValidator, core_schema
@@ -682,7 +676,7 @@ def int_schema(
         ge: The value must be greater than or equal to this number
         lt: The value must be strictly less than this number
         gt: The value must be strictly greater than this number
-        strict: Whether the value should be a int or a value that can be converted to a int
+        strict: Whether the value should be an int or a value that can be converted to an int
         ref: optional unique identifier of the schema, used to reference the schema in other places
         metadata: Any other information you want to include with the schema, not used by pydantic-core
         serialization: Custom serialization schema
@@ -1393,47 +1387,17 @@ class EnumSchema(TypedDict, total=False):
     cls: Required[Any]
     members: Required[list[Any]]
     sub_type: Literal['str', 'int', 'float']
-    missing: Callable[[Any], Any]
     strict: bool
     ref: str
     metadata: dict[str, Any]
     serialization: SerSchema
 
 
-@overload
-@deprecated('The `missing` argument on `enum_schema()` is deprecated and no longer used.')
 def enum_schema(
     cls: Any,
     members: list[Any],
     *,
     sub_type: Literal['str', 'int', 'float'] | None = None,
-    missing: Callable[[Any], Any] | None,
-    strict: bool | None = None,
-    ref: str | None = None,
-    metadata: dict[str, Any] | None = None,
-    serialization: SerSchema | None = None,
-) -> EnumSchema: ...
-
-
-@overload
-def enum_schema(
-    cls: Any,
-    members: list[Any],
-    *,
-    sub_type: Literal['str', 'int', 'float'] | None = None,
-    strict: bool | None = None,
-    ref: str | None = None,
-    metadata: dict[str, Any] | None = None,
-    serialization: SerSchema | None = None,
-) -> EnumSchema: ...
-
-
-def enum_schema(
-    cls: Any,
-    members: list[Any],
-    *,
-    sub_type: Literal['str', 'int', 'float'] | None = None,
-    missing: Callable[[Any], Any] | None = None,
     strict: bool | None = None,
     ref: str | None = None,
     metadata: dict[str, Any] | None = None,
@@ -1460,25 +1424,16 @@ def enum_schema(
         cls: The enum class
         members: The members of the enum, generally `list(MyEnum.__members__.values())`
         sub_type: The type of the enum, either 'str' or 'int' or None for plain enums
-        missing: Deprecated and no longer used, the `_missing_` hook of the enum class is now called by the enum validator
         strict: Whether to use strict mode, defaults to False
         ref: optional unique identifier of the schema, used to reference the schema in other places
         metadata: Any other information you want to include with the schema, not used by pydantic-core
         serialization: Custom serialization schema
     """
-    if missing is not None:
-        warnings.warn(
-            'The `missing` argument on `enum_schema()` is deprecated and no longer used.',
-            DeprecationWarning,
-            stacklevel=2,
-        )
-
     return _dict_not_none(
         type='enum',
         cls=cls,
         members=members,
         sub_type=sub_type,
-        missing=missing,
         strict=strict,
         ref=ref,
         metadata=metadata,
@@ -1690,6 +1645,44 @@ def uuid_schema(
     )
 
 
+class ZoneInfoSchema(TypedDict, total=False):
+    type: Required[Literal['zoneinfo']]
+    strict: bool
+    ref: str
+    metadata: dict[str, Any]
+    serialization: SerSchema
+
+
+def zoneinfo_schema(
+    *,
+    strict: bool | None = None,
+    ref: str | None = None,
+    metadata: dict[str, Any] | None = None,
+    serialization: SerSchema | None = None,
+) -> ZoneInfoSchema:
+    """
+    Returns a schema that matches a [`ZoneInfo`][zoneinfo.ZoneInfo] instance, e.g.:
+
+    ```py
+    from zoneinfo import ZoneInfo
+
+    from pydantic_core import SchemaValidator, core_schema
+
+    schema = core_schema.zoneinfo_schema()
+    v = SchemaValidator(schema)
+    assert v.validate_python('Europe/Paris') == ZoneInfo('Europe/Paris')
+    ```
+
+    Args:
+        strict: Whether the value should be a [`ZoneInfo`][zoneinfo.ZoneInfo] instance or a value that can be converted
+            to a [`ZoneInfo`][zoneinfo.ZoneInfo] instance
+        ref: optional unique identifier of the schema, used to reference the schema in other places
+        metadata: Any other information you want to include with the schema, not used by pydantic-core
+        serialization: Custom serialization schema
+    """
+    return _dict_not_none(type='zoneinfo', strict=strict, ref=ref, metadata=metadata, serialization=serialization)
+
+
 class IncExSeqSerSchema(TypedDict, total=False):
     type: Required[Literal['include-exclude-sequence']]
     include: set[int]
@@ -1815,100 +1808,6 @@ def deque_schema(
         min_length=min_length,
         max_length=max_length,
         fail_fast=fail_fast,
-        strict=strict,
-        ref=ref,
-        metadata=metadata,
-        serialization=serialization,
-    )
-
-
-# @deprecated('tuple_positional_schema is deprecated. Use pydantic_core.core_schema.tuple_schema instead.')
-def tuple_positional_schema(
-    items_schema: list[CoreSchema],
-    *,
-    extras_schema: CoreSchema | None = None,
-    strict: bool | None = None,
-    ref: str | None = None,
-    metadata: dict[str, Any] | None = None,
-    serialization: IncExSeqOrElseSerSchema | None = None,
-) -> TupleSchema:
-    """
-    Returns a schema that matches a tuple of schemas, e.g.:
-
-    ```py
-    from pydantic_core import SchemaValidator, core_schema
-
-    schema = core_schema.tuple_positional_schema(
-        [core_schema.int_schema(), core_schema.str_schema()]
-    )
-    v = SchemaValidator(schema)
-    assert v.validate_python((1, 'hello')) == (1, 'hello')
-    ```
-
-    Args:
-        items_schema: The value must be a tuple with items that match these schemas
-        extras_schema: The value must be a tuple with items that match this schema
-            This was inspired by JSON schema's `prefixItems` and `items` fields.
-            In python's `typing.Tuple`, you can't specify a type for "extra" items -- they must all be the same type
-            if the length is variable. So this field won't be set from a `typing.Tuple` annotation on a pydantic model.
-        strict: The value must be a tuple with exactly this many items
-        ref: optional unique identifier of the schema, used to reference the schema in other places
-        metadata: Any other information you want to include with the schema, not used by pydantic-core
-        serialization: Custom serialization schema
-    """
-    if extras_schema is not None:
-        variadic_item_index = len(items_schema)
-        items_schema = items_schema + [extras_schema]
-    else:
-        variadic_item_index = None
-    return tuple_schema(
-        items_schema=items_schema,
-        variadic_item_index=variadic_item_index,
-        strict=strict,
-        ref=ref,
-        metadata=metadata,
-        serialization=serialization,
-    )
-
-
-# @deprecated('tuple_variable_schema is deprecated. Use pydantic_core.core_schema.tuple_schema instead.')
-def tuple_variable_schema(
-    items_schema: CoreSchema | None = None,
-    *,
-    min_length: int | None = None,
-    max_length: int | None = None,
-    strict: bool | None = None,
-    ref: str | None = None,
-    metadata: dict[str, Any] | None = None,
-    serialization: IncExSeqOrElseSerSchema | None = None,
-) -> TupleSchema:
-    """
-    Returns a schema that matches a tuple of a given schema, e.g.:
-
-    ```py
-    from pydantic_core import SchemaValidator, core_schema
-
-    schema = core_schema.tuple_variable_schema(
-        items_schema=core_schema.int_schema(), min_length=0, max_length=10
-    )
-    v = SchemaValidator(schema)
-    assert v.validate_python(('1', 2, 3)) == (1, 2, 3)
-    ```
-
-    Args:
-        items_schema: The value must be a tuple with items that match this schema
-        min_length: The value must be a tuple with at least this many items
-        max_length: The value must be a tuple with at most this many items
-        strict: The value must be a tuple with exactly this many items
-        ref: Optional unique identifier of the schema, used to reference the schema in other places
-        metadata: Any other information you want to include with the schema, not used by pydantic-core
-        serialization: Custom serialization schema
-    """
-    return tuple_schema(
-        items_schema=[items_schema or any_schema()],
-        variadic_item_index=0,
-        min_length=min_length,
-        max_length=max_length,
         strict=strict,
         ref=ref,
         metadata=metadata,
@@ -2452,7 +2351,6 @@ WithInfoValidatorFunction: TypeAlias = Callable[[Any, ValidationInfo[Any]], Any]
 class WithInfoValidatorFunctionSchema(TypedDict, total=False):
     type: Required[Literal['with-info']]
     function: Required[WithInfoValidatorFunction]
-    field_name: str  # deprecated
 
 
 ValidationFunction: TypeAlias = NoInfoValidatorFunctionSchema | WithInfoValidatorFunctionSchema
@@ -2517,40 +2415,10 @@ def no_info_before_validator_function(
     )
 
 
-@overload
-@deprecated(
-    'The `field_name` argument on `with_info_before_validator_function` is deprecated, '
-    'it will be passed to the function through `ValidationState` instead.'
-)
 def with_info_before_validator_function(
     function: WithInfoValidatorFunction,
     schema: CoreSchema,
     *,
-    field_name: str | None,
-    ref: str | None = None,
-    json_schema_input_schema: CoreSchema | None = None,
-    metadata: dict[str, Any] | None = None,
-    serialization: SerSchema | None = None,
-) -> BeforeValidatorFunctionSchema: ...
-
-
-@overload
-def with_info_before_validator_function(
-    function: WithInfoValidatorFunction,
-    schema: CoreSchema,
-    *,
-    ref: str | None = None,
-    json_schema_input_schema: CoreSchema | None = None,
-    metadata: dict[str, Any] | None = None,
-    serialization: SerSchema | None = None,
-) -> BeforeValidatorFunctionSchema: ...
-
-
-def with_info_before_validator_function(
-    function: WithInfoValidatorFunction,
-    schema: CoreSchema,
-    *,
-    field_name: str | None = None,
     ref: str | None = None,
     json_schema_input_schema: CoreSchema | None = None,
     metadata: dict[str, Any] | None = None,
@@ -2579,23 +2447,15 @@ def with_info_before_validator_function(
 
     Args:
         function: The validator function to call
-        field_name: The name of the field this validator is applied to, if any (deprecated)
         schema: The schema to validate the output of the validator function
         ref: optional unique identifier of the schema, used to reference the schema in other places
         json_schema_input_schema: The core schema to be used to generate the corresponding JSON Schema input type
         metadata: Any other information you want to include with the schema, not used by pydantic-core
         serialization: Custom serialization schema
     """
-    if field_name is not None:
-        warnings.warn(
-            'The `field_name` argument on `with_info_before_validator_function` is deprecated, it will be passed to the function through `ValidationState` instead.',
-            DeprecationWarning,
-            stacklevel=2,
-        )
-
     return _dict_not_none(
         type='function-before',
-        function=_dict_not_none(type='with-info', function=function, field_name=field_name),
+        function=_dict_not_none(type='with-info', function=function),
         schema=schema,
         ref=ref,
         json_schema_input_schema=json_schema_input_schema,
@@ -2652,38 +2512,10 @@ def no_info_after_validator_function(
     )
 
 
-@overload
-@deprecated(
-    'The `field_name` argument on `with_info_after_validator_function` is deprecated, '
-    'it will be passed to the function through `ValidationState` instead.'
-)
 def with_info_after_validator_function(
     function: WithInfoValidatorFunction,
     schema: CoreSchema,
     *,
-    field_name: str | None,
-    ref: str | None = None,
-    metadata: dict[str, Any] | None = None,
-    serialization: SerSchema | None = None,
-) -> AfterValidatorFunctionSchema: ...
-
-
-@overload
-def with_info_after_validator_function(
-    function: WithInfoValidatorFunction,
-    schema: CoreSchema,
-    *,
-    ref: str | None = None,
-    metadata: dict[str, Any] | None = None,
-    serialization: SerSchema | None = None,
-) -> AfterValidatorFunctionSchema: ...
-
-
-def with_info_after_validator_function(
-    function: WithInfoValidatorFunction,
-    schema: CoreSchema,
-    *,
-    field_name: str | None = None,
     ref: str | None = None,
     metadata: dict[str, Any] | None = None,
     serialization: SerSchema | None = None,
@@ -2712,21 +2544,13 @@ def with_info_after_validator_function(
     Args:
         function: The validator function to call after the schema is validated
         schema: The schema to validate before the validator function
-        field_name: The name of the field this validator is applied to, if any (deprecated)
         ref: optional unique identifier of the schema, used to reference the schema in other places
         metadata: Any other information you want to include with the schema, not used by pydantic-core
         serialization: Custom serialization schema
     """
-    if field_name is not None:
-        warnings.warn(
-            'The `field_name` argument on `with_info_after_validator_function` is deprecated, it will be passed to the function through `ValidationState` instead.',
-            DeprecationWarning,
-            stacklevel=2,
-        )
-
     return _dict_not_none(
         type='function-after',
-        function=_dict_not_none(type='with-info', function=function, field_name=field_name),
+        function=_dict_not_none(type='with-info', function=function),
         schema=schema,
         ref=ref,
         metadata=metadata,
@@ -2755,7 +2579,6 @@ WithInfoWrapValidatorFunction: TypeAlias = Callable[[Any, ValidatorFunctionWrapH
 class WithInfoWrapValidatorFunctionSchema(TypedDict, total=False):
     type: Required[Literal['with-info']]
     function: Required[WithInfoWrapValidatorFunction]
-    field_name: str  # deprecated
 
 
 WrapValidatorFunction: TypeAlias = NoInfoWrapValidatorFunctionSchema | WithInfoWrapValidatorFunctionSchema
@@ -2820,40 +2643,10 @@ def no_info_wrap_validator_function(
     )
 
 
-@overload
-@deprecated(
-    'The `field_name` argument on `with_info_wrap_validator_function` is deprecated, '
-    'it will be passed to the function through `ValidationState` instead.'
-)
 def with_info_wrap_validator_function(
     function: WithInfoWrapValidatorFunction,
     schema: CoreSchema,
     *,
-    field_name: str | None,
-    json_schema_input_schema: CoreSchema | None = None,
-    ref: str | None = None,
-    metadata: dict[str, Any] | None = None,
-    serialization: SerSchema | None = None,
-) -> WrapValidatorFunctionSchema: ...
-
-
-@overload
-def with_info_wrap_validator_function(
-    function: WithInfoWrapValidatorFunction,
-    schema: CoreSchema,
-    *,
-    json_schema_input_schema: CoreSchema | None = None,
-    ref: str | None = None,
-    metadata: dict[str, Any] | None = None,
-    serialization: SerSchema | None = None,
-) -> WrapValidatorFunctionSchema: ...
-
-
-def with_info_wrap_validator_function(
-    function: WithInfoWrapValidatorFunction,
-    schema: CoreSchema,
-    *,
-    field_name: str | None = None,
     json_schema_input_schema: CoreSchema | None = None,
     ref: str | None = None,
     metadata: dict[str, Any] | None = None,
@@ -2884,22 +2677,14 @@ def with_info_wrap_validator_function(
     Args:
         function: The validator function to call
         schema: The schema to validate the output of the validator function
-        field_name: The name of the field this validator is applied to, if any (deprecated)
         json_schema_input_schema: The core schema to be used to generate the corresponding JSON Schema input type
         ref: optional unique identifier of the schema, used to reference the schema in other places
         metadata: Any other information you want to include with the schema, not used by pydantic-core
         serialization: Custom serialization schema
     """
-    if field_name is not None:
-        warnings.warn(
-            'The `field_name` argument on `with_info_wrap_validator_function` is deprecated, it will be passed to the function through `ValidationState` instead.',
-            DeprecationWarning,
-            stacklevel=2,
-        )
-
     return _dict_not_none(
         type='function-wrap',
-        function=_dict_not_none(type='with-info', function=function, field_name=field_name),
+        function=_dict_not_none(type='with-info', function=function),
         schema=schema,
         json_schema_input_schema=json_schema_input_schema,
         ref=ref,
@@ -2957,37 +2742,9 @@ def no_info_plain_validator_function(
     )
 
 
-@overload
-@deprecated(
-    'The `field_name` argument on `with_info_plain_validator_function` is deprecated, '
-    'it will be passed to the function through `ValidationState` instead.'
-)
 def with_info_plain_validator_function(
     function: WithInfoValidatorFunction,
     *,
-    field_name: str | None,
-    ref: str | None = None,
-    json_schema_input_schema: CoreSchema | None = None,
-    metadata: dict[str, Any] | None = None,
-    serialization: SerSchema | None = None,
-) -> PlainValidatorFunctionSchema: ...
-
-
-@overload
-def with_info_plain_validator_function(
-    function: WithInfoValidatorFunction,
-    *,
-    ref: str | None = None,
-    json_schema_input_schema: CoreSchema | None = None,
-    metadata: dict[str, Any] | None = None,
-    serialization: SerSchema | None = None,
-) -> PlainValidatorFunctionSchema: ...
-
-
-def with_info_plain_validator_function(
-    function: WithInfoValidatorFunction,
-    *,
-    field_name: str | None = None,
     ref: str | None = None,
     json_schema_input_schema: CoreSchema | None = None,
     metadata: dict[str, Any] | None = None,
@@ -3010,22 +2767,14 @@ def with_info_plain_validator_function(
 
     Args:
         function: The validator function to call
-        field_name: The name of the field this validator is applied to, if any (deprecated)
         ref: optional unique identifier of the schema, used to reference the schema in other places
         json_schema_input_schema: The core schema to be used to generate the corresponding JSON Schema input type
         metadata: Any other information you want to include with the schema, not used by pydantic-core
         serialization: Custom serialization schema
     """
-    if field_name is not None:
-        warnings.warn(
-            'The `field_name` argument on `with_info_plain_validator_function` is deprecated, it will be passed to the function through `ValidationState` instead.',
-            DeprecationWarning,
-            stacklevel=2,
-        )
-
     return _dict_not_none(
         type='function-plain',
-        function=_dict_not_none(type='with-info', function=function, field_name=field_name),
+        function=_dict_not_none(type='with-info', function=function),
         ref=ref,
         json_schema_input_schema=json_schema_input_schema,
         metadata=metadata,
@@ -3583,6 +3332,7 @@ def typed_dict_schema(
         extra_behavior: The extra behavior to use for the typed dict
         total: Whether the typed dict is total, otherwise uses `typed_dict_total` from config
         serialization: Custom serialization schema
+        config: The config to use for the typed dict
     """
     return _dict_not_none(
         type='typed-dict',
@@ -3773,8 +3523,8 @@ def model_schema(
     class MyModel:
         __slots__ = (
             '__dict__',
-            '__pydantic_fields_set__',
             '__pydantic_extra__',
+            '__pydantic_fields_set__',
             '__pydantic_private__',
         )
 
@@ -4019,6 +3769,7 @@ def dataclass_schema(
         frozen: Whether the dataclass is frozen
         slots: Whether `slots=True` on the dataclass, means each field is assigned independently, rather than
             simply setting `__dict__`, default false
+        config: The config to use for the dataclass
     """
     return _dict_not_none(
         type='dataclass',
@@ -4152,6 +3903,7 @@ class ArgumentsParameter(TypedDict, total=False):
     alias: str | list[str | int] | list[list[str | int]]
 
 
+@deprecated('`arguments_parameter()` is deprecated, use `arguments_v3_parameter()` instead.')
 def arguments_parameter(
     name: str,
     schema: CoreSchema,
@@ -4160,18 +3912,9 @@ def arguments_parameter(
     alias: str | list[str | int] | list[list[str | int]] | None = None,
 ) -> ArgumentsParameter:
     """
-    Returns a schema that matches an argument parameter, e.g.:
+    Returns a schema that matches an argument parameter.
 
-    ```py
-    from pydantic_core import SchemaValidator, core_schema
-
-    param = core_schema.arguments_parameter(
-        name='a', schema=core_schema.str_schema(), mode='positional_only'
-    )
-    schema = core_schema.arguments_schema([param])
-    v = SchemaValidator(schema)
-    assert v.validate_python(('hello',)) == (('hello',), {})
-    ```
+    Deprecated: use [`arguments_v3_parameter()`][pydantic_core.core_schema.arguments_v3_parameter] instead.
 
     Args:
         name: The name to use for the argument parameter
@@ -4198,6 +3941,7 @@ class ArgumentsSchema(TypedDict, total=False):
     serialization: SerSchema
 
 
+@deprecated('`arguments_schema()` is deprecated, use `arguments_v3_schema()` instead.')
 def arguments_schema(
     arguments: list[ArgumentsParameter],
     *,
@@ -4211,21 +3955,9 @@ def arguments_schema(
     serialization: SerSchema | None = None,
 ) -> ArgumentsSchema:
     """
-    Returns a schema that matches an arguments schema, e.g.:
+    Returns a schema that matches an arguments schema.
 
-    ```py
-    from pydantic_core import SchemaValidator, core_schema
-
-    param_a = core_schema.arguments_parameter(
-        name='a', schema=core_schema.str_schema(), mode='positional_only'
-    )
-    param_b = core_schema.arguments_parameter(
-        name='b', schema=core_schema.bool_schema(), mode='positional_only'
-    )
-    schema = core_schema.arguments_schema([param_a, param_b])
-    v = SchemaValidator(schema)
-    assert v.validate_python(('hello', True)) == (('hello', True), {})
-    ```
+    Deprecated: use [`arguments_v3_schema()`][pydantic_core.core_schema.arguments_v3_schema] instead.
 
     Args:
         arguments: The arguments to use for the arguments schema
@@ -4344,8 +4076,7 @@ def arguments_v3_schema(
     assert v.validate_python({'a': 'hi', 'kwargs': {'b': True}}) == (('hi',), {'b': True})
     ```
 
-    This schema is currently not used by other Pydantic components. In V3, it will most likely
-    become the default arguments schema for the `'call'` schema.
+    Pydantic uses this schema as the arguments schema of [`call_schema()`][pydantic_core.core_schema.call_schema].
 
     Args:
         arguments: The arguments to use for the arguments schema.
@@ -4395,13 +4126,13 @@ def call_schema(
     ```py
     from pydantic_core import SchemaValidator, core_schema
 
-    param_a = core_schema.arguments_parameter(
+    param_a = core_schema.arguments_v3_parameter(
         name='a', schema=core_schema.str_schema(), mode='positional_only'
     )
-    param_b = core_schema.arguments_parameter(
+    param_b = core_schema.arguments_v3_parameter(
         name='b', schema=core_schema.bool_schema(), mode='positional_only'
     )
-    args_schema = core_schema.arguments_schema([param_a, param_b])
+    args_schema = core_schema.arguments_v3_schema([param_a, param_b])
 
     schema = core_schema.call_schema(
         arguments=args_schema,
@@ -4409,7 +4140,7 @@ def call_schema(
         return_schema=core_schema.str_schema(),
     )
     v = SchemaValidator(schema)
-    assert v.validate_python((('hello', True))) == 'helloFalse'
+    assert v.validate_python({'a': 'hello', 'b': True}) == 'helloFalse'
     ```
 
     Args:
@@ -4521,8 +4252,8 @@ def json_schema(
     class MyModel:
         __slots__ = (
             '__dict__',
-            '__pydantic_fields_set__',
             '__pydantic_extra__',
+            '__pydantic_fields_set__',
             '__pydantic_private__',
         )
         field_a: str
@@ -4747,6 +4478,7 @@ def definition_reference_schema(
 
     Args:
         schema_ref: The schema ref to use for the definition reference schema
+        ref: optional unique identifier of the schema, used to reference the schema in other places
         metadata: Any other information you want to include with the schema, not used by pydantic-core
         serialization: Custom serialization schema
     """
@@ -4818,6 +4550,7 @@ if not MYPY:
         | DefinitionsSchema
         | DefinitionReferenceSchema
         | UuidSchema
+        | ZoneInfoSchema
         | ComplexSchema
     )
 elif False:
@@ -4884,6 +4617,7 @@ CoreSchemaType: TypeAlias = Literal[
     'definitions',
     'definition-ref',
     'uuid',
+    'zoneinfo',
     'complex',
 ]
 
@@ -4900,6 +4634,7 @@ ErrorType: TypeAlias = Literal[
     'json_type',
     'needs_python_object',
     'recursion_loop',
+    'recursion_depth_exceeded',
     'missing',
     'frozen_field',
     'frozen_instance',
@@ -4997,6 +4732,8 @@ ErrorType: TypeAlias = Literal[
     'uuid_type',
     'uuid_parsing',
     'uuid_version',
+    'zoneinfo_type',
+    'zoneinfo_str',
     'decimal_type',
     'decimal_parsing',
     'decimal_max_digits',
@@ -5020,73 +4757,3 @@ def iter_union_choices(union_schema: UnionSchema) -> Generator[CoreSchema]:
             yield choice[0]
         else:
             yield choice
-
-
-###############################################################################
-# All this stuff is deprecated by #980 and will be removed eventually
-# They're kept because some code external code will be using them
-
-
-@deprecated('`field_before_validator_function` is deprecated, use `with_info_before_validator_function` instead.')
-def field_before_validator_function(function: WithInfoValidatorFunction, field_name: str, schema: CoreSchema, **kwargs):
-    return with_info_before_validator_function(function, schema, field_name=field_name, **kwargs)
-
-
-@deprecated('`general_before_validator_function` is deprecated, use `with_info_before_validator_function` instead.')
-def general_before_validator_function(*args, **kwargs):
-    return with_info_before_validator_function(*args, **kwargs)
-
-
-@deprecated('`field_after_validator_function` is deprecated, use `with_info_after_validator_function` instead.')
-def field_after_validator_function(function: WithInfoValidatorFunction, field_name: str, schema: CoreSchema, **kwargs):
-    return with_info_after_validator_function(function, schema, field_name=field_name, **kwargs)
-
-
-@deprecated('`general_after_validator_function` is deprecated, use `with_info_after_validator_function` instead.')
-def general_after_validator_function(*args, **kwargs):
-    return with_info_after_validator_function(*args, **kwargs)
-
-
-@deprecated('`field_wrap_validator_function` is deprecated, use `with_info_wrap_validator_function` instead.')
-def field_wrap_validator_function(
-    function: WithInfoWrapValidatorFunction, field_name: str, schema: CoreSchema, **kwargs
-):
-    return with_info_wrap_validator_function(function, schema, field_name=field_name, **kwargs)
-
-
-@deprecated('`general_wrap_validator_function` is deprecated, use `with_info_wrap_validator_function` instead.')
-def general_wrap_validator_function(*args, **kwargs):
-    return with_info_wrap_validator_function(*args, **kwargs)
-
-
-@deprecated('`field_plain_validator_function` is deprecated, use `with_info_plain_validator_function` instead.')
-def field_plain_validator_function(function: WithInfoValidatorFunction, field_name: str, **kwargs):
-    return with_info_plain_validator_function(function, field_name=field_name, **kwargs)
-
-
-@deprecated('`general_plain_validator_function` is deprecated, use `with_info_plain_validator_function` instead.')
-def general_plain_validator_function(*args, **kwargs):
-    return with_info_plain_validator_function(*args, **kwargs)
-
-
-_deprecated_import_lookup = {
-    'FieldValidationInfo': ValidationInfo,
-    'FieldValidatorFunction': WithInfoValidatorFunction,
-    'GeneralValidatorFunction': WithInfoValidatorFunction,
-    'FieldWrapValidatorFunction': WithInfoWrapValidatorFunction,
-}
-
-if TYPE_CHECKING:
-    FieldValidationInfo = ValidationInfo
-
-
-def __getattr__(attr_name: str) -> object:
-    new_attr = _deprecated_import_lookup.get(attr_name)
-    if new_attr is None:
-        raise AttributeError(f"module 'pydantic_core' has no attribute '{attr_name}'")
-    else:
-        import warnings
-
-        msg = f'`{attr_name}` is deprecated, use `{new_attr.__name__}` instead.'
-        warnings.warn(msg, DeprecationWarning, stacklevel=1)
-        return new_attr

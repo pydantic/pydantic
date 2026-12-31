@@ -19,7 +19,7 @@ class Model(BaseModel):
 
 !!! note
     Even though `name` is assigned a value, it is still required and has no default value. If you want
-    to emphasize on the fact that a value must be provided, you can use the [ellipsis][Ellipsis]:
+    to emphasize the fact that a value must be provided, you can use the [ellipsis][Ellipsis]:
 
     ```python {lint="skip" test="skip"}
     class Model(BaseModel):
@@ -78,7 +78,7 @@ assignment form instead.
         # Invalid: [-1, 2]
     ```
 
-    Be careful not mixing *field* and *type* metadata:
+    Be careful not to mix *field* and *type* metadata:
 
     ```python {test="skip" lint="skip"}
     class Model(BaseModel):
@@ -86,7 +86,7 @@ assignment form instead.
         field_ok: Annotated[int | None, Field(deprecated=True)] = None  # (2)!
     ```
 
-      1. The [`Field()`][pydantic.fields.Field] function is applied to `int` type, hence the
+      1. The [`Field()`][pydantic.fields.Field] function is applied to the `int` type, hence the
          `deprecated` flag won't have any effect. While this may be confusing given that the name of
          the [`Field()`][pydantic.fields.Field] function would imply it should apply to the field,
          the API was designed when this function was the only way to provide metadata. You can
@@ -123,7 +123,7 @@ print(field_info.metadata)
 #> [Gt(gt=1), WithJsonSchema(json_schema={'extra': 'data'}, mode=None)]
 ```
 
-/// deprecated-removed | v2.11 v3
+/// version-changed | v3
 [`model_fields`][pydantic.main.BaseModel.model_fields] can only be accessed from the class object, not the instance.
 ///
 
@@ -141,12 +141,6 @@ class User(BaseModel):
     name: str = 'John Doe'
     age: int = Field(default=20)
 ```
-
-/// version-changed | v2
-[In Pydantic V1](../migration.md#required-optional-and-nullable-fields), a type annotated as [`Any`][typing.Any]
-or wrapped by [`Optional`][typing.Optional] would be given an implicit default of `None` even if no
-default was explicitly specified. This is no longer the case in Pydantic V2.
-///
 
 You can also pass a callable to the `default_factory` argument that will be called to generate a default value:
 
@@ -287,7 +281,7 @@ print(user.model_dump(by_alias=True))  # (2)!
     You can also use [`ConfigDict.serialize_by_alias`][pydantic.config.ConfigDict.serialize_by_alias] to
     configure this behavior at the model level.
 
-    When `by_alias=True`, the alias `'username'` used during serialization.
+    When `by_alias=True`, the alias `'username'` is used during serialization.
 
 If you want to use an alias *only* for validation, you can use the `validation_alias` parameter:
 
@@ -659,6 +653,9 @@ except ValidationError as e:
 
 1. Since `name` field is frozen, the assignment is not allowed.
 
+Fields can also be made immutable using the [`Final`][typing.Final] type qualifier (e.g. `name: Final[str]`).
+If no type is provided (e.g. `name: Final = 'John'`), it is inferred from the default value.
+
 <!-- old anchor added for backwards compatibility -->
 <!-- markdownlint-disable-next-line no-empty-links -->
 [](){#exclude}
@@ -731,7 +728,7 @@ The [`@warnings.deprecated`][warnings.deprecated] decorator (or the
 
 <!-- TODO: tabs should be auto-generated if using Ruff (https://github.com/pydantic/pydantic/issues/10083) -->
 
-=== "Python 3.10 and above"
+=== "Python 3.11"
 
     ```python
     from typing import Annotated

@@ -8,7 +8,7 @@ from annotated_types import Gt
 from typing_extensions import get_origin  # noqa: UP035
 from typing_inspection import typing_objects
 
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic import AliasChoices, AliasPath, BaseModel, ConfigDict, Field, create_model
 
 
 def _equals(a: str | Iterable[str], b: str | Iterable[str]) -> bool:
@@ -175,6 +175,17 @@ def test_validate_by_alias_true_still_uses_alias():
     assert _equals(str(signature(Model)), '(*, myAlias: int) -> None')
 
 
+def test_validation_alias_is_used_over_alias() -> None:
+    """https://github.com/pydantic/pydantic/issues/14648"""
+
+    class Model(BaseModel):
+        a: int = Field(alias='a_alias', validation_alias='a_val')
+        b: int = Field(alias='b_alias', validation_alias=AliasChoices('b_val1', 'b_val2'))
+        c: int = Field(alias='c_alias', validation_alias=AliasPath('c_val', 0))
+
+    assert _equals(str(signature(Model)), '(*, a_val: int, b: int, c: int) -> None')
+
+
 def test_validate_by_alias_false_is_not_inherited_by_outer_model():
     class Inner(BaseModel):
         model_config = ConfigDict(validate_by_alias=False, validate_by_name=True)
@@ -215,6 +226,16 @@ def test_extra_allow_conflict_twice():
         model_config = ConfigDict(extra='allow')
 
     assert _equals(str(signature(Model)), '(*, extra_data: str, extra_data_: str, **extra_data__: Any) -> None')
+
+
+def test_extra_allow_conflict_alias():
+    class Model(BaseModel):
+        x: str = Field(alias='extra_data')
+        y: int
+
+        model_config = ConfigDict(extra='allow')
+
+    assert _equals(str(signature(Model)), '(*, extra_data: str, y: int, **extra_data_: Any) -> None')
 
 
 def test_extra_allow_conflict_custom_signature():

@@ -9,7 +9,7 @@ sensitive-data considerations.
 ## `arguments_type`
 
 This error is raised when an object that would be passed as arguments to a function during validation is not
-a `tuple`, `list`, or `dict`:
+a `dict`:
 
 ```python
 from pydantic import TypeAdapter, ValidationError
@@ -384,7 +384,7 @@ except ValidationError as exc:
 
 ## `date_parsing`
 
-This error is raised when validating JSON where the input value is string that cannot be parsed for a `date` field:
+This error is raised when validating JSON where the input value is a string that cannot be parsed for a `date` field:
 
 ```python
 import json
@@ -784,7 +784,7 @@ except ValidationError as exc:
 
 ## `enum`
 
-This error is raised when the input value does not exist in an `enum` field members:
+This error is raised when the input value is not one of the `enum` field's members:
 
 ```python
 from enum import Enum
@@ -890,7 +890,7 @@ except ValidationError as exc:
 
 ## `fraction_parsing`
 
-This error is raised when the value provided for an input that could not be parsed as a fraction:
+This error is raised when the input value could not be parsed as a fraction:
 
 ```python
 from fractions import Fraction
@@ -1750,12 +1750,14 @@ except ValidationError as exc:
 
     For example, the following would yield the `none_required` validation error since the field `int` is set to a default value of `None` and has the exact same name as its type, which causes problems with validation.
 
-    ```python {test="skip"}
+    ```python {test="skip" lint="skip" upgrade="skip"}
+    from typing import Optional
+
     from pydantic import BaseModel
 
 
     class M1(BaseModel):
-        int: int | None = None
+        int: Optional[int] = None
 
 
     m = M1(int=123)  # errors
@@ -1781,6 +1783,31 @@ except ValidationError as exc:
     print(repr(exc.errors()[0]['type']))
     #> 'ordered_dict_type'
 ```
+
+## `recursion_depth_exceeded`
+
+This error is raised when the input is nested deeper than the maximum depth allowed by Pydantic:
+
+```python
+from pydantic import BaseModel, ValidationError
+
+
+class Model(BaseModel):
+    x: 'Model | None' = None
+
+
+data = {}
+for _ in range(1_000):
+    data = {'x': data}
+
+try:
+    Model.model_validate(data)
+except ValidationError as exc:
+    print(repr(exc.errors()[0]['type']))
+    #> 'recursion_depth_exceeded'
+```
+
+The maximum allowed depth varies between platforms, and may change between releases.
 
 ## `recursion_loop`
 
@@ -2393,7 +2420,7 @@ except ValidationError as exc:
 
 ## `uuid_type`
 
-This error is raised when the input value's type is not valid instance for a UUID field (str, bytes or UUID):
+This error is raised when the input value's type is not valid for a UUID field (str, bytes or UUID):
 
 ```python
 from uuid import UUID
@@ -2414,7 +2441,7 @@ except ValidationError as exc:
 
 ## `uuid_version`
 
-This error is raised when the input value's type is not match UUID version:
+This error is raised when the input value does not match the expected UUID version:
 
 ```python
 from pydantic import UUID5, BaseModel, ValidationError
@@ -2453,4 +2480,46 @@ try:
 except ValidationError as exc:
     print(repr(exc.errors()[0]['type']))
     #> 'value_error'
+```
+
+## `zoneinfo_str`
+
+This error is raised when the input string provided for a [`ZoneInfo`][zoneinfo.ZoneInfo] is not a valid IANA time zone key:
+
+```python
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, ValidationError
+
+
+class Model(BaseModel):
+    tz: ZoneInfo
+
+
+try:
+    Model(tz='Not/A_Timezone')
+except ValidationError as exc:
+    print(repr(exc.errors()[0]['type']))
+    #> 'zoneinfo_str'
+```
+
+## `zoneinfo_type`
+
+This error is raised when the value provided for a [`ZoneInfo`][zoneinfo.ZoneInfo] is of the wrong type:
+
+```python
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, ValidationError
+
+
+class Model(BaseModel):
+    tz: ZoneInfo
+
+
+try:
+    Model(tz=123)
+except ValidationError as exc:
+    print(repr(exc.errors()[0]['type']))
+    #> 'zoneinfo_type'
 ```

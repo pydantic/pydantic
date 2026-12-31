@@ -1,6 +1,6 @@
 use std::sync::{Arc, OnceLock};
 
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyList};
 use pyo3::{IntoPyObjectExt, prelude::*};
 
 use crate::errors::ValResult;
@@ -72,7 +72,6 @@ macro_rules! length_check {
         }
     }};
 }
-pub(crate) use length_check;
 
 macro_rules! min_length_check {
     ($input:ident, $field_type:literal, $min_length:expr, $obj:ident) => {{
@@ -93,6 +92,29 @@ macro_rules! min_length_check {
     }};
 }
 pub(crate) use min_length_check;
+
+/// Check the max length of an object being built during iteration.
+macro_rules! max_length_check {
+    ($input:expr, $field_type:literal, $max_length:expr, $obj:ident) => {{
+        if let Some(max_length) = $max_length
+            && $obj.len() > max_length
+        {
+            return Err(crate::errors::ValError::new(
+                crate::errors::ErrorType::TooLong {
+                    field_type: $field_type.to_string(),
+                    max_length,
+                    // The logic here is that it doesn't matter how many elements the
+                    // input actually had; all we know is it had more than the allowed
+                    // number of deduplicated elements.
+                    actual_length: None,
+                    context: None,
+                },
+                $input,
+            ));
+        }
+    }};
+}
+pub(crate) use max_length_check;
 
 impl BuildValidator for ListValidator {
     const EXPECTED_TYPE: &'static str = "list";
@@ -127,18 +149,20 @@ impl Validator for ListValidator {
     ) -> ValResult<Py<PyAny>> {
         let seq = input.validate_list(state.strict_or(self.strict))?.unpack(state);
 
-        let actual_length = seq.len();
         let output = match self.item_validator {
-            Some(ref v) => seq.iterate(ValidateToVec {
-                py,
-                input,
-                actual_length,
-                max_length: self.max_length,
-                field_type: "List",
-                item_validator: v,
-                state,
-                fail_fast: self.fail_fast,
-            })??,
+            Some(ref v) => {
+                let actual_length = seq.len();
+                seq.iterate(ValidateToVec {
+                    py,
+                    input,
+                    actual_length,
+                    max_length: self.max_length,
+                    field_type: "List",
+                    item_validator: v,
+                    state,
+                    fail_fast: self.fail_fast,
+                })??
+            }
             None => {
                 if let Some(py_list) = seq.as_py_list() {
                     length_check!(input, "List", self.min_length, self.max_length, py_list);
@@ -146,6 +170,7 @@ impl Validator for ListValidator {
                     return Ok(list_copy.into());
                 }
 
+                let actual_length = seq.len();
                 seq.iterate(ToVec {
                     py,
                     input,
@@ -197,8 +222,8 @@ impl<'py, T, I: Input<'py> + ?Sized> ConsumeIterator<PyResult<T>> for ValidateTo
 where
     T: BorrowInput<'py>,
 {
-    type Output = ValResult<Vec<Py<PyAny>>>;
-    fn consume_iterator(self, iterator: impl Iterator<Item = PyResult<T>>) -> ValResult<Vec<Py<PyAny>>> {
+    type Output = ValResult<Bound<'py, PyList>>;
+    fn consume_iterator(self, iterator: impl Iterator<Item = PyResult<T>>) -> ValResult<Bound<'py, PyList>> {
         let capacity = self.actual_length.unwrap_or(DEFAULT_CAPACITY);
         let max_length_check = MaxLengthCheck::new(self.max_length, self.field_type, self.input, self.actual_length);
         validate_iter_to_vec(
@@ -225,8 +250,8 @@ impl<'py, T, I: Input<'py> + ?Sized> ConsumeIterator<PyResult<T>> for ToVec<'_, 
 where
     T: BorrowInput<'py>,
 {
-    type Output = ValResult<Vec<Py<PyAny>>>;
-    fn consume_iterator(self, iterator: impl Iterator<Item = PyResult<T>>) -> ValResult<Vec<Py<PyAny>>> {
+    type Output = ValResult<Bound<'py, PyList>>;
+    fn consume_iterator(self, iterator: impl Iterator<Item = PyResult<T>>) -> ValResult<Bound<'py, PyList>> {
         let max_length_check = MaxLengthCheck::new(self.max_length, self.field_type, self.input, self.actual_length);
         no_validator_iter_to_vec(self.py, self.input, iterator, max_length_check)
     }

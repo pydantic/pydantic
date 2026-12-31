@@ -29,11 +29,11 @@ impl BuildSerializer for DefinitionsSerializerBuilder {
 
         let schema_definitions: Bound<'_, PyList> = schema.get_as_req(intern!(py, "definitions"))?;
 
+        // Definitions are built when referenced, with the config that applies where the reference is used.
         for schema_definition in schema_definitions {
-            let schema = schema_definition.cast()?;
-            let reference = schema.get_as_req::<String>(intern!(py, "ref"))?;
-            let serializer = CombinedSerializer::build(schema, config, definitions)?;
-            definitions.add_definition(reference, serializer)?;
+            let schema_definition = schema_definition.cast_into::<PyDict>()?;
+            let reference = schema_definition.get_as_req::<String>(intern!(py, "ref"))?;
+            definitions.add_definition_schema(reference, &schema_definition)?;
         }
 
         let inner_schema = schema.get_as_req(intern!(py, "schema"))?;
@@ -60,11 +60,12 @@ impl BuildSerializer for DefinitionRefSerializer {
 
     fn build(
         schema: &Bound<'_, PyDict>,
-        _config: Option<&Bound<'_, PyDict>>,
+        config: Option<&Bound<'_, PyDict>>,
         definitions: &mut DefinitionsBuilder<Arc<CombinedSerializer>>,
     ) -> PyResult<Arc<CombinedSerializer>> {
-        let schema_ref: PyBackedStr = schema.get_as_req(intern!(schema.py(), "schema_ref"))?;
-        let definition = definitions.get_definition(&schema_ref);
+        let py = schema.py();
+        let schema_ref: PyBackedStr = schema.get_as_req(intern!(py, "schema_ref"))?;
+        let definition = definitions.get_definition(py, &schema_ref, config)?;
         Ok(CombinedSerializer::Recursive(Self {
             definition,
             retry_with_lax_check: RecursionSafeCache::new(),

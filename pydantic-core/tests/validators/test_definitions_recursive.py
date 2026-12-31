@@ -198,7 +198,7 @@ def test_multiple_intertwined():
 def test_model_class():
     class Branch:
         # this is not required, but it avoids `__pydantic_fields_set__` being included in `__dict__`
-        __slots__ = '__dict__', '__pydantic_fields_set__', '__pydantic_extra__', '__pydantic_private__'
+        __slots__ = '__dict__', '__pydantic_extra__', '__pydantic_fields_set__', '__pydantic_private__'
         # these are here just as decoration
         width: int
         branch: Optional['Branch']
@@ -389,7 +389,7 @@ def test_definition_list():
     assert v.validate_python([]) == []
     assert v.validate_python([[]]) == [[]]
 
-    data = list()
+    data = []
     data.append(data)
     with pytest.raises(ValidationError) as exc_info:
         assert v.validate_python(data)
@@ -712,9 +712,9 @@ def test_function_change_id(strict: bool):
 
     assert exc_info.value.errors(include_url=False) == [
         {
-            'type': 'recursion_loop',
+            'type': 'recursion_depth_exceeded',
             'loc': IsTuple(length=(1, 255)),
-            'msg': 'Recursion error - cyclic reference detected',
+            'msg': 'Recursion error - maximum validation depth exceeded',
             'input': IsStr(regex=r'f-\d+'),
         }
     ]
@@ -1080,13 +1080,19 @@ def test_no_exponential_blowup():
     There was a performance bug which led to exponential blowup when trying to
     build a schema with many intermingled recursive definitions.
     """
-    unions = core_schema.union_schema([core_schema.definition_reference_schema(f'foo_{i}') for i in range(100)])
+    # A definition is built when first referenced, so here each definition is built inside the previous one.
+    # PyPy and Windows don't have enough stack space for Rust debug builds to recurse that deep:
+    low_stack_space = pydantic_core._pydantic_core.build_profile == 'debug' and (
+        platform.python_implementation() == 'PyPy' or platform.system() == 'Windows'
+    )
+    count = 15 if low_stack_space else 100
+    unions = core_schema.union_schema([core_schema.definition_reference_schema(f'foo_{i}') for i in range(count)])
 
     schema = core_schema.definitions_schema(
         core_schema.typed_dict_schema({'x': core_schema.typed_dict_field(unions)}),
         definitions=[
             core_schema.typed_dict_schema({'a': core_schema.typed_dict_field(unions)}, ref=f'foo_{i}')
-            for i in range(100)
+            for i in range(count)
         ],
     )
 

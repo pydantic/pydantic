@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable, Generator, Iterator, Mapping
-from contextlib import contextmanager
 from functools import cached_property
 from types import MappingProxyType
-from typing import Any, NamedTuple, TypeAlias, TypeVar
+from typing import Any, NamedTuple, ParamSpec, TypeAlias, TypeVar, TypeVarTuple
 
-from typing_extensions import ParamSpec, TypeAliasType, TypeVarTuple
+from typing_extensions import TypeAliasType
+
+from ._contextlib import contextmanager
 
 GlobalsNamespace: TypeAlias = 'dict[str, Any]'
 """A global namespace.
@@ -179,7 +180,7 @@ class NsResolver:
                 class Model(BaseModel):
                     f: 'SomeType'
 
-                # when collecting fields, an namespace resolver instance will be created
+                # when collecting fields, a namespace resolver instance will be created
                 # this way:
                 # ns_resolver = NsResolver(parent_namespace={'SomeType': SomeType})
             ```

@@ -1,3 +1,4 @@
+import sys
 from contextlib import AbstractContextManager
 from contextlib import nullcontext as does_not_raise
 from inspect import signature
@@ -5,7 +6,7 @@ from typing import Any
 
 import pytest
 from dirty_equals import IsStr
-from pydantic_core import PydanticUndefined
+from pydantic_core import PydanticUndefined, SchemaError
 
 from pydantic import (
     AliasChoices,
@@ -129,15 +130,16 @@ def test_annotation_config():
     assert Model(foobar='123').b == 123.0
 
 
-def test_pop_by_field_name():
+def test_pop_by_field_name(py_and_json):
     class Model(BaseModel):
         model_config = ConfigDict(extra='forbid', validate_by_name=True)
         last_updated_by: str | None = Field(None, alias='lastUpdatedBy')
 
-    assert Model(lastUpdatedBy='foo').model_dump() == {'last_updated_by': 'foo'}
-    assert Model(last_updated_by='foo').model_dump() == {'last_updated_by': 'foo'}
+    adapter = py_and_json(Model)
+    assert adapter.validate_test({'lastUpdatedBy': 'foo'}).model_dump() == {'last_updated_by': 'foo'}
+    assert adapter.validate_test({'last_updated_by': 'foo'}).model_dump() == {'last_updated_by': 'foo'}
     with pytest.raises(ValidationError) as exc_info:
-        Model(lastUpdatedBy='foo', last_updated_by='bar')
+        adapter.validate_test({'lastUpdatedBy': 'foo', 'last_updated_by': 'bar'})
     assert exc_info.value.errors(include_url=False) == [
         {
             'input': 'bar',
@@ -461,7 +463,7 @@ def test_validation_alias_with_alias():
     m = Model(**data)
     assert m.x == 'bar'
     sig = signature(Model)
-    assert 'x_alias' in sig.parameters
+    assert 'foo' in sig.parameters
 
     with pytest.raises(ValidationError) as exc_info:
         Model(x='bar')
@@ -904,3 +906,23 @@ def test_serialization_alias_settings(config: bool | None, runtime: bool | None,
 
     model = Model(my_field=1)
     assert model.model_dump(by_alias=runtime) == expected
+
+
+def test_validation_alias_path_index_too_large() -> None:
+    with pytest.raises(SchemaError, match='Item in an alias path should be a string or int'):
+
+        class Model(BaseModel):
+            x: int = Field(validation_alias=AliasPath('a', 2**63))
+
+
+def test_validation_alias_path_smallest_negative_index() -> None:
+    index = -sys.maxsize - 1
+
+    class Model(BaseModel):
+        x: int = Field(validation_alias=AliasPath('a', index))
+
+    with pytest.raises(ValidationError, check=lambda exc: exc.errors()[0]['loc'] == ('a', index)):
+        Model.model_validate({'a': [1]})
+
+    with pytest.raises(ValidationError, check=lambda exc: exc.errors()[0]['loc'] == ('a', index)):
+        Model.model_validate_json('{"a": [1]}')

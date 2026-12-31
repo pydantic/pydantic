@@ -4,13 +4,13 @@ Tests for TypedDict
 
 import sys
 import typing
-from typing import Annotated, Any, Generic, Optional, TypeVar
+from typing import Annotated, Any, Generic, Never, NotRequired, Optional, Required, TypeVar
 
 import pytest
 import typing_extensions
 from annotated_types import Lt
 from pydantic_core import core_schema
-from typing_extensions import Never, NotRequired, ReadOnly, Required, TypedDict
+from typing_extensions import ReadOnly, TypedDict
 
 from pydantic import (
     BaseModel,
@@ -937,12 +937,12 @@ def test_readonly_qualifier_warning() -> None:
         a: Required[ReadOnly[int]]
         b: ReadOnly[NotRequired[str]]
 
-    with pytest.raises(UserWarning, match="Items 'a', 'b' on TypedDict class 'TD' are using the `ReadOnly` qualifier"):
+    with pytest.warns(UserWarning, match="Items 'a', 'b' on TypedDict class 'TD' are using the `ReadOnly` qualifier"):
         ta = TypeAdapter(TD)
 
-        with pytest.raises(ValidationError):
-            # Ensure required is taken into account:
-            ta.validate_python({})
+    with pytest.raises(ValidationError):
+        # Ensure required is taken into account:
+        ta.validate_python({})
 
 
 def test_typeddict_field_exclude() -> None:
@@ -1097,6 +1097,32 @@ def test_typeddict_extraitems_overridden() -> None:
         pass
 
     assert TypeAdapter(Child).json_schema()['additionalProperties'] == {'type': 'integer'}
+
+
+def test_typeddict_extra_field_override_ignored(py_and_json) -> None:
+    @with_config(ConfigDict(extra='allow'))
+    class TD(TypedDict):
+        a: Annotated[int, Field(alias='b')]
+
+    @with_config(ConfigDict(extra='allow'))
+    class NotRequiredTD(TypedDict):
+        a: NotRequired[Annotated[int, Field(alias='b')]]
+
+    class ExtraItemsTD(TypedDict, extra_items=str):
+        a: Annotated[int, Field(alias='b')]
+
+    assert py_and_json(TD).validate_test({'b': 1, 'a': 'not_an_int', 'c': 2}) == {'a': 1, 'c': 2}
+    assert py_and_json(NotRequiredTD).validate_test({'a': 'not_an_int'}) == {}
+    assert py_and_json(ExtraItemsTD).validate_test({'b': 1, 'a': 'not_an_int', 'c': 'd'}) == {'a': 1, 'c': 'd'}
+
+
+def test_typeddict_runtime_extra_allow_cannot_override_field() -> None:
+    class TD(TypedDict):
+        a: Annotated[int, Field(alias='b')]
+
+    ta = TypeAdapter(TD)
+    assert ta.validate_python({'b': 1, 'a': 'not_an_int', 'c': 2}, extra='allow') == {'a': 1, 'c': 2}
+    assert ta.validate_json('{"b": 1, "a": "not_an_int", "c": 2}', extra='allow') == {'a': 1, 'c': 2}
 
 
 def test_typeddict_extraitems_never() -> None:

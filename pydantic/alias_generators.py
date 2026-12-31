@@ -33,7 +33,7 @@ def to_camel(snake: str) -> str:
     """
     # If the string is already in camelCase and does not contain a digit followed
     # by a lowercase letter, return it as it is
-    if re.match('^[a-z]+[A-Za-z0-9]*$', snake) and not re.search(r'\d[a-z]', snake):
+    if re.match('^[a-z][A-Za-z0-9]*$', snake) and not re.search(r'\d[a-z]', snake):
         return snake
 
     camel = to_pascal(snake)
@@ -50,7 +50,7 @@ def to_snake(camel: str) -> str:
         The converted string in snake_case.
     """
     # Handle the sequence of uppercase letters followed by a lowercase letter
-    snake = re.sub(r'([A-Z]+)([A-Z][a-z])', lambda m: f'{m.group(1)}_{m.group(2)}', camel)
+    snake = re.sub(r'([A-Z])([A-Z][a-z])', lambda m: f'{m.group(1)}_{m.group(2)}', camel)
     # Insert an underscore between a lowercase letter and an uppercase letter
     snake = re.sub(r'([a-z])([A-Z])', lambda m: f'{m.group(1)}_{m.group(2)}', snake)
     # Insert an underscore between a digit and an uppercase letter

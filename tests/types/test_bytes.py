@@ -1,9 +1,10 @@
-from typing import Annotated
+import json
+from typing import Annotated, Literal
 
 import annotated_types
 import pytest
 
-from pydantic import BaseModel, Field, Strict, StrictBytes, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, Strict, StrictBytes, TypeAdapter, ValidationError
 
 
 @pytest.mark.parametrize(
@@ -150,3 +151,40 @@ def test_bytes_validate_json():
         ta.validate_json('false')
     with pytest.raises(ValidationError, match=r'Input should be a valid bytes \[type=bytes_type,'):
         ta.validate_json('123')
+
+
+@pytest.mark.parametrize(
+    ['bytes_mode', 'min_length', 'max_length', 'shortest', 'longest'],
+    [
+        # 'é' is a single character encoded as two bytes:
+        ('utf8', 1, 5, 'é', 'abcde'),
+        ('hex', 4, 10, '6162', '6162636465'),
+        # The padding is optional during validation:
+        ('base64', 3, 8, 'YWI', 'YWJjZGU='),
+    ],
+)
+@pytest.mark.parametrize('mode', ['validation', 'serialization'])
+def test_bytes_json_schema_length(
+    bytes_mode: Literal['utf8', 'hex', 'base64'],
+    min_length: int,
+    max_length: int,
+    shortest: str,
+    longest: str,
+    mode: Literal['validation', 'serialization'],
+) -> None:
+    """https://github.com/pydantic/pydantic/issues/14544"""
+    ta = TypeAdapter(
+        Annotated[bytes, Field(min_length=2, max_length=5)],
+        config=ConfigDict(val_json_bytes=bytes_mode, ser_json_bytes=bytes_mode),
+    )
+
+    json_schema = ta.json_schema(mode=mode)
+
+    assert json_schema['minLength'] == min_length
+    assert json_schema['maxLength'] == max_length
+
+    # The shortest and longest valid strings are within the bounds of the JSON Schema:
+    assert len(ta.validate_json(json.dumps(shortest))) == 2
+    assert len(shortest) == min_length
+    assert len(ta.validate_json(json.dumps(longest))) == 5
+    assert len(longest) == max_length

@@ -13,6 +13,7 @@ from typing import (
     Annotated,
     Any,
     ClassVar,
+    Final,
     Generic,
     Literal,
     Optional,
@@ -31,7 +32,6 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
-    PydanticDeprecatedSince20,
     PydanticUndefinedAnnotation,
     PydanticUserError,
     RootModel,
@@ -367,17 +367,6 @@ def test_post_init_inheritance_chain():
     assert d.b == 2
     assert parent_post_init_called
     assert post_init_called
-
-
-def test_post_init_post_parse():
-    with pytest.warns(PydanticDeprecatedSince20, match='Support for `__post_init_post_parse__` has been dropped'):
-
-        @pydantic.dataclasses.dataclass
-        class MyDataclass:
-            a: int
-
-            def __post_init_post_parse__(self):
-                pass
 
 
 def test_post_init_assignment():
@@ -1475,6 +1464,7 @@ def test_discriminated_union_basemodel_instance_value():
             'sub': {
                 'title': 'Sub',
                 'discriminator': {'mapping': {'a': '#/$defs/A', 'b': '#/$defs/B'}, 'propertyName': 'l'},
+                'required': ['l'],
                 'oneOf': [{'$ref': '#/$defs/A'}, {'$ref': '#/$defs/B'}],
             }
         },
@@ -1543,6 +1533,26 @@ def test_new_not_called():
     pyd_instance = PydanticDataclass(a=test_string)
     assert not hasattr(pyd_instance, '_special_property')
     assert pyd_instance.a == test_string
+
+
+def test_extra_allow_field_override_ignored(py_and_json) -> None:
+    @pydantic.dataclasses.dataclass(config=ConfigDict(extra='allow'))
+    class Foo:
+        a: int = Field(0, alias='b')
+
+    adapter = py_and_json(Foo)
+    assert adapter.validate_test({'b': 1, 'a': 'not_an_int', 'c': 2}).__dict__ == {'a': 1, 'c': 2}
+    assert adapter.validate_test({'a': 'not_an_int'}).__dict__ == {'a': 0}
+
+
+def test_runtime_extra_allow_field_override_ignored() -> None:
+    @pydantic.dataclasses.dataclass
+    class Foo:
+        a: int = Field(0, alias='b')
+
+    ta = TypeAdapter(Foo)
+    assert ta.validate_python({'b': 1, 'a': 'not_an_int', 'c': 2}, extra='allow').__dict__ == {'a': 1, 'c': 2}
+    assert ta.validate_json('{"b": 1, "a": "not_an_int", "c": 2}', extra='allow').__dict__ == {'a': 1, 'c': 2}
 
 
 def test_ignore_extra():
@@ -2063,21 +2073,6 @@ def test_subclass_post_init_inheritance():
     assert C(1).a == 12  # (1 + 3) * 3
 
 
-def test_config_as_type_deprecated():
-    class Config:
-        validate_assignment = True
-
-    with pytest.warns(
-        PydanticDeprecatedSince20, match='Support for class-based `config` is deprecated, use ConfigDict instead.'
-    ):
-
-        @pydantic.dataclasses.dataclass(config=Config)
-        class MyDataclass:
-            a: int
-
-    assert MyDataclass.__pydantic_config__ == ConfigDict(validate_assignment=True)
-
-
 def test_validator_info_field_name_data_before():
     """
     Test accessing info.field_name and info.data
@@ -2582,6 +2577,36 @@ def test_dataclass_slots_validate_assignment():
     assert m_pickle.a == 1
     with pytest.raises(ValidationError):
         m.a = 'not_an_int'
+
+
+def test_dataclass_slots_class_used_as_instance() -> None:
+    """Attributes must not be set on a class when it is used in place of an instance."""
+
+    @pydantic.dataclasses.dataclass(slots=True)
+    class Model:
+        x: int
+
+    class NewReturnsClass(Model):
+        __slots__ = ()
+
+        def __new__(cls, *args, **kwargs):
+            return cls
+
+    x_descriptor = Model.__dict__['x']
+
+    def check(err: TypeError) -> bool:
+        return str(err) == "can't apply this __setattr__ to type object"
+
+    with pytest.raises(TypeError, check=check):
+        Model.__init__(Model, x=1)
+
+    with pytest.raises(TypeError, check=check):
+        Model.__pydantic_validator__.validate_assignment(Model, 'x', 1)
+
+    with pytest.raises(TypeError, check=check):
+        TypeAdapter(NewReturnsClass).validate_python({'x': 1})
+
+    assert Model.__dict__['x'] is x_descriptor
 
 
 @pytest.mark.parametrize(
@@ -3410,3 +3435,24 @@ def test_polymorphic_serialization_with_model_serializer(config: bool, runtime: 
     else:
         assert serializer.to_python(ClassB(a=123, b='test'), **kwargs) == 'ClassA'
         assert serializer.to_json(ClassB(a=123, b='test'), **kwargs) == b'"ClassA"'
+
+
+@pytest.mark.parametrize('dataclass_decorator', **dataclass_decorators())
+def test_bare_final_field_type_inferred_from_dataclass_field(dataclass_decorator) -> None:
+    """https://github.com/pydantic/pydantic/issues/11119"""
+
+    @dataclass_decorator
+    class Model:
+        a: Final = dataclasses.field(default=1)
+        b: Final = dataclasses.field(default_factory=dict)
+        c: Final = dataclasses.field(default_factory=lambda: 1)
+
+    ta = TypeAdapter(Model)
+    m = ta.validate_python({'a': '2', 'c': 'any value'})
+    assert (m.a, m.b, m.c) == (2, {}, 'any value')
+
+    with pytest.raises(
+        ValidationError,
+        check=lambda e: [err['type'] for err in e.errors()] == ['int_parsing', 'dict_type'],
+    ):
+        ta.validate_python({'a': 'not an int', 'b': 'not a dict'})

@@ -15,6 +15,7 @@ use serde::ser::SerializeMap as _;
 use serde::{Serialize, Serializer};
 use serde_json::ser::{Formatter, PrettyFormatter};
 
+use crate::build_tools::effective_config;
 use crate::build_tools::py_schema_err;
 use crate::build_tools::py_schema_error_type;
 use crate::definitions::DefinitionsBuilder;
@@ -29,7 +30,6 @@ use crate::tools::{SchemaDict, py_err};
 use super::errors::se_err_py_err;
 use super::extra::SerializationState;
 use super::infer::{infer_json_key, infer_serialize, infer_to_python};
-use super::ob_type::{IsType, ObType};
 
 pub(crate) trait BuildSerializer: Sized {
     const EXPECTED_TYPE: &'static str;
@@ -147,6 +147,7 @@ combined_serializer! {
         Url: super::type_serializers::url::UrlSerializer;
         MultiHostUrl: super::type_serializers::url::MultiHostUrlSerializer;
         Uuid: super::type_serializers::uuid::UuidSerializer;
+        ZoneInfo: super::type_serializers::zoneinfo::ZoneInfoSerializer;
         Any: super::type_serializers::any::AnySerializer;
         Format: super::type_serializers::format::FormatSerializer;
         ToString: super::type_serializers::format::ToStringSerializer;
@@ -167,63 +168,74 @@ combined_serializer! {
     }
 }
 
+/// A `serialization` schema that replaces the serializer for the `type` of the schema it is set on.
+enum SerializationOverride<'py> {
+    /// `function-plain` is a special case, not included in `find_serializer` since it means
+    /// something different in `schema.type`
+    FunctionPlain,
+    /// `function-wrap` is also a special case, not included in `find_serializer` since it means
+    /// something different in `schema.type`
+    FunctionWrap,
+    /// An arbitrary core schema (which includes the simple `{'type': ...}` ser schemas).
+    /// Note that as a consequence, `function-plain`/`function-wrap` *validator* schemas can't
+    /// be used as `schema.serialization`, as they are interpreted as the function *ser* schemas.
+    Schema(Bound<'py, PyDict>),
+}
+
+impl<'py> SerializationOverride<'py> {
+    fn from_schema(schema: &Bound<'py, PyDict>) -> PyResult<Option<Self>> {
+        let py = schema.py();
+        let Some(ser_schema) = schema.get_as::<Bound<'_, PyDict>>(intern!(py, "serialization"))? else {
+            return Ok(None);
+        };
+        let op_ser_type: Option<Bound<'_, PyString>> = ser_schema.get_as(intern!(py, "type"))?;
+        Ok(match op_ser_type.as_ref().map(|py_str| py_str.to_str()).transpose()? {
+            Some("function-plain") => Some(Self::FunctionPlain),
+            Some("function-wrap") => Some(Self::FunctionWrap),
+            Some(
+                // applies to lists tuples and dicts, does not override the main schema `type`
+                "include-exclude-sequence" | "include-exclude-dict"
+                // applies specifically to bytes, does not override the main schema `type`
+                | "base64",
+            )
+            // if `schema.serialization.type` is None, fall back to `schema.type`
+            | None => None,
+            Some(_) => Some(Self::Schema(ser_schema)),
+        })
+    }
+}
+
 impl CombinedSerializer {
-    fn _build(
+    fn build_inner(
         schema: &Bound<'_, PyDict>,
         config: Option<&Bound<'_, PyDict>>,
         definitions: &mut DefinitionsBuilder<Arc<CombinedSerializer>>,
         use_prebuilt: bool,
     ) -> PyResult<Arc<CombinedSerializer>> {
         let py = schema.py();
-        let type_key = intern!(py, "type");
 
-        if let Some(ser_schema) = schema.get_as::<Bound<'_, PyDict>>(intern!(py, "serialization"))? {
-            let op_ser_type: Option<Bound<'_, PyString>> = ser_schema.get_as(type_key)?;
-            match op_ser_type.as_ref().map(|py_str| py_str.to_str()).transpose()? {
-                Some("function-plain") => {
-                    // `function-plain` is a special case, not included in `find_serializer` since it means
-                    // something different in `schema.type`
-                    // NOTE! we use the `schema` here, not `ser_schema`
-                    return super::type_serializers::function::FunctionPlainSerializer::build(
-                        schema,
-                        config,
-                        definitions,
-                    )
+        // A serialization override is built with the config of the parent (see `effective_config()`):
+        match SerializationOverride::from_schema(schema)? {
+            Some(SerializationOverride::FunctionPlain) => {
+                // NOTE! we use the `schema` here, not `ser_schema`
+                return super::type_serializers::function::FunctionPlainSerializer::build(schema, config, definitions)
                     .map_err(|err| py_schema_error_type!("Error building `function-plain` serializer:\n  {err}"));
-                }
-                Some("function-wrap") => {
-                    // `function-wrap` is also a special case, not included in `find_serializer` since it mean
-                    // something different in `schema.type`
-                    // NOTE! we use the `schema` here, not `ser_schema`
-                    return super::type_serializers::function::FunctionWrapSerializer::build(
-                        schema,
-                        config,
-                        definitions,
-                    )
-                    .map_err(|err| py_schema_error_type!("Error building `function-wrap` serializer:\n  {err}"));
-                }
-                Some(
-                    // applies to lists tuples and dicts, does not override the main schema `type`
-                    "include-exclude-sequence" | "include-exclude-dict"
-                    // applies specifically to bytes, does not override the main schema `type`
-                    | "base64"
-                )
-                // if `schema.serialization.type` is None, fall back to `schema.type`
-                | None => (),
-                Some(_) => {
-                    // otherwise, `schema.serialization` is an arbitrary core schema (which includes the
-                    // simple `{'type': ...}` ser schemas), so build a serializer from it as if it was
-                    // the main schema (this ensures nested `serialization` schemas, prebuilt serializers
-                    // and polymorphic serialization are handled). In this case, it's an error if a
-                    // serializer isn't found.
-                    // Note that as a consequence, `function-plain`/`function-wrap` *validator* schemas can't
-                    // be used as `schema.serialization`, as they are interpreted as the function *ser* schemas.
-                    return Self::build(&ser_schema, config, definitions);
-                }
             }
+            Some(SerializationOverride::FunctionWrap) => {
+                // NOTE! we use the `schema` here, not `ser_schema`
+                return super::type_serializers::function::FunctionWrapSerializer::build(schema, config, definitions)
+                    .map_err(|err| py_schema_error_type!("Error building `function-wrap` serializer:\n  {err}"));
+            }
+            Some(SerializationOverride::Schema(ser_schema)) => {
+                // Build a serializer from it as if it was the main schema (this ensures nested `serialization`
+                // schemas, prebuilt serializers and polymorphic serialization are handled). In this case,
+                // it's an error if a serializer isn't found.
+                return Self::build(&ser_schema, config, definitions);
+            }
+            None => (),
         }
 
-        let type_: Bound<'_, PyString> = schema.get_as_req(type_key)?;
+        let type_: Bound<'_, PyString> = schema.get_as_req(intern!(py, "type"))?;
         let type_ = type_.to_str()?;
 
         if use_prebuilt {
@@ -235,7 +247,23 @@ impl CombinedSerializer {
             }
         }
 
-        Self::find_serializer(type_, schema, config, definitions)
+        let config = effective_config(schema, config)?;
+        Self::find_serializer(type_, schema, config.as_ref(), definitions)
+    }
+
+    /// The config that the serializer of a schema is built with, given the config of its parent.
+    ///
+    /// Same as [`effective_config()`], except that a serialization override is built instead of the serializer
+    /// for the type of the schema, using the config of the parent.
+    pub fn effective_config<'py>(
+        schema: &Bound<'py, PyDict>,
+        parent_config: Option<&Bound<'py, PyDict>>,
+    ) -> PyResult<Option<Bound<'py, PyDict>>> {
+        if SerializationOverride::from_schema(schema)?.is_some() {
+            Ok(parent_config.cloned())
+        } else {
+            effective_config(schema, parent_config)
+        }
     }
 
     fn maybe_wrap_in_polymorphism_trampoline(
@@ -351,7 +379,7 @@ impl BuildSerializer for CombinedSerializer {
         // Read use_prebuilt from the definitions builder - this ensures all nested
         // serializers respect the same setting as the top-level build
         let use_prebuilt = definitions.use_prebuilt();
-        let serializer = Self::_build(schema, config, definitions, use_prebuilt)?;
+        let serializer = Self::build_inner(schema, config, definitions, use_prebuilt)?;
         Self::maybe_wrap_in_polymorphism_trampoline(serializer, schema)
     }
 }
@@ -405,6 +433,7 @@ impl PyGcTraverse for CombinedSerializer {
             CombinedSerializer::Recursive(inner) => inner.py_gc_traverse(visit),
             CombinedSerializer::Tuple(inner) => inner.py_gc_traverse(visit),
             CombinedSerializer::Uuid(inner) => inner.py_gc_traverse(visit),
+            CombinedSerializer::ZoneInfo(inner) => inner.py_gc_traverse(visit),
             CombinedSerializer::Complex(inner) => inner.py_gc_traverse(visit),
             CombinedSerializer::TypedDict(inner) => inner.py_gc_traverse(visit),
             CombinedSerializer::NamedTuple(inner) => inner.py_gc_traverse(visit),
@@ -429,12 +458,11 @@ pub(crate) trait TypeSerializer: Send + Sync + Debug {
         state: &mut SerializationState<'py>,
         expected_type: &'static str,
     ) -> PyResult<Cow<'a, str>> {
-        match state.extra.ob_type_lookup.is_type(key, ObType::None) {
-            IsType::Exact | IsType::Subclass => py_err!(PyTypeError; "`{expected_type}` not valid as object key"),
-            IsType::False => {
-                state.warn_fallback_py(self.get_name(), key)?;
-                infer_json_key(key, state)
-            }
+        if key.is_none() {
+            py_err!(PyTypeError; "`{expected_type}` not valid as object key")
+        } else {
+            state.warn_fallback_py(self.get_name(), key)?;
+            infer_json_key(key, state)
         }
     }
 

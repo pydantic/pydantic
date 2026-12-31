@@ -53,17 +53,17 @@ def test_typed_dict_allow_extra():
 @pytest.mark.parametrize(
     'params',
     [
-        dict(include=None, exclude=None, expected={'0': 0, '1': 1, '2': 2, '3': 3}),
-        dict(include={'0', '1'}, exclude=None, expected={'0': 0, '1': 1}),
-        dict(include={'0': ..., '1': ...}, exclude=None, expected={'0': 0, '1': 1}),
-        dict(include={'0': {1}, '1': {1}}, exclude=None, expected={'0': 0, '1': 1}),
-        dict(include=None, exclude={'0', '1'}, expected={'2': 2, '3': 3}),
-        dict(include=None, exclude={'0': ..., '1': ...}, expected={'2': 2, '3': 3}),
-        dict(include={'0', '1'}, exclude={'1', '2'}, expected={'0': 0}),
-        dict(include=None, exclude={'3': {1}}, expected={'0': 0, '1': 1, '2': 2, '3': 3}),
-        dict(include={'0', '1'}, exclude={'3': {1}}, expected={'0': 0, '1': 1}),
-        dict(include={'0', '1'}, exclude={'1': {1}}, expected={'0': 0, '1': 1}),
-        dict(include={'0', '1'}, exclude={'1': ...}, expected={'0': 0}),
+        {'include': None, 'exclude': None, 'expected': {'0': 0, '1': 1, '2': 2, '3': 3}},
+        {'include': {'0', '1'}, 'exclude': None, 'expected': {'0': 0, '1': 1}},
+        {'include': {'0': ..., '1': ...}, 'exclude': None, 'expected': {'0': 0, '1': 1}},
+        {'include': {'0': {1}, '1': {1}}, 'exclude': None, 'expected': {'0': 0, '1': 1}},
+        {'include': None, 'exclude': {'0', '1'}, 'expected': {'2': 2, '3': 3}},
+        {'include': None, 'exclude': {'0': ..., '1': ...}, 'expected': {'2': 2, '3': 3}},
+        {'include': {'0', '1'}, 'exclude': {'1', '2'}, 'expected': {'0': 0}},
+        {'include': None, 'exclude': {'3': {1}}, 'expected': {'0': 0, '1': 1, '2': 2, '3': 3}},
+        {'include': {'0', '1'}, 'exclude': {'3': {1}}, 'expected': {'0': 0, '1': 1}},
+        {'include': {'0', '1'}, 'exclude': {'1': {1}}, 'expected': {'0': 0, '1': 1}},
+        {'include': {'0', '1'}, 'exclude': {'1': ...}, 'expected': {'0': 0}},
     ],
 )
 def test_include_exclude_args(params):
@@ -373,8 +373,9 @@ def test_by_alias_and_name_config_interaction(config, runtime, expected) -> None
         {
             'my_field': core_schema.typed_dict_field(core_schema.int_schema(), serialization_alias='my_alias'),
         },
+        config=core_schema.CoreConfig(serialize_by_alias=config or False),
     )
-    s = SchemaSerializer(schema, config=core_schema.CoreConfig(serialize_by_alias=config or False))
+    s = SchemaSerializer(schema)
     assert s.to_python(Model(my_field=1), by_alias=runtime) == expected
 
 

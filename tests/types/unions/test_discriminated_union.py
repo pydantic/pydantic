@@ -1,10 +1,9 @@
 import re
-import sys
 import warnings
 from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-from enum import Enum, IntEnum
+from enum import Enum, IntEnum, StrEnum
 from types import SimpleNamespace
 from typing import Annotated, Any, ClassVar, Generic, Literal, TypeVar, Union
 
@@ -399,7 +398,7 @@ class FooIntEnum(int, Enum):
     pass
 
 
-class FooStrEnum(str, Enum):
+class FooStrEnum(str, Enum):  # noqa: UP042 (subclassing `str` and `Enum` is explicitly tested)
     pass
 
 
@@ -409,11 +408,8 @@ ENUM_TEST_CASES = [
     (FooIntEnum, {'a': 1, 'b': 2}),
     (IntEnum, {'a': 1, 'b': 2}),
     (FooStrEnum, {'a': 'v_a', 'b': 'v_b'}),
+    (StrEnum, {'a': 'v_a', 'b': 'v_b'}),
 ]
-if sys.version_info >= (3, 11):
-    from enum import StrEnum
-
-    ENUM_TEST_CASES.append((StrEnum, {'a': 'v_a', 'b': 'v_b'}))
 
 
 @pytest.mark.parametrize('base_class,choices', ENUM_TEST_CASES)
@@ -1224,6 +1220,7 @@ def test_union_in_submodel() -> None:
                             'mapping': {'1': '#/$defs/UnionModel1', '2': '#/$defs/UnionModel2'},
                             'propertyName': 'type',
                         },
+                        'required': ['type'],
                         'oneOf': [{'$ref': '#/$defs/UnionModel1'}, {'$ref': '#/$defs/UnionModel2'}],
                         'title': 'Union Model',
                     }
@@ -1239,6 +1236,7 @@ def test_union_in_submodel() -> None:
                             'mapping': {'1': '#/$defs/UnionModel1', '2': '#/$defs/UnionModel2'},
                             'propertyName': 'type',
                         },
+                        'required': ['type'],
                         'oneOf': [{'$ref': '#/$defs/UnionModel1'}, {'$ref': '#/$defs/UnionModel2'}],
                         'title': 'Union Model',
                     }
@@ -1384,6 +1382,7 @@ def test_sequence_discriminated_union():
                         },
                         'propertyName': 'pet_type',
                     },
+                    'required': ['pet_type'],
                     'oneOf': [{'$ref': '#/$defs/Cat'}, {'$ref': '#/$defs/Dog'}, {'$ref': '#/$defs/Lizard'}],
                 },
                 'title': 'Pet',
@@ -1809,7 +1808,7 @@ def test_callable_discriminated_union_with_missing_tag() -> None:
     reason='Issue not yet fixed, see: https://github.com/pydantic/pydantic/issues/8271. At the moment, JSON schema gen warns with a PydanticJsonSchemaWarning.'
 )
 def test_presence_of_discriminator_when_generating_type_adaptor_json_schema_definitions() -> None:
-    class ItemType(str, Enum):
+    class ItemType(StrEnum):
         ITEM1 = 'item1'
         ITEM2 = 'item2'
 
@@ -1929,6 +1928,7 @@ def test_nested_discriminator() -> None:
                             'mapping': {'stepA': '#/$defs/Step_A', 'stepB': '#/$defs/Step_B'},
                             'propertyName': 'type',
                         },
+                        'required': ['type'],
                         'oneOf': [{'$ref': '#/$defs/Step_A'}, {'$ref': '#/$defs/Step_B'}],
                         'title': 'Steps',
                     },
@@ -1947,6 +1947,7 @@ def test_nested_discriminator() -> None:
                     'mapping': {'stepA': '#/$defs/Step_A', 'stepB': '#/$defs/Step_B'},
                     'propertyName': 'type',
                 },
+                'required': ['type'],
                 'oneOf': [{'$ref': '#/$defs/Step_A'}, {'$ref': '#/$defs/Step_B'}],
                 'title': 'Steps',
             },
@@ -2130,7 +2131,7 @@ def test_discriminated_union_with_unsubstituted_type_var() -> None:
 
 
 def test_discriminated_union_model_dump_with_nested_class() -> None:
-    class SomeEnum(str, Enum):
+    class SomeEnum(StrEnum):
         CAT = 'cat'
         DOG = 'dog'
 
@@ -2473,7 +2474,7 @@ def test_tagged_union_no_fallback_on_matched_discriminator():
     to trying all other union members.
     """
 
-    class MyEnum(str, Enum):
+    class MyEnum(StrEnum):
         ENABLED = 'enabled'
         DISABLED = 'disabled'
 
@@ -2604,3 +2605,38 @@ def test_union_tags_in_errors():
             'type': 'dict_type',
         },
     ]
+
+
+def test_discriminator_with_default_required_in_json_schema() -> None:
+    """https://github.com/pydantic/pydantic/issues/14558"""
+
+    class Cat(BaseModel):
+        pet_type: Literal['cat'] = 'cat'
+
+    class Dog(BaseModel):
+        pet_type: Literal['dog'] = 'dog'
+
+    ta = TypeAdapter(Annotated[Cat | Dog, Field(discriminator='pet_type')])
+
+    with pytest.raises(ValidationError, check=lambda err: err.errors()[0]['type'] == 'union_tag_not_found'):
+        ta.validate_python({})
+
+    assert ta.json_schema() == {
+        '$defs': {
+            'Cat': {
+                'properties': {'pet_type': {'const': 'cat', 'default': 'cat', 'title': 'Pet Type', 'type': 'string'}},
+                'title': 'Cat',
+                'type': 'object',
+            },
+            'Dog': {
+                'properties': {'pet_type': {'const': 'dog', 'default': 'dog', 'title': 'Pet Type', 'type': 'string'}},
+                'title': 'Dog',
+                'type': 'object',
+            },
+        },
+        'discriminator': {'mapping': {'cat': '#/$defs/Cat', 'dog': '#/$defs/Dog'}, 'propertyName': 'pet_type'},
+        'oneOf': [{'$ref': '#/$defs/Cat'}, {'$ref': '#/$defs/Dog'}],
+        # The discriminator is required at the union level only:
+        'required': ['pet_type'],
+    }
+    assert 'required' not in ta.json_schema(mode='serialization')

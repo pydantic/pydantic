@@ -2,6 +2,7 @@ import importlib.util
 import inspect
 import pickle
 import typing
+from copy import deepcopy
 from datetime import date, datetime
 from typing import Annotated, Any, Generic, Literal, TypeVar
 
@@ -15,7 +16,6 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
-    PydanticDeprecatedSince20,
     PydanticUserError,
     RootModel,
     ValidationError,
@@ -112,6 +112,14 @@ def test_root_model_repr():
     assert repr(SpecializedSubRootModel(1)) == 'SpecializedSubRootModel(root=1)'
 
 
+def test_root_model_repr_false():
+    class Token(RootModel[str]):
+        root: str = Field(repr=False)
+
+    assert repr(Token('secret')) == 'Token()'
+    assert str(Token('secret')) == ''
+
+
 def test_root_model_recursive():
     class A(RootModel[list['B']]):
         def my_a_method(self):
@@ -175,8 +183,6 @@ def test_v1_compatibility_serializer():
     m = MyOuterModel.model_validate({'my_root': {'x': 1}})
 
     assert m.model_dump() == {'my_root': {'__root__': {'x': 1}}}
-    with pytest.warns(PydanticDeprecatedSince20):
-        assert m.dict() == {'my_root': {'__root__': {'x': 1}}}
 
 
 def test_construct():
@@ -672,6 +678,18 @@ def test_root_model_deep_copy() -> None:
     assert original.root == copied.root
 
 
+def test_root_model_deepcopy_self_referential() -> None:
+    class Nodes(RootModel[list[Any]]):
+        pass
+
+    original = Nodes([])
+    original.root.append(original)
+
+    for copied in (deepcopy(original), original.model_copy(deep=True)):
+        assert copied is not original
+        assert copied.root[0] is copied
+
+
 @pytest.mark.parametrize(
     'root_type,input_value,expected,raises_match,strict',
     [
@@ -736,6 +754,32 @@ def test_model_with_both_docstring_and_field_description() -> None:
         'type': 'integer',
         'description': 'More detailed description',
     }
+
+
+def test_class_used_as_instance() -> None:
+    """Attributes must not be set on a class when it is used in place of an instance."""
+
+    class Model(RootModel[dict[str, str]]):
+        pass
+
+    class NewReturnsClass(RootModel[dict[str, str]]):
+        def __new__(cls, *args, **kwargs):
+            return cls
+
+    def check(err: TypeError) -> bool:
+        return str(err) == "can't apply this __setattr__ to ModelMetaclass object"
+
+    with pytest.raises(TypeError, check=check):
+        Model.__init__(Model, {'a': 'b'})
+
+    with pytest.raises(TypeError, check=check):
+        NewReturnsClass.model_validate({'a': 'b'})
+
+    with pytest.raises(TypeError, check=check):
+        NewReturnsClass.model_validate_json('{"a": "b"}')
+
+    assert 'root' not in Model.__dict__
+    assert 'root' not in NewReturnsClass.__dict__
 
 
 def test_type_checking_model_dump_signature_in_sync_with_base_model() -> None:

@@ -1,8 +1,8 @@
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
 import pytest
-from pydantic_core import SchemaError
+from pydantic_core import PydanticSerializationError, SchemaError
 
 from pydantic import AfterValidator, AllowInfNan, BaseModel, Field, TypeAdapter, ValidationError
 
@@ -42,6 +42,37 @@ def test_decimal():
     v = ta.validate_python('1.234')
     assert v == Decimal('1.234')
     assert isinstance(v, Decimal)
+
+
+class ListSubclass(list):
+    pass
+
+
+@pytest.mark.parametrize(
+    'value',
+    [
+        pytest.param((0, (1, 4), -1), id='tuple'),
+        pytest.param([0, [1, 4], -1], id='list'),
+        pytest.param([0, (1, 4), -1], id='list_with_tuple_digits'),
+        pytest.param(Decimal('1.4').as_tuple(), id='decimal_tuple'),
+        pytest.param(ListSubclass([0, [1, 4], -1]), id='list_subclass'),
+    ],
+)
+def test_decimal_sign_digits_exponent_form(value) -> None:
+    assert TypeAdapter(Decimal).validate_python(value) == Decimal('1.4')
+
+
+@pytest.mark.parametrize('value', [[0, [1, 4]], [0, [1, 4], 'x']])
+def test_decimal_sign_digits_exponent_form_invalid(value) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        TypeAdapter(Decimal).validate_python(value)
+
+    assert exc_info.value.errors()[0]['type'] == 'decimal_type'
+
+
+def test_decimal_sign_digits_exponent_form_strict() -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(Decimal, config={'strict': True}).validate_python([0, [1, 4], -1])
 
 
 def test_decimal_constraint_coerced() -> None:
@@ -331,8 +362,7 @@ def test_decimal_validation(mode, type_args, value, result):
 
     if not isinstance(result, Decimal):
         with pytest.raises(ValidationError) as exc_info:
-            m = Model(foo=value)
-            print(f'unexpected result: {m!r}')
+            Model(foo=value)
         # debug(exc_info.value.errors(include_url=False))
         # dirty_equals.AnyThing() doesn't work with Decimal on PyPy, hence this hack
         errors = exc_info.value.errors(include_url=False)
@@ -411,3 +441,29 @@ def test_decimal_multiple_of_invalid_constraint(multiple_of: Decimal) -> None:
 
     with pytest.raises(SchemaError, match="'multiple_of' must be a finite number greater than 0"):
         TypeAdapter(Annotated[Decimal, Field(multiple_of=multiple_of)])
+
+
+class BrokenStrDecimal(Decimal):
+    def __str__(self) -> str:
+        raise RuntimeError('str() failed')
+
+
+@pytest.mark.parametrize('tp', [Decimal, Any])
+def test_decimal_serialization_str_error_propagates(tp: Any) -> None:
+    """https://github.com/pydantic/pydantic/issues/14397"""
+
+    value = BrokenStrDecimal('1.5')
+    ta = TypeAdapter(tp)
+    key_ta = TypeAdapter(dict[tp, int])
+
+    with pytest.raises(PydanticSerializationError, match=r'RuntimeError: str\(\) failed'):
+        ta.dump_json(value)
+
+    with pytest.raises(RuntimeError, match=r'str\(\) failed'):
+        ta.dump_python(value, mode='json')
+
+    with pytest.raises(PydanticSerializationError, match=r'RuntimeError: str\(\) failed'):
+        key_ta.dump_json({value: 1})
+
+    with pytest.raises(RuntimeError, match=r'str\(\) failed'):
+        key_ta.dump_python({value: 1}, mode='json')

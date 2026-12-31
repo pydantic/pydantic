@@ -22,7 +22,7 @@ Pylance is installed as part of the [Python Extension for VS Code](https://marke
 
 Then you need to make sure your editor knows the [Python environment](https://code.visualstudio.com/docs/python/python-tutorial#_install-and-use-packages) (probably a virtual environment) for your Python project.
 
-This would be the environment in where you installed Pydantic.
+This would be the environment where you installed Pydantic.
 
 ### Configure Pylance
 
@@ -221,7 +221,7 @@ So, this is the equivalent of the previous example, without the additional varia
 
 Pydantic has a rich set of [Model Configurations][pydantic.config.ConfigDict] available.
 
-These configurations can be set in an internal `class Config` on each model:
+These configurations can be set using the `model_config` attribute on each model:
 
 ```python {hl_lines="9-10"}
 from pydantic import BaseModel

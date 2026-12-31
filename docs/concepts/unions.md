@@ -28,7 +28,7 @@ To solve these problems, Pydantic supports three fundamental approaches to valid
 !!! note
     Because this mode often leads to unexpected validation results, it is not the default in Pydantic >=2, instead `union_mode='smart'` is the default.
 
-With this approach, validation is attempted against each member of the union in their order they're defined, and the first successful validation is accepted as input.
+With this approach, validation is attempted against each member of the union in the order they're defined, and the first successful validation is accepted as input.
 
 If validation fails on all members, the validation error includes the errors from all members of the union.
 
@@ -60,7 +60,7 @@ except ValidationError as e:
     """
 ```
 
-The order of members is very important in this case, as demonstrated by tweak the above example:
+The order of members is very important in this case, as demonstrated by tweaking the above example:
 
 ```python {title="Union with left to right - unexpected results"}
 from pydantic import BaseModel, Field
@@ -136,7 +136,7 @@ In this mode, pydantic attempts to select the best match for the input from the 
             * If validation succeeds with an exact type match, that member is returned immediately and following members will not be attempted.
         2. If validation succeeded on at least one member as a "strict" match, the leftmost of those "strict" matches is returned.
         3. If validation succeeded on at least one member in "lax" mode, the leftmost match is returned.
-        4. Validation failed on all the members, return all the errors.
+        4. If validation failed on all the members, return all the errors.
 
 ```python
 from uuid import UUID
@@ -176,7 +176,7 @@ print(user_03_uuid.int)
 Unions can be validated more efficiently using a discriminator, by specifically choosing which member of the union to validate against.
 This makes validation more efficient and also avoids a proliferation of errors when validation fails.
 
-Adding discriminator to unions also means the generated JSON schema implements the `discriminator` attribute from the
+Adding a discriminator to unions also means the generated JSON schema implements the `discriminator` attribute from the
 [OpenAPI specification](https://swagger.io/specification/#discriminator-object).
 
 <!-- old anchor added for backwards compatibility -->
