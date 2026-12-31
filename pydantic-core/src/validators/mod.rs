@@ -157,7 +157,7 @@ impl SchemaValidator {
         );
 
         let validator = build_validator(schema, config, &mut definitions_builder)?;
-        let definitions = definitions_builder.finish(py)?;
+        let definitions = definitions_builder.finish()?;
         let py_schema = schema.clone().unbind();
         let py_config = match config {
             Some(c) if !c.is_empty() => Some(c.clone().into()),

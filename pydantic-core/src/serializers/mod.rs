@@ -75,7 +75,7 @@ impl SchemaSerializer {
         let serializer = CombinedSerializer::build(schema.cast()?, config, &mut definitions_builder)?;
         Ok(Self {
             serializer,
-            definitions: definitions_builder.finish(schema.py())?,
+            definitions: definitions_builder.finish()?,
             expected_json_size: AtomicUsize::new(1024),
             config: SerializationConfig::from_config(config)?,
             py_schema: schema.into(),
