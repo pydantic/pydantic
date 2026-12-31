@@ -1,7 +1,7 @@
 import json
 import sys
 from collections import Counter, OrderedDict
-from datetime import time, timedelta, timezone
+from datetime import UTC, time, timedelta
 from enum import Enum, Flag, IntFlag, auto
 from typing import Annotated, Any, Literal
 
@@ -127,7 +127,7 @@ def test_json_dict_literal_keys_str_precedence() -> None:
     [
         (timedelta, ConfigDict(ser_json_timedelta='float'), timedelta(seconds=1.5), b'{"1.5":1}'),
         (timedelta, ConfigDict(ser_json_temporal='seconds'), timedelta(days=-2, seconds=3), b'{"-172797":1}'),
-        (time, ConfigDict(ser_json_temporal='seconds'), time(1, 2, 3, 500_000, tzinfo=timezone.utc), b'{"3723.5":1}'),
+        (time, ConfigDict(ser_json_temporal='seconds'), time(1, 2, 3, 500_000, tzinfo=UTC), b'{"3723.5":1}'),
     ],
 )
 @pytest.mark.parametrize('strict', [False, True])
