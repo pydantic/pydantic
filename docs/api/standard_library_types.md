@@ -804,7 +804,7 @@ When used as [dictionary](#dictionaries) keys, enum members are validated from t
 As such, members with non-string values are also validated from the string representation of their value
 (e.g. `"1"` for a member with a value of `1`). This also applies in [strict mode](../concepts/strict_mode.md).
 
-[`Flag`][enum.Flag] enums are supported as well, including combinations of members that are not members themselves
+This also applies to combinations of [`Flag`][enum.Flag] members that are not members themselves
 (e.g. `"5"` for `Perm.R | Perm.X`, with `R = 4` and `X = 1`).
 
 /// version-changed | v3
