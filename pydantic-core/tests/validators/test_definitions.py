@@ -1,6 +1,6 @@
 import pytest
 
-from pydantic_core import SchemaError, SchemaValidator, core_schema
+from pydantic_core import SchemaError, SchemaValidator, ValidationError, core_schema
 
 from ..conftest import plain_repr
 
@@ -150,3 +150,55 @@ def test_forwards_get_default_value():
 
     assert default is not None
     assert default.value == 1
+
+
+def test_definition_provided_by_nested_definitions():
+    # 'b' is provided by the 'definitions' schema of 'a', so it is only known once 'a' is built:
+    a = core_schema.definitions_schema(core_schema.int_schema(), [core_schema.str_schema(ref='b')])
+    a['ref'] = 'a'
+
+    v = SchemaValidator(
+        core_schema.definitions_schema(
+            core_schema.tuple_schema(
+                [core_schema.definition_reference_schema('a'), core_schema.definition_reference_schema('b')]
+            ),
+            [a],
+        )
+    )
+
+    assert v.validate_python((1, 'x')) == (1, 'x')
+
+
+def test_nested_definitions_in_definition_built_with_multiple_configs():
+    # 'outer' contains a 'definitions' schema, and is built for each config it is referenced with:
+    outer = core_schema.definitions_schema(
+        core_schema.list_schema(core_schema.definition_reference_schema('inner')),
+        [core_schema.int_schema(ref='inner')],
+    )
+    outer['ref'] = 'outer'
+
+    def container(strict: bool) -> core_schema.CoreSchema:
+        return core_schema.typed_dict_schema(
+            {'x': core_schema.typed_dict_field(core_schema.definition_reference_schema('outer'))},
+            config=core_schema.CoreConfig(strict=strict),
+        )
+
+    v = SchemaValidator(
+        core_schema.definitions_schema(core_schema.tuple_schema([container(True), container(False)]), [outer])
+    )
+
+    assert v.validate_python(({'x': [1]}, {'x': ['1']})) == ({'x': [1]}, {'x': [1]})
+    with pytest.raises(ValidationError) as exc_info:
+        v.validate_python(({'x': ['1']}, {'x': ['1']}))
+
+    assert [(e['type'], e['loc']) for e in exc_info.value.errors()] == [('int_type', (0, 'x', 0))]
+
+
+def test_duplicate_ref():
+    with pytest.raises(SchemaError, match='Duplicate ref: `foobar`'):
+        SchemaValidator(
+            core_schema.definitions_schema(
+                core_schema.definition_reference_schema('foobar'),
+                [core_schema.int_schema(ref='foobar'), core_schema.str_schema(ref='foobar')],
+            )
+        )

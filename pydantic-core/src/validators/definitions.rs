@@ -30,12 +30,11 @@ impl BuildValidator for DefinitionsValidatorBuilder {
 
         let schema_definitions: Bound<'_, PyList> = schema.get_as_req(intern!(py, "definitions"))?;
 
+        // Definitions are built when referenced, with the config that applies where the reference is used.
         for schema_definition in schema_definitions {
-            let reference = schema_definition
-                .extract::<Bound<'_, PyDict>>()?
-                .get_as_req::<String>(intern!(py, "ref"))?;
-            let validator = build_validator(&schema_definition, config, definitions)?;
-            definitions.add_definition(reference, validator)?;
+            let schema_definition = schema_definition.cast_into::<PyDict>()?;
+            let reference = schema_definition.get_as_req::<String>(intern!(py, "ref"))?;
+            definitions.add_definition_schema(reference, &schema_definition)?;
         }
 
         let inner_schema = schema.get_as_req(intern!(py, "schema"))?;
@@ -59,12 +58,13 @@ impl BuildValidator for DefinitionRefValidator {
 
     fn build(
         schema: &Bound<'_, PyDict>,
-        _config: Option<&Bound<'_, PyDict>>,
+        config: Option<&Bound<'_, PyDict>>,
         definitions: &mut DefinitionsBuilder<Arc<CombinedValidator>>,
     ) -> PyResult<Arc<CombinedValidator>> {
-        let schema_ref: Bound<'_, PyString> = schema.get_as_req(intern!(schema.py(), "schema_ref"))?;
+        let py = schema.py();
+        let schema_ref: Bound<'_, PyString> = schema.get_as_req(intern!(py, "schema_ref"))?;
 
-        let definition = definitions.get_definition(schema_ref.to_str()?);
+        let definition = definitions.get_definition(py, schema_ref.to_str()?, config)?;
         Ok(CombinedValidator::DefinitionRef(Self::new(definition)).into())
     }
 }

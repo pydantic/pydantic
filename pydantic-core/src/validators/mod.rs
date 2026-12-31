@@ -11,7 +11,7 @@ use pyo3::types::{PyAny, PyDict, PyString, PyTuple, PyType};
 use pyo3::{IntoPyObjectExt, prelude::*};
 use pyo3::{PyTraverseError, PyVisit, intern};
 
-use crate::build_tools::{ExtraBehavior, py_schema_error_type};
+use crate::build_tools::{ExtraBehavior, effective_config, py_schema_error_type};
 use crate::definitions::{Definitions, DefinitionsBuilder};
 use crate::errors::{LocItem, ValError, ValResult, ValidationError};
 use crate::input::{Input, InputType, StringMapping};
@@ -150,7 +150,11 @@ impl SchemaValidator {
     ) -> PyResult<Self> {
         // _use_prebuilt=true by default, but false during rebuilds to avoid stale references
         // to old validators (see pydantic-core issue #1894)
-        let mut definitions_builder = DefinitionsBuilder::new(_use_prebuilt);
+        let mut definitions_builder = DefinitionsBuilder::new(
+            _use_prebuilt,
+            |schema, config, definitions| build_validator(schema, config, definitions),
+            effective_config,
+        );
 
         let validator = build_validator(schema, config, &mut definitions_builder)?;
         let definitions = definitions_builder.finish()?;
@@ -552,6 +556,9 @@ fn build_validator_inner(
     {
         return Ok(Arc::new(prebuilt_validator));
     }
+
+    let config = effective_config(dict, config)?;
+    let config = config.as_ref();
 
     // macro to build the match statement for validator selection
     macro_rules! validator_match {

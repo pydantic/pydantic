@@ -4,14 +4,17 @@ import re
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from contextlib import nullcontext as does_not_raise
+from dataclasses import dataclass as stdlib_dataclass
+from datetime import timedelta
 from decimal import Decimal
+from enum import Enum
 from inspect import signature
 from typing import Annotated, Any, NamedTuple, get_type_hints
 
 import pytest
 from dirty_equals import HasRepr, IsPartialDict
 from pydantic_core import SchemaError, SchemaSerializer, SchemaValidator
-from typing_extensions import TypedDict
+from typing_extensions import TypeAliasType, TypedDict
 
 from pydantic import (
     BaseModel,
@@ -21,6 +24,7 @@ from pydantic import (
     ValidationError,
     create_model,
     field_validator,
+    model_serializer,
     validate_call,
     with_config,
 )
@@ -923,3 +927,109 @@ def test_config_not_mutated() -> None:
 
     func(1)
     assert config == {'populate_by_name': True}
+
+
+def test_config_applied_to_shared_definition() -> None:
+    """https://github.com/pydantic/pydantic/issues/11662"""
+
+    class Status(Enum):
+        OK = 'ok'
+
+    @with_config(strict=True)
+    class Strict(TypedDict):
+        # Used twice, so the enum schema is stored as a definition:
+        a: Status
+        b: Status
+
+    class Lax(TypedDict):
+        a: Status
+        b: Status
+
+    with pytest.raises(ValidationError) as exc_info:
+        TypeAdapter(Strict).validate_python({'a': 'ok', 'b': 'ok'})
+
+    assert [(e['type'], e['loc']) for e in exc_info.value.errors()] == [
+        ('is_instance_of', ('a',)),
+        ('is_instance_of', ('b',)),
+    ]
+
+    # The same definition is referenced with different configurations:
+    ta = TypeAdapter(tuple[Strict, Lax])
+
+    assert ta.validate_python(({'a': Status.OK, 'b': Status.OK}, {'a': 'ok', 'b': 'ok'}))[1] == {
+        'a': Status.OK,
+        'b': Status.OK,
+    }
+    with pytest.raises(ValidationError) as exc_info:
+        ta.validate_python(({'a': 'ok', 'b': 'ok'}, {'a': 'ok', 'b': 'ok'}))
+
+    assert [(e['type'], e['loc']) for e in exc_info.value.errors()] == [
+        ('is_instance_of', (0, 'a')),
+        ('is_instance_of', (0, 'b')),
+    ]
+
+
+def test_config_applied_to_shared_type_alias() -> None:
+    """https://github.com/pydantic/pydantic/issues/14243"""
+
+    LookAhead = TypeAliasType('LookAhead', Annotated[str, Field(pattern=r'(?=a)')])
+    Tree = TypeAliasType('Tree', 'str | list[Tree]')
+
+    @with_config(regex_engine='python-re', str_to_upper=True)
+    class TD(TypedDict):
+        a: LookAhead
+        b: LookAhead
+        tree: Tree
+
+    ta = TypeAdapter(TD)
+
+    assert ta.validate_python({'a': 'a', 'b': 'ab', 'tree': ['a', ['b']]}) == {
+        'a': 'A',
+        'b': 'AB',
+        'tree': ['A', ['B']],
+    }
+
+
+def test_config_applied_to_shared_definition_serialization() -> None:
+    Delta = TypeAliasType('Delta', timedelta)
+
+    @stdlib_dataclass
+    @with_config(ser_json_timedelta='float')
+    class AsFloat:
+        a: Delta
+        b: Delta
+
+    @stdlib_dataclass
+    class AsIso:
+        a: Delta
+        b: Delta
+
+    delta = timedelta(seconds=90)
+
+    assert TypeAdapter(AsFloat).dump_json(AsFloat(delta, delta)) == b'{"a":90.0,"b":90.0}'
+    assert (
+        TypeAdapter(tuple[AsFloat, AsIso]).dump_json((AsFloat(delta, delta), AsIso(delta, delta)))
+        == b'[{"a":90.0,"b":90.0},{"a":"PT1M30S","b":"PT1M30S"}]'
+    )
+
+
+def test_config_applied_to_shared_definition_with_custom_serializer() -> None:
+    class Child(BaseModel):
+        @model_serializer
+        def ser(self) -> timedelta:
+            return timedelta(seconds=90)
+
+    @stdlib_dataclass
+    @with_config(ser_json_timedelta='float')
+    class Dataclass:
+        # Used twice, so the model schema is stored as a definition. The model has its own configuration,
+        # but the return value of the custom serializer is serialized using the configuration of the parent:
+        a: Child
+        b: Child
+
+    class Model(BaseModel, ser_json_timedelta='float'):
+        a: Child
+        b: Child
+
+    assert TypeAdapter(Dataclass).dump_json(Dataclass(Child(), Child())) == b'{"a":90.0,"b":90.0}'
+    assert Model(a=Child(), b=Child()).model_dump_json() == '{"a":90.0,"b":90.0}'

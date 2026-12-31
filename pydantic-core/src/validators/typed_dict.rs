@@ -48,17 +48,12 @@ impl BuildValidator for TypedDictValidator {
 
     fn build(
         schema: &Bound<'_, PyDict>,
-        _config: Option<&Bound<'_, PyDict>>,
+        config: Option<&Bound<'_, PyDict>>,
         definitions: &mut DefinitionsBuilder<Arc<CombinedValidator>>,
     ) -> PyResult<Arc<CombinedValidator>> {
         let py = schema.py();
 
-        // The parent config is ignored, the config from this typed dict schema is always used.
-        // A `TypedDict` without its own config should use the parent config (see the "Configuration propagation"
-        // section of the docs), but Pydantic already does this during schema generation, by setting the parent
-        // config on this schema.
-        let config = schema.get_as(intern!(py, "config"))?;
-        let config = config.as_ref();
+        // `config` is the config from this schema, not the one of the parent (see `effective_config()`).
 
         let strict = is_strict(schema, config)?;
 
