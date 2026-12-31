@@ -74,7 +74,17 @@ jobs:
         run: uv pip list
 
       - name: Run FastAPI tests
-        run: PYTHONPATH=./docs_src uv run --no-project --no-sync pytest tests
+        # Deselected tests:
+        # - The OpenAPI tests are hardcoding the JSON Schema of discriminated unions, where the discriminator
+        #   is now marked as `required` (https://github.com/pydantic/pydantic/pull/14576).
+        # - TODO: `test_get_stock[app2-/assistant-asyncio]` fails with FastMCP (installed from `main`) calling
+        #   a `**kwargs`-only wrapper with positional arguments. To be investigated.
+        run: |
+          PYTHONPATH=./docs_src uv run --no-project --no-sync pytest tests \
+            --deselect tests/test_forms_optional_unions.py::test_openapi \
+            --deselect tests/test_union_body_discriminator.py::test_discriminator_pydantic_v2 \
+            --deselect tests/test_union_form_normalization.py::test_openapi_schema \
+            --deselect 'tests/test_tutorial/test_mcp/test_tutorial.py::test_get_stock[app2-/assistant-asyncio]'
 
   test-sqlmodel:
     name: Test SQLModel (main branch) on Python ${{ matrix.python-version }}
