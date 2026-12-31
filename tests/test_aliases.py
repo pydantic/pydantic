@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from dirty_equals import IsStr
-from pydantic_core import PydanticUndefined
+from pydantic_core import PydanticUndefined, SchemaError
 
 from pydantic import (
     AliasChoices,
@@ -905,3 +905,21 @@ def test_serialization_alias_settings(config: bool | None, runtime: bool | None,
 
     model = Model(my_field=1)
     assert model.model_dump(by_alias=runtime) == expected
+
+
+def test_validation_alias_path_index_too_large() -> None:
+    with pytest.raises(SchemaError, match='Item in an alias path should be a string or int'):
+
+        class Model(BaseModel):
+            x: int = Field(validation_alias=AliasPath('a', 2**63))
+
+
+def test_validation_alias_path_smallest_negative_index() -> None:
+    class Model(BaseModel):
+        x: int = Field(validation_alias=AliasPath('a', -(2**63)))
+
+    with pytest.raises(ValidationError, check=lambda exc: exc.errors()[0]['loc'] == ('a', -(2**63))):
+        Model.model_validate({'a': [1]})
+
+    with pytest.raises(ValidationError, check=lambda exc: exc.errors()[0]['loc'] == ('a', -(2**63))):
+        Model.model_validate_json('{"a": [1]}')

@@ -5,7 +5,7 @@ use ahash::AHashMap;
 use jiter::{JsonArray, JsonObject, JsonValue};
 use smallvec::SmallVec;
 
-use crate::lookup_key::{LookupPath, LookupPathCollection, LookupType, PathItem, PathItemString};
+use crate::lookup_key::{LookupPath, LookupPathCollection, LookupType, PathItem, PathItemString, negative_index};
 
 /// Maps JSON object keys to the lookup paths of the fields (names and aliases), so that JSON objects
 /// can be validated in a single pass over their keys.
@@ -55,7 +55,7 @@ impl LookupTree {
                     node = match item {
                         PathItem::S(s) => node.map.entry(s.clone()).or_default(),
                         PathItem::Pos(i) => node.list.entry(*i as i64).or_default(),
-                        PathItem::Neg(i) => node.list.entry(-(*i as i64)).or_default(),
+                        PathItem::Neg(i) => node.list.entry(negative_index(*i)).or_default(),
                     };
                 }
                 node.fields.push(info);

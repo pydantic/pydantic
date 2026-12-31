@@ -258,6 +258,14 @@ impl fmt::Display for PathItem {
     }
 }
 
+/// Convert the absolute value of a negative index (as stored in [`PathItem::Neg`]) to the index.
+///
+/// The absolute value is at most `isize::MIN.unsigned_abs()`, so the index always fits in an `i64`
+/// (but negating the absolute value cast as an `i64` would overflow for `i64::MIN`).
+pub(crate) fn negative_index(abs_index: usize) -> i64 {
+    0_i64.wrapping_sub_unsigned(abs_index as u64)
+}
+
 impl<'py> IntoPyObject<'py> for &'_ PathItem {
     type Target = PyAny;
     type Output = Bound<'py, PyAny>;
@@ -267,10 +275,7 @@ impl<'py> IntoPyObject<'py> for &'_ PathItem {
         match self {
             PathItem::S(path_item_string) => path_item_string.into_bound_py_any(py),
             PathItem::Pos(val) => val.into_bound_py_any(py),
-            PathItem::Neg(val) => {
-                let neg_value = -(*val as i64);
-                neg_value.into_bound_py_any(py)
-            }
+            PathItem::Neg(val) => negative_index(*val).into_bound_py_any(py),
         }
     }
 }
@@ -294,7 +299,10 @@ impl PathItem {
             Err(e) => e.into_inner(),
         };
 
-        if let Ok(usize_key) = obj.extract::<usize>() {
+        // Positive indices are converted to an `i64` (e.g. in error locations), so larger values are rejected:
+        if let Ok(usize_key) = obj.extract::<usize>()
+            && i64::try_from(usize_key).is_ok()
+        {
             Ok(Self::Pos(usize_key))
         } else if let Ok(int_key) = obj.extract::<isize>() {
             // usize has more possible positive values than isize, so guaranteed negative here
@@ -351,7 +359,7 @@ impl PathItem {
         match self {
             Self::S(PathItemString(key)) => LocItem::from(key.clone()),
             Self::Pos(index) => LocItem::from(*index),
-            Self::Neg(index) => LocItem::from(-(*index as i64)),
+            Self::Neg(index) => LocItem::from(negative_index(*index)),
         }
     }
 }
