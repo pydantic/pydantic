@@ -1,3 +1,4 @@
+import sys
 from contextlib import AbstractContextManager
 from contextlib import nullcontext as does_not_raise
 from inspect import signature
@@ -915,11 +916,14 @@ def test_validation_alias_path_index_too_large() -> None:
 
 
 def test_validation_alias_path_smallest_negative_index() -> None:
-    class Model(BaseModel):
-        x: int = Field(validation_alias=AliasPath('a', -(2**63)))
+    # The smallest index supported depends on the platform (e.g. `-(2**31)` on 32-bit platforms):
+    index = -sys.maxsize - 1
 
-    with pytest.raises(ValidationError, check=lambda exc: exc.errors()[0]['loc'] == ('a', -(2**63))):
+    class Model(BaseModel):
+        x: int = Field(validation_alias=AliasPath('a', index))
+
+    with pytest.raises(ValidationError, check=lambda exc: exc.errors()[0]['loc'] == ('a', index)):
         Model.model_validate({'a': [1]})
 
-    with pytest.raises(ValidationError, check=lambda exc: exc.errors()[0]['loc'] == ('a', -(2**63))):
+    with pytest.raises(ValidationError, check=lambda exc: exc.errors()[0]['loc'] == ('a', index)):
         Model.model_validate_json('{"a": [1]}')
