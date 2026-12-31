@@ -5,7 +5,7 @@ from typing import Annotated
 import pytest
 from pydantic_core import SchemaError
 
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
 
 @pytest.mark.parametrize(
@@ -99,3 +99,21 @@ def test_timedelta_multiple_of_invalid_constraint(multiple_of: timedelta) -> Non
 
     with pytest.raises(SchemaError, match="'multiple_of' must be greater than 0"):
         TypeAdapter(Annotated[timedelta, Field(multiple_of=multiple_of)])
+
+
+@pytest.mark.parametrize(
+    ['mode', 'expected'],
+    [
+        ('seconds', 9223372036854.775),
+        ('milliseconds', 9223372036854776.0),
+    ],
+)
+def test_timedelta_serialization_large_microseconds(mode, expected: float) -> None:
+    """https://github.com/pydantic/pydantic/issues/14739"""
+    ta = TypeAdapter(timedelta, config=ConfigDict(ser_json_temporal=mode))
+    # One more microsecond than what fits in a signed 64-bit integer:
+    value = timedelta(microseconds=2**63)
+
+    assert ta.dump_python(value, mode='json') == expected
+    assert ta.dump_json(value) == str(expected).encode()
+    assert ta.dump_python(-value, mode='json') == -expected
