@@ -208,9 +208,8 @@ class FieldInfo(_repr.Representation):
         '_final',
     )
 
-    # used to convert kwargs to metadata/constraints,
-    # None has a special meaning - these items are collected into a `PydanticGeneralMetadata`
-    metadata_lookup: ClassVar[dict[str, Callable[[Any], Any] | None]] = {
+    # used to convert kwargs to metadata/constraints:
+    metadata_lookup: ClassVar[dict[str, Callable[[Any], Any]]] = {
         'strict': types.Strict,
         'gt': annotated_types.Gt,
         'ge': annotated_types.Ge,
@@ -789,7 +788,6 @@ class FieldInfo(_repr.Representation):
                 `PydanticMetadata`.
         """
         metadata: list[Any] = []
-        general_metadata = {}
         for key, value in list(kwargs.items()):
             try:
                 marker = FieldInfo.metadata_lookup[key]
@@ -798,12 +796,7 @@ class FieldInfo(_repr.Representation):
 
             del kwargs[key]
             if value is not None:
-                if marker is None:
-                    general_metadata[key] = value
-                else:
-                    metadata.append(marker(value))
-        if general_metadata:
-            metadata.append(types._PydanticGeneralMetadata(**general_metadata))
+                metadata.append(marker(value))
         return metadata
 
     @property

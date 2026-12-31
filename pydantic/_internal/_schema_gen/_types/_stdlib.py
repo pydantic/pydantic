@@ -29,15 +29,15 @@ from pydantic_core import (
 from typing_inspection import typing_objects
 from typing_inspection.introspection import is_union_origin
 
-from ....errors import PydanticSchemaGenerationError, PydanticUserError
-from ....types import AllowInfNan, Strict
-from ... import _constraints as c
-from ... import _repr, _typing_extra
-from .._annotations_handler import AnnotationsHandler, apply_constraints
-from .._conditions import TypeIs
-from .._type_handlers import GenericTypeHandler, TypeHandler
-from .._type_registry import default_registry
-from ._builtins import INEQUALITY, NUMERIC
+from pydantic._internal import _constraints as c
+from pydantic._internal import _repr, _typing_extra
+from pydantic._internal._schema_gen._annotations_handler import AnnotationsHandler
+from pydantic._internal._schema_gen._conditions import TypeIs
+from pydantic._internal._schema_gen._type_handlers import GenericTypeHandler, TypeHandler
+from pydantic._internal._schema_gen._type_registry import default_registry
+from pydantic._internal._schema_gen._types._utils import INEQUALITY_CONSTRAINTS, NUMERIC_CONSTRAINTS, apply_constraints
+from pydantic.errors import PydanticSchemaGenerationError, PydanticUserError
+from pydantic.types import AllowInfNan, Strict
 
 # --- datetime ---
 
@@ -47,7 +47,7 @@ class DateTypeHandler(TypeHandler):
     """Type handler for `datetime.date`."""
 
     match_condition = TypeIs(datetime.date)
-    known_metadata = INEQUALITY | {Strict}
+    known_metadata = INEQUALITY_CONSTRAINTS | {Strict}
 
     def handle_type(self, type: type[datetime.date], annotations_handler: AnnotationsHandler) -> CoreSchema:
         return apply_constraints({'type': 'date'}, annotations_handler)
@@ -58,7 +58,7 @@ class DatetimeTypeHandler(TypeHandler):
     """Type handler for `datetime.datetime`."""
 
     match_condition = TypeIs(datetime.datetime)
-    known_metadata = INEQUALITY | {Strict}
+    known_metadata = INEQUALITY_CONSTRAINTS | {Strict}
 
     def handle_type(self, type: type[datetime.datetime], annotations_handler: AnnotationsHandler) -> CoreSchema:
         return apply_constraints({'type': 'datetime', 'microseconds_precision': 'truncate'}, annotations_handler)
@@ -69,7 +69,7 @@ class TimeTypeHandler(TypeHandler):
     """Type handler for `datetime.time`."""
 
     match_condition = TypeIs(datetime.time)
-    known_metadata = INEQUALITY | {Strict}
+    known_metadata = INEQUALITY_CONSTRAINTS | {Strict}
 
     def handle_type(self, type: type[datetime.time], annotations_handler: AnnotationsHandler) -> CoreSchema:
         return apply_constraints({'type': 'time', 'microseconds_precision': 'truncate'}, annotations_handler)
@@ -80,7 +80,7 @@ class TimedeltaTypeHandler(TypeHandler):
     """Type handler for `datetime.timedelta`."""
 
     match_condition = TypeIs(datetime.timedelta)
-    known_metadata = NUMERIC | {Strict}
+    known_metadata = NUMERIC_CONSTRAINTS | {Strict}
 
     def handle_type(self, type: type[datetime.timedelta], annotations_handler: AnnotationsHandler) -> CoreSchema:
         return apply_constraints({'type': 'timedelta', 'microseconds_precision': 'truncate'}, annotations_handler)
@@ -94,7 +94,7 @@ class DecimalTypeHandler(TypeHandler):
     """Type handler for `decimal.Decimal`."""
 
     match_condition = TypeIs(Decimal)
-    known_metadata = NUMERIC | {Strict, AllowInfNan, c.MaxDigits, c.DecimalPlaces}
+    known_metadata = NUMERIC_CONSTRAINTS | {Strict, AllowInfNan, c.MaxDigits, c.DecimalPlaces}
 
     def handle_type(self, type: type[Decimal], annotations_handler: AnnotationsHandler) -> CoreSchema:
         return apply_constraints({'type': 'decimal'}, annotations_handler)
@@ -105,7 +105,7 @@ class FractionTypeHandler(TypeHandler):
     """Type handler for `fractions.Fraction`."""
 
     match_condition = TypeIs(Fraction)
-    known_metadata = NUMERIC | {Strict}
+    known_metadata = NUMERIC_CONSTRAINTS | {Strict}
 
     def handle_type(self, type: type[Fraction], annotations_handler: AnnotationsHandler) -> CoreSchema:
         return apply_constraints({'type': 'fraction'}, annotations_handler)
@@ -197,7 +197,7 @@ class IpTypeHandler(TypeHandler):
     known_metadata = frozenset({Strict})
 
     def handle_type(self, type: Any, annotations_handler: AnnotationsHandler) -> CoreSchema:
-        from ..._validators import IP_VALIDATOR_LOOKUP
+        from pydantic._internal._validators import IP_VALIDATOR_LOOKUP
 
         tp = type
         json_schema_format = _IP_JSON_SCHEMA_FORMATS[tp]
@@ -313,7 +313,7 @@ class PatternTypeHandler(GenericTypeHandler):
     match_condition = TypeIs(re.Pattern)
 
     def handle_type(self, type: Any, args: tuple[Any, ...], annotations_handler: AnnotationsHandler) -> CoreSchema:
-        from ... import _validators
+        from pydantic._internal import _validators
 
         metadata = {'pydantic_js_functions': [lambda _1, _2: {'type': 'string', 'format': 'regex'}]}
         ser = core_schema.plain_serializer_function_ser_schema(

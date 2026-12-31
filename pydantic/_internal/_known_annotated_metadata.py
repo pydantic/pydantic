@@ -375,7 +375,6 @@ def collect_known_metadata(annotations: Iterable[Any]) -> tuple[dict[str, Any], 
     remaining: list[Any] = []
 
     for annotation in annotations:
-        # isinstance(annotation, PydanticMetadata) also covers `pydantic.types._PydanticGeneralMetadata`
         if isinstance(annotation, PydanticMetadata):
             res.update(annotation.__dict__)
         # we don't use dataclasses.asdict because that recursively calls asdict on the field values

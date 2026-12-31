@@ -732,7 +732,7 @@ def test_constraints_on_optional_type() -> None:
         ta.validate_python(0)
 
 
-def test_partially_known_general_metadata() -> None:
+def test_partially_known_constraints() -> None:
     """Constraints unknown to the type (here, `max_digits` for `str`) still go through the generic fallback."""
     ta = TypeAdapter(Annotated[str, Field(pattern='^a', max_digits=2)])
 

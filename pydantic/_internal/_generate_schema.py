@@ -3,7 +3,6 @@
 from __future__ import annotations as _annotations
 
 import dataclasses
-import sys
 import typing
 import warnings
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
@@ -90,11 +89,6 @@ if TYPE_CHECKING:
     from ..types import Discriminator
     from ._schema_generation_shared import GetJsonSchemaFunction
 
-if sys.version_info >= (3, 15):
-    pass
-
-_SUPPORTS_TYPEDDICT = sys.version_info >= (3, 12)
-
 FieldDecoratorInfo: TypeAlias = FieldValidatorDecoratorInfo | FieldSerializerDecoratorInfo
 FieldDecoratorInfoType = TypeVar('FieldDecoratorInfoType', bound=FieldDecoratorInfo)
 AnyFieldDecorator = Decorator[FieldValidatorDecoratorInfo] | Decorator[FieldSerializerDecoratorInfo]
@@ -103,7 +97,6 @@ ModifyCoreSchemaWrapHandler: TypeAlias = GetCoreSchemaHandler
 GetCoreSchemaFunction: TypeAlias = Callable[[Any, ModifyCoreSchemaWrapHandler], core_schema.CoreSchema]
 ParametersCallback: TypeAlias = Callable[[int, str, Any], Literal['skip'] | None]
 
-TUPLE_TYPES: list[type] = [typing.Tuple, tuple]  # noqa: UP006
 
 # Note: This does not play very well with type checkers. For example,
 # `a: LambdaType = lambda x: x` will raise a type error by Pyright.
@@ -461,17 +454,29 @@ class GenerateSchema:
         self, handler: BaseTypeHandler, obj: Any, origin: Any, annotations_handler: AnnotationsHandler
     ) -> CoreSchema:
         """Generate the core schema of `obj` using the type handler, taking care of references if supported."""
-        if handler.is_referenceable and (ref := handler.get_reference(obj, origin)) is not None:
-            with self.defs.get_definition_ref_schema(ref=ref) as maybe_schema:
-                if maybe_schema is not None:
-                    return maybe_schema
-                schema = handler._generate_schema(obj, origin, annotations_handler)
-                schema['ref'] = ref  # pyright: ignore[reportGeneralTypeIssues]
-                return self.defs.create_definition_reference_schema(schema)
-        return handler._generate_schema(obj, origin, annotations_handler)
+        ref = handler.get_reference(obj, origin)
+        if ref is None:
+            return handler._generate_schema(obj, origin, annotations_handler)
 
-    def _reuse_model_schema(self, schema: CoreSchema) -> CoreSchema:
-        """Reuse the (already built) core schema of a Pydantic model."""
+        defs = self.defs
+        # The type is either (1) in a cycle or (2) was already encountered:
+        if ref in defs._recursively_seen or ref in defs._definitions:
+            return core_schema.definition_reference_schema(ref)
+
+        existing_schema = handler.get_existing_schema(obj, origin)
+        if existing_schema is not None:
+            return self._reuse_schema(existing_schema)
+
+        defs._recursively_seen.add(ref)
+        try:
+            schema = handler._generate_schema(obj, origin, annotations_handler)
+        finally:
+            defs._recursively_seen.discard(ref)
+        schema['ref'] = ref  # pyright: ignore[reportGeneralTypeIssues]
+        return defs.create_definition_reference_schema(schema)
+
+    def _reuse_schema(self, schema: CoreSchema) -> CoreSchema:
+        """Reuse an already generated core schema (e.g. of a Pydantic model)."""
         if schema['type'] == 'definitions':
             schema = self.defs.unpack_definitions(schema)
         if get_ref(schema):

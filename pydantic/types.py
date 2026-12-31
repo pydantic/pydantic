@@ -115,13 +115,6 @@ __all__ = (
 T = TypeVar('T')
 
 
-class _PydanticGeneralMetadata(_fields.PydanticMetadata, BaseMetadata):
-    """Pydantic general metadata like `max_digits`."""
-
-    def __init__(self, **metadata: Any) -> None:
-        self.__dict__ = metadata
-
-
 @_dataclasses.dataclass
 class Strict(_fields.PydanticMetadata, BaseMetadata):
     """!!! abstract "Usage Documentation"
@@ -743,20 +736,16 @@ class StringConstraints(annotated_types.GroupedMetadata):
             yield MaxLen(self.max_length)
         if self.strict is not None:
             yield Strict(self.strict)
-        if (
-            self.strip_whitespace is not None
-            or self.pattern is not None
-            or self.to_lower is not None
-            or self.to_upper is not None
-            or self.ascii_only is not None
-        ):
-            yield from _constraints.constraints_from_kwargs(
-                strip_whitespace=self.strip_whitespace,
-                to_upper=self.to_upper,
-                to_lower=self.to_lower,
-                pattern=self.pattern,
-                ascii_only=self.ascii_only,
-            )
+        if self.strip_whitespace is not None:
+            yield _constraints.StripWhitespace(self.strip_whitespace)
+        if self.to_upper is not None:
+            yield _constraints.ToUpper(self.to_upper)
+        if self.to_lower is not None:
+            yield _constraints.ToLower(self.to_lower)
+        if self.pattern is not None:
+            yield _constraints.Pattern(self.pattern)
+        if self.ascii_only is not None:
+            yield _constraints.AsciiOnly(self.ascii_only)
 
 
 def constr(

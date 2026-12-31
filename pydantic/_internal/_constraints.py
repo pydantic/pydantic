@@ -1,16 +1,13 @@
-"""Constraint metadata classes, created from `Field()` arguments, `StringConstraints` and `condecimal()`.
+"""Metadata classes for the constraints not publicly exposed standalone.
 
-Each class holds a single constraint, named after the corresponding core schema key. This allows type handlers
-to declare exactly which constraints they support (see `BaseTypeHandler.known_metadata`).
-
-These replace the `_PydanticGeneralMetadata` class, that was holding several unrelated constraints.
+Other constraints are defined publicly in `annotated_types` (e.g. `Gt`) or `pydantic.types` (e.g. `Strict`).
 """
 
 from __future__ import annotations
 
 import dataclasses
 from re import Pattern as RePattern
-from typing import Any, Literal
+from typing import Literal
 
 from ._fields import PydanticMetadata
 
@@ -76,22 +73,3 @@ class UnionMode(PydanticMetadata):
     """The validation mode of a union."""
 
     union_mode: Literal['smart', 'left_to_right']
-
-
-CONSTRAINT_CLASSES: dict[str, type[PydanticMetadata]] = {
-    'pattern': Pattern,
-    'strip_whitespace': StripWhitespace,
-    'to_lower': ToLower,
-    'to_upper': ToUpper,
-    'ascii_only': AsciiOnly,
-    'coerce_numbers_to_str': CoerceNumbersToStr,
-    'max_digits': MaxDigits,
-    'decimal_places': DecimalPlaces,
-    'union_mode': UnionMode,
-}
-"""A mapping between constraint names and the class holding the constraint."""
-
-
-def constraints_from_kwargs(**kwargs: Any) -> list[PydanticMetadata]:
-    """Create the constraint metadata instances from the provided keyword arguments, skipping `None` values."""
-    return [CONSTRAINT_CLASSES[k](v) for k, v in kwargs.items() if v is not None]  # pyright: ignore[reportCallIssue]

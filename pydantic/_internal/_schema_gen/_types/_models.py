@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+import sys
 import warnings
 from copy import copy
 from enum import Enum
@@ -16,32 +17,30 @@ from typing_extensions import is_typeddict
 from typing_inspection import typing_objects
 from typing_inspection.introspection import AnnotationSource
 
-from ....errors import PydanticSchemaGenerationError, PydanticUndefinedAnnotation, PydanticUserError
-from ....warnings import TypedDictExtraConfigWarning
-from ... import _type_refs, _typing_extra
-from ..._config import ConfigWrapper
-from ..._core_metadata import update_core_metadata
-from ..._core_utils import get_ref
-from ..._decorators import DecoratorInfos, get_attribute_from_bases
-from ..._docs_extraction import extract_docstrings_from_cls
-from ..._fields import (
+from pydantic._internal import _type_refs, _typing_extra
+from pydantic._internal._config import ConfigWrapper
+from pydantic._internal._core_metadata import update_core_metadata
+from pydantic._internal._decorators import DecoratorInfos, get_attribute_from_bases
+from pydantic._internal._docs_extraction import extract_docstrings_from_cls
+from pydantic._internal._fields import (
     collect_dataclass_fields,
     rebuild_dataclass_fields,
     rebuild_model_fields,
     update_field_from_config,
 )
-from ..._generics import get_model_typevars_map, get_standard_typevars_map, replace_types
-from ..._import_utils import import_cached_base_model, import_cached_field_info
-from ..._mock_val_ser import MockCoreSchema
-from ..._model_construction import ModelMetaclass
-from .._annotations_handler import AnnotationsHandler
-from .._conditions import Predicate
-from .._type_handlers import TypeHandler
-from .._type_registry import default_registry
+from pydantic._internal._generics import get_model_typevars_map, get_standard_typevars_map, replace_types
+from pydantic._internal._import_utils import import_cached_base_model, import_cached_field_info
+from pydantic._internal._mock_val_ser import MockCoreSchema
+from pydantic._internal._model_construction import ModelMetaclass
+from pydantic._internal._schema_gen._annotations_handler import AnnotationsHandler
+from pydantic._internal._schema_gen._conditions import Predicate
+from pydantic._internal._schema_gen._type_handlers import TypeHandler
+from pydantic._internal._schema_gen._type_registry import default_registry
+from pydantic.errors import PydanticSchemaGenerationError, PydanticUndefinedAnnotation, PydanticUserError
+from pydantic.warnings import TypedDictExtraConfigWarning
 
 # Note: this module is imported lazily by `_generate_schema` (see `_get_default_registry()`), so there's no import cycle:
-from ..._generate_schema import (  # isort: skip
-    _SUPPORTS_TYPEDDICT,
+from pydantic._internal._generate_schema import (  # isort: skip
     VALIDATE_CALL_SUPPORTED_TYPES,
     _convert_to_aliases,
     _get_typed_dict_extra_items,
@@ -51,12 +50,14 @@ from ..._generate_schema import (  # isort: skip
 )
 
 if TYPE_CHECKING:
-    from ....annotated_handlers import GetJsonSchemaHandler
-    from ....config import ConfigDict
-    from ....json_schema import JsonSchemaValue
-    from ....main import BaseModel
-    from ..._dataclasses import StandardDataclass
-    from ..._generate_schema import GenerateSchema
+    from pydantic._internal._dataclasses import StandardDataclass
+    from pydantic._internal._generate_schema import GenerateSchema
+    from pydantic.annotated_handlers import GetJsonSchemaHandler
+    from pydantic.config import ConfigDict
+    from pydantic.json_schema import JsonSchemaValue
+    from pydantic.main import BaseModel
+
+_SUPPORTS_TYPEDDICT = sys.version_info >= (3, 12)
 
 
 def _is_model_class(obj: Any) -> bool:
@@ -70,28 +71,23 @@ class ModelTypeHandler(TypeHandler):
 
     match_condition = Predicate(_is_model_class)
 
-    def handle_type(self, type: type[BaseModel], annotations_handler: AnnotationsHandler) -> CoreSchema:
-        gen = self.schema_generator
-        # Fast path for models whose schema was already built (avoids the context managers overhead):
-        existing_schema = type.__dict__.get('__pydantic_core_schema__')
-        if existing_schema is not None and not isinstance(existing_schema, MockCoreSchema):
-            model_ref = _type_refs.model_type_ref(type)
-            if model_ref in gen.defs._recursively_seen or model_ref in gen.defs._definitions:
-                return core_schema.definition_reference_schema(model_ref)
-            return gen._reuse_model_schema(existing_schema)
+    def get_reference(self, obj: Any, origin: Any | None) -> str:
+        return _type_refs.model_type_ref(obj)
 
-        with gen.model_type_stack.push(type):
-            return self._model_schema(gen, type)
+    def get_existing_schema(self, obj: Any, origin: Any | None) -> CoreSchema | None:
+        schema = obj.__dict__.get('__pydantic_core_schema__')
+        if schema is None or isinstance(schema, MockCoreSchema):
+            return None
+        return schema
+
+    def handle_type(self, type: type[BaseModel], annotations_handler: AnnotationsHandler) -> CoreSchema:
+        return self._model_schema(self.schema_generator, type)
 
     def _model_schema(self, gen: GenerateSchema, cls: type[BaseModel]) -> CoreSchema:
         """Generate schema for a Pydantic model."""
         BaseModel_ = import_cached_base_model()
 
-        model_ref = _type_refs.model_type_ref(cls)
-        with gen.defs.get_definition_ref_schema(ref=model_ref) as maybe_schema:
-            if maybe_schema is not None:
-                return maybe_schema
-
+        with gen.model_type_stack.push(cls):
             config_wrapper = ConfigWrapper(cls.model_config, check=False)
 
             with gen._config_wrapper_stack.push(config_wrapper), gen._ns_resolver.push(cls):
@@ -181,7 +177,6 @@ class ModelTypeHandler(TypeHandler):
                         root_model=True,
                         post_init=getattr(cls, '__pydantic_post_init__', None),
                         config=core_config,
-                        ref=model_ref,
                         metadata=metadata,
                     )
                 else:
@@ -205,12 +200,11 @@ class ModelTypeHandler(TypeHandler):
                         root_model=False,
                         post_init=getattr(cls, '__pydantic_post_init__', None),
                         config=core_config,
-                        ref=model_ref,
                     )
 
                 schema = gen._apply_model_serializers(model_schema, decorators.model_serializers.values())
                 schema = apply_model_validators(schema, model_validators, 'outer')
-                return gen.defs.create_definition_reference_schema(schema)
+                return schema
 
 
 @default_registry.register
@@ -218,6 +212,9 @@ class TypedDictTypeHandler(TypeHandler):
     """Type handler for typed dictionaries."""
 
     match_condition = Predicate(is_typeddict)
+
+    def get_reference(self, obj: Any, origin: Any | None) -> str:
+        return _type_refs.class_type_ref(obj, origin)
 
     def _generate_schema(self, obj: Any, origin: Any | None, annotations_handler: AnnotationsHandler) -> CoreSchema:
         return self._typed_dict_schema(self.schema_generator, obj, origin)
@@ -237,14 +234,7 @@ class TypedDictTypeHandler(TypeHandler):
         """
         FieldInfo = import_cached_field_info()
 
-        typed_dict_ref = _type_refs.class_type_ref(typed_dict_cls, origin)
-        with (
-            gen.model_type_stack.push(typed_dict_cls),
-            gen.defs.get_definition_ref_schema(ref=typed_dict_ref) as maybe_schema,
-        ):
-            if maybe_schema is not None:
-                return maybe_schema
-
+        with gen.model_type_stack.push(typed_dict_cls):
             typevars_map = get_standard_typevars_map(typed_dict_cls)
             if origin is not None:
                 typed_dict_cls = origin
@@ -359,13 +349,12 @@ class TypedDictTypeHandler(TypeHandler):
                     ],
                     extra_behavior=extra_behavior,
                     extras_schema=extras_schema,
-                    ref=typed_dict_ref,
                     config=core_config,
                 )
 
                 schema = gen._apply_model_serializers(td_schema, decorators.model_serializers.values())
                 schema = apply_model_validators(schema, decorators.model_validators.values(), 'all')
-                return gen.defs.create_definition_reference_schema(schema)
+                return schema
 
 
 @default_registry.register
@@ -381,9 +370,8 @@ class EnumTypeHandler(TypeHandler):
 
         enum_ref = _type_refs.enum_type_ref(enum_type)
         description = None if not enum_type.__doc__ else inspect.cleandoc(enum_type.__doc__)
-        if (
-            description == 'An enumeration.'
-        ):  # This is the default value provided by enum.EnumMeta.__new__; don't use it
+        if description == 'An enumeration.':
+            # This is the default value provided by enum.EnumMeta.__new__(), don't use it
             description = None
         js_updates = {'title': enum_type.__name__, 'description': description}
         js_updates = {k: v for k, v in js_updates.items() if v is not None}
@@ -439,6 +427,9 @@ class NamedTupleTypeHandler(TypeHandler):
 
     match_condition = Predicate(_typing_extra.is_namedtuple)
 
+    def get_reference(self, obj: Any, origin: Any | None) -> str:
+        return _type_refs.class_type_ref(obj, origin)
+
     def _generate_schema(self, obj: Any, origin: Any | None, annotations_handler: AnnotationsHandler) -> CoreSchema:
         return self._namedtuple_schema(self.schema_generator, obj, origin)
 
@@ -447,13 +438,7 @@ class NamedTupleTypeHandler(TypeHandler):
 
     def _namedtuple_schema(self, gen: GenerateSchema, namedtuple_cls: Any, origin: Any) -> CoreSchema:
         """Generate schema for a NamedTuple."""
-        namedtuple_ref = _type_refs.class_type_ref(namedtuple_cls, origin)
-        with (
-            gen.model_type_stack.push(namedtuple_cls),
-            gen.defs.get_definition_ref_schema(ref=namedtuple_ref) as maybe_schema,
-        ):
-            if maybe_schema is not None:
-                return maybe_schema
+        with gen.model_type_stack.push(namedtuple_cls):
             typevars_map = get_standard_typevars_map(namedtuple_cls)
             if origin is not None:
                 namedtuple_cls = origin
@@ -485,9 +470,8 @@ class NamedTupleTypeHandler(TypeHandler):
                     )
                     for field_name, annotation in annotations.items()
                 ],
-                ref=namedtuple_ref,
             )
-            return gen.defs.create_definition_reference_schema(schema)
+            return schema
 
     def _generate_namedtuple_field_schema(
         self,
@@ -534,6 +518,16 @@ class DataclassTypeHandler(TypeHandler):
     # `dataclasses.is_dataclass()` coerces dataclass instances to types, but we only handle the case of a dataclass type here:
     match_condition = Predicate(dataclasses.is_dataclass)
 
+    def get_reference(self, obj: Any, origin: Any | None) -> str:
+        return _type_refs.class_type_ref(obj, origin)
+
+    def get_existing_schema(self, obj: Any, origin: Any | None) -> CoreSchema | None:
+        # Only Pydantic dataclasses have a core schema:
+        schema = obj.__dict__.get('__pydantic_core_schema__')
+        if schema is None or isinstance(schema, MockCoreSchema):
+            return None
+        return schema
+
     def _generate_schema(self, obj: Any, origin: Any | None, annotations_handler: AnnotationsHandler) -> CoreSchema:
         return self._dataclass_schema(self.schema_generator, obj, origin)
 
@@ -544,24 +538,7 @@ class DataclassTypeHandler(TypeHandler):
         self, gen: GenerateSchema, dataclass: type[StandardDataclass], origin: type[StandardDataclass] | None
     ) -> CoreSchema:
         """Generate schema for a dataclass."""
-        dataclass_ref = _type_refs.class_type_ref(dataclass, origin)
-        with (
-            gen.model_type_stack.push(dataclass),
-            gen.defs.get_definition_ref_schema(ref=dataclass_ref) as maybe_schema,
-        ):
-            if maybe_schema is not None:
-                return maybe_schema
-
-            schema = dataclass.__dict__.get('__pydantic_core_schema__')
-            if schema is not None and not isinstance(schema, MockCoreSchema):
-                if schema['type'] == 'definitions':
-                    schema = gen.defs.unpack_definitions(schema)
-                ref = get_ref(schema)
-                if ref:
-                    return gen.defs.create_definition_reference_schema(schema)
-                else:
-                    return schema
-
+        with gen.model_type_stack.push(dataclass):
             typevars_map = get_standard_typevars_map(dataclass)
             if origin is not None:
                 dataclass = origin
@@ -571,7 +548,7 @@ class DataclassTypeHandler(TypeHandler):
             # see https://github.com/pydantic/pydantic/issues/10917
             config = getattr(dataclass, '__pydantic_config__', None)
 
-            from ....dataclasses import is_pydantic_dataclass
+            from pydantic.dataclasses import is_pydantic_dataclass
 
             with gen._ns_resolver.push(dataclass), gen._config_wrapper_stack.push(config):
                 if is_pydantic_dataclass(dataclass):
@@ -646,7 +623,6 @@ class DataclassTypeHandler(TypeHandler):
                     inner_schema,
                     generic_origin=origin,
                     post_init=has_post_init,
-                    ref=dataclass_ref,
                     fields=[field.name for field in dataclasses.fields(dataclass)],
                     slots=has_slots,
                     config=core_config,
@@ -656,12 +632,12 @@ class DataclassTypeHandler(TypeHandler):
                 )
                 schema = gen._apply_model_serializers(dc_schema, decorators.model_serializers.values())
                 schema = apply_model_validators(schema, model_validators, 'outer')
-                return gen.defs.create_definition_reference_schema(schema)
+                return schema
 
 
 @default_registry.register
 class CallTypeHandler(TypeHandler):
-    """Type handler for functions (used by `validate_call()`)."""
+    """Type handler for functions (used by the `@validate_call` decorator)."""
 
     match_condition = Predicate(lambda obj: isinstance(obj, VALIDATE_CALL_SUPPORTED_TYPES))
 

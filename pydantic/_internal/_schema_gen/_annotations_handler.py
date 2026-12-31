@@ -2,13 +2,8 @@
 
 from __future__ import annotations
 
-import dataclasses
 from collections.abc import Sequence
 from typing import Any
-
-from pydantic_core import CoreSchema
-
-from .._constraints import CONSTRAINT_CLASSES
 
 
 class AnnotationsHandler:
@@ -38,20 +33,18 @@ class AnnotationsHandler:
         takes precedence if the type handler applies them in order).
         """
         if self._known is None:
-            self._partition()
+            self._split_annotations()
         return self._known  # pyright: ignore[reportReturnType]
 
     @property
     def remaining_annotations(self) -> list[Any]:
         """The metadata elements *not* known by the type handler, in the order they were provided."""
         if self._remaining is None:
-            self._partition()
+            self._split_annotations()
         return self._remaining  # pyright: ignore[reportReturnType]
 
-    def _partition(self) -> None:
-        # `pydantic.types` isn't imported at module level, to not import it with `pydantic.BaseModel`:
-        from ...types import _PydanticGeneralMetadata
-
+    def _split_annotations(self) -> None:
+        """Split the metadata elements between the ones known by the type handler and the remaining ones."""
         known: list[Any] = []
         remaining: list[Any] = []
         known_metadata = self._known_metadata
@@ -63,19 +56,6 @@ class AnnotationsHandler:
             elif annotation_type is type and annotation in known_metadata:
                 # Some metadata classes can be used without being instantiated (e.g. `Annotated[int, Strict]`):
                 known.append(annotation())
-            elif annotation_type is _PydanticGeneralMetadata:
-                # Metadata holding multiple constraints (`_PydanticGeneralMetadata`), split it:
-                unknown: dict[str, Any] = {}
-                for name, value in annotation.__dict__.items():
-                    if value is None:
-                        continue
-                    constraint_class = CONSTRAINT_CLASSES.get(name)
-                    if constraint_class is not None and constraint_class in known_metadata:
-                        known.append(constraint_class(value))  # pyright: ignore[reportCallIssue]
-                    else:
-                        unknown[name] = value
-                if unknown:
-                    remaining.append(_PydanticGeneralMetadata(**unknown))
             else:
                 remaining.append(annotation)
 
@@ -86,33 +66,3 @@ class AnnotationsHandler:
 EMPTY_ANNOTATIONS_HANDLER = AnnotationsHandler((), frozenset())
 EMPTY_ANNOTATIONS_HANDLER._known = []
 EMPTY_ANNOTATIONS_HANDLER._remaining = []
-
-
-_constraint_keys: dict[type[Any], str] = {}
-
-
-def _get_constraint_key(metadata_class: type[Any]) -> str:
-    try:
-        return _constraint_keys[metadata_class]
-    except KeyError:
-        # The metadata classes holding a single constraint (e.g. `annotated_types.Gt`, `pydantic.Strict`) are
-        # dataclasses with a single field, named after the core schema key:
-        key = _constraint_keys[metadata_class] = dataclasses.fields(metadata_class)[0].name
-        return key
-
-
-def apply_constraints(schema: CoreSchema, annotations_handler: AnnotationsHandler) -> CoreSchema:
-    """Set the constraints known by the type handler on the core schema.
-
-    This assumes each known metadata class is a dataclass holding a single field, named after the core schema key
-    (e.g. `annotated_types.Gt` has a `gt` field, matching the `gt` key of the `'int'` core schema).
-    """
-    known = annotations_handler._known
-    if known is None:
-        known = annotations_handler.iter_annotations()
-    for annotation in known:
-        key = _get_constraint_key(type(annotation))
-        value = getattr(annotation, key)
-        if value is not None:
-            schema[key] = value  # pyright: ignore[reportGeneralTypeIssues]
-    return schema

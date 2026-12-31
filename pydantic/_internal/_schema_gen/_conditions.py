@@ -10,15 +10,19 @@ from typing import TYPE_CHECKING, Any
 import typing_extensions
 
 if TYPE_CHECKING:
-    from ._type_handlers import BaseTypeHandler
-    from ._type_registry import TypeRegistry
+    from pydantic._internal._schema_gen._type_handlers import BaseTypeHandler
+    from pydantic._internal._schema_gen._type_registry import TypeRegistry
 
 
 class Condition(ABC):
     """A condition determining whether a type handler should be used for a type.
 
     Conditions are matched against the type itself if unparameterized, or against its origin
-    if parameterized (e.g. `list` for both `list` and `list[int]`).
+    if parameterized:
+
+    ```python {test="skip" lint="skip"}
+    tp = get_origin(annotation) or annotation  # e.g. `list` for both `list` and `list[int]`
+    ```
     """
 
     @abstractmethod
@@ -32,7 +36,13 @@ class Condition(ABC):
 class TypeIs(Condition):
     """Match one or more types by identity.
 
-    This condition is checked first (and is the most efficient one).
+    This condition is checked first (and is the most efficient one):
+
+    ```python {test="skip" lint="skip"}
+    TypeIs(Url, MultiHostUrl)
+    # Matches if (using a dictionary lookup):
+    tp is Url or tp is MultiHostUrl
+    ```
     """
 
     def __init__(self, *types: Any) -> None:
@@ -47,7 +57,14 @@ _unset = object()
 
 
 class TypeIsTypingMember(Condition):
-    """Match the member named `name` of the `typing` and `typing_extensions` modules (e.g. `'Any'`)."""
+    """Match the member named `name` of the `typing` and `typing_extensions` modules (e.g. `'Any'`).
+
+    ```python {test="skip" lint="skip"}
+    TypeIsTypingMember('Literal')
+    # Matches if:
+    tp is typing.Literal or tp is typing_extensions.Literal
+    ```
+    """
 
     def __init__(self, name: str) -> None:
         self.name = name
@@ -61,7 +78,13 @@ class TypeIsTypingMember(Condition):
 class Predicate(Condition):
     """Match types satisfying the predicate.
 
-    Predicates are checked in registration order, after `TypeIs` conditions.
+    Predicates are checked in registration order, after `TypeIs` conditions:
+
+    ```python {test="skip" lint="skip"}
+    Predicate(dataclasses.is_dataclass)
+    # Matches if:
+    dataclasses.is_dataclass(tp)
+    ```
     """
 
     def __init__(self, predicate: Callable[[Any], bool]) -> None:
@@ -72,7 +95,14 @@ class Predicate(Condition):
 
 
 class AnyOf(Condition):
-    """Match if any of the conditions matches."""
+    """Match if any of the conditions matches, usually created using the `|` operator:
+
+    ```python {test="skip" lint="skip"}
+    TypeIs(types.UnionType) | Predicate(is_typeddict)
+    # Matches if:
+    tp is types.UnionType or is_typeddict(tp)
+    ```
+    """
 
     def __init__(self, *conditions: Condition) -> None:
         self.conditions = conditions

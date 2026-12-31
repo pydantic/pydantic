@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypeVar
 
 if TYPE_CHECKING:
-    from ._type_handlers import BaseTypeHandler
+    from pydantic._internal._schema_gen._type_handlers import BaseTypeHandler
 
 HandlerClassT = TypeVar('HandlerClassT', bound='type[BaseTypeHandler]')
 
@@ -25,14 +25,48 @@ class TypeRegistry:
         self._predicates: list[tuple[Callable[[Any], bool], type[BaseTypeHandler]]] = []
 
     def register(self, handler_class: HandlerClassT, /) -> HandlerClassT:
-        """Register a type handler class, using its `match_condition`. Can be used as a decorator."""
+        """Register a type handler class, using its `match_condition`.
+
+        Args:
+            handler_class: The type handler class to register.
+
+        Returns:
+            The registered type handler class, unchanged.
+
+        Example:
+            ```python {test="skip" lint="skip"}
+            @default_registry.register
+            class UuidTypeHandler(TypeHandler):
+                match_condition = TypeIs(UUID)
+
+                def handle_type(self, type, annotations_handler):
+                    return apply_constraints({'type': 'uuid'}, annotations_handler)
+            ```
+        """
         handler_class.match_condition.register(self, handler_class)
         return handler_class
 
     def register_type(self, tp: Any, handler_class: type[BaseTypeHandler]) -> None:
+        """Register a type handler class for an exact type.
+
+        If a handler class is already registered for the type, it is replaced.
+
+        Args:
+            tp: The type to register the handler class for (an unparameterized type, or the origin of a parameterized type).
+            handler_class: The type handler class to use for the type.
+        """
         self._types[tp] = handler_class
 
     def register_predicate(self, predicate: Callable[[Any], bool], handler_class: type[BaseTypeHandler]) -> None:
+        """Register a type handler class for the types satisfying a predicate.
+
+        Predicates are checked in registration order, so predicates registered first take priority.
+
+        Args:
+            predicate: A callable taking a type (unparameterized, or the origin of a parameterized type)
+                and returning whether the handler class should be used for it.
+            handler_class: The type handler class to use for the types satisfying the predicate.
+        """
         self._predicates.append((predicate, handler_class))
 
     def get_exact_handler(self, tp: Any) -> type[BaseTypeHandler] | None:
@@ -52,7 +86,4 @@ class TypeRegistry:
 
 
 default_registry = TypeRegistry()
-"""The registry holding the type handlers for the types supported by Pydantic.
-
-Handlers are registered when importing the `pydantic._internal._schema_gen._types` package.
-"""
+"""The registry holding the type handlers for the types supported by Pydantic."""

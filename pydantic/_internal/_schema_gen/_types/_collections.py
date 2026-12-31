@@ -13,17 +13,17 @@ from typing import Any
 from pydantic_core import CoreSchema, core_schema
 from typing_inspection import typing_objects
 
-from ....types import FailFast, Strict
-from ....warnings import UnsupportedFieldAttributeWarning
-from ..._generics import get_standard_typevars_map, replace_types
-from ..._utils import smart_deepcopy
-from .._annotations_handler import AnnotationsHandler, apply_constraints
-from .._conditions import TypeIs
-from .._type_handlers import GenericTypeHandler
-from .._type_registry import default_registry
-from ._builtins import LENGTH
+from pydantic._internal._generics import get_standard_typevars_map, replace_types
+from pydantic._internal._schema_gen._annotations_handler import AnnotationsHandler
+from pydantic._internal._schema_gen._conditions import TypeIs
+from pydantic._internal._schema_gen._type_handlers import GenericTypeHandler
+from pydantic._internal._schema_gen._type_registry import default_registry
+from pydantic._internal._schema_gen._types._utils import LENGTH_CONSTRAINTS, apply_constraints
+from pydantic._internal._utils import smart_deepcopy
+from pydantic.types import FailFast, Strict
+from pydantic.warnings import UnsupportedFieldAttributeWarning
 
-COLLECTION = LENGTH | {Strict, FailFast}
+COLLECTION_CONSTRAINTS = LENGTH_CONSTRAINTS | {Strict, FailFast}
 
 
 def _two_args(type: Any, args: tuple[Any, ...]) -> tuple[Any, Any]:
@@ -37,7 +37,7 @@ class ListTypeHandler(GenericTypeHandler):
     """Type handler for `list` and `collections.abc.MutableSequence`."""
 
     match_condition = TypeIs(list, collections.abc.MutableSequence)
-    known_metadata = COLLECTION
+    known_metadata = COLLECTION_CONSTRAINTS
     default_args = (Any,)
 
     def handle_type(self, type: Any, args: tuple[Any, ...], annotations_handler: AnnotationsHandler) -> CoreSchema:
@@ -50,7 +50,7 @@ class SetTypeHandler(GenericTypeHandler):
     """Type handler for `set` and `collections.abc.MutableSet`."""
 
     match_condition = TypeIs(set, collections.abc.MutableSet)
-    known_metadata = COLLECTION
+    known_metadata = COLLECTION_CONSTRAINTS
     default_args = (Any,)
 
     def handle_type(self, type: Any, args: tuple[Any, ...], annotations_handler: AnnotationsHandler) -> CoreSchema:
@@ -63,7 +63,7 @@ class FrozenSetTypeHandler(GenericTypeHandler):
     """Type handler for `frozenset` and `collections.abc.Set`."""
 
     match_condition = TypeIs(frozenset, collections.abc.Set)
-    known_metadata = COLLECTION
+    known_metadata = COLLECTION_CONSTRAINTS
     default_args = (Any,)
 
     def handle_type(self, type: Any, args: tuple[Any, ...], annotations_handler: AnnotationsHandler) -> CoreSchema:
@@ -76,7 +76,7 @@ class DequeTypeHandler(GenericTypeHandler):
     """Type handler for `collections.deque`."""
 
     match_condition = TypeIs(collections.deque)
-    known_metadata = COLLECTION
+    known_metadata = COLLECTION_CONSTRAINTS
     default_args = (Any,)
 
     def handle_type(self, type: Any, args: tuple[Any, ...], annotations_handler: AnnotationsHandler) -> CoreSchema:
@@ -88,7 +88,7 @@ class DictTypeHandler(GenericTypeHandler):
     """Type handler for `dict`."""
 
     match_condition = TypeIs(dict)
-    known_metadata = COLLECTION
+    known_metadata = COLLECTION_CONSTRAINTS
     default_args = (Any, Any)
 
     def handle_type(self, type: Any, args: tuple[Any, ...], annotations_handler: AnnotationsHandler) -> CoreSchema:
@@ -106,7 +106,7 @@ class OrderedDictTypeHandler(GenericTypeHandler):
     """Type handler for `collections.OrderedDict`."""
 
     match_condition = TypeIs(collections.OrderedDict)
-    known_metadata = COLLECTION
+    known_metadata = COLLECTION_CONSTRAINTS
     default_args = (Any, Any)
 
     def handle_type(self, type: Any, args: tuple[Any, ...], annotations_handler: AnnotationsHandler) -> CoreSchema:
@@ -120,7 +120,7 @@ class CounterTypeHandler(GenericTypeHandler):
     """Type handler for `collections.Counter`."""
 
     match_condition = TypeIs(collections.Counter)
-    known_metadata = COLLECTION
+    known_metadata = COLLECTION_CONSTRAINTS
     default_args = (Any,)
 
     def handle_type(self, type: Any, args: tuple[Any, ...], annotations_handler: AnnotationsHandler) -> CoreSchema:
@@ -136,7 +136,7 @@ if sys.version_info >= (3, 15):
         """Type handler for `frozendict`."""
 
         match_condition = TypeIs(frozendict)
-        known_metadata = COLLECTION
+        known_metadata = COLLECTION_CONSTRAINTS
         default_args = (Any, Any)
 
         def handle_type(self, type: Any, args: tuple[Any, ...], annotations_handler: AnnotationsHandler) -> CoreSchema:
@@ -153,7 +153,7 @@ class TupleTypeHandler(GenericTypeHandler):
     """Type handler for `tuple`, e.g. `tuple[int, str]` or `tuple[int, ...]`."""
 
     match_condition = TypeIs(tuple)
-    known_metadata = COLLECTION
+    known_metadata = COLLECTION_CONSTRAINTS
 
     def _generate_schema(self, obj: Any, origin: Any | None, annotations_handler: AnnotationsHandler) -> CoreSchema:
         # The arguments are extracted here, as `tuple[()]` (no arguments) differs from `tuple` (unparameterized):
@@ -191,7 +191,7 @@ class SequenceTypeHandler(GenericTypeHandler):
     default_args = (Any,)
 
     def handle_type(self, type: Any, args: tuple[Any, ...], annotations_handler: AnnotationsHandler) -> CoreSchema:
-        from ..._serializers import serialize_sequence_via_list
+        from pydantic._internal._serializers import serialize_sequence_via_list
 
         items_type = args[0]
         item_type_schema = self.generate_schema(items_type)
@@ -200,7 +200,7 @@ class SequenceTypeHandler(GenericTypeHandler):
         json_schema = smart_deepcopy(list_schema)
         python_schema = core_schema.is_instance_schema(typing.Sequence, cls_repr='Sequence')
         if not typing_objects.is_any(items_type):
-            from ..._validators import sequence_validator
+            from pydantic._internal._validators import sequence_validator
 
             python_schema = core_schema.chain_schema(
                 [python_schema, core_schema.no_info_wrap_validator_function(sequence_validator, list_schema)],
@@ -219,7 +219,7 @@ class IterableTypeHandler(GenericTypeHandler):
     """Type handler for `collections.abc.Iterable` and `collections.abc.Generator`."""
 
     match_condition = TypeIs(collections.abc.Iterable, collections.abc.Generator)
-    known_metadata = LENGTH
+    known_metadata = LENGTH_CONSTRAINTS
     default_args = (Any,)
 
     def handle_type(self, type: Any, args: tuple[Any, ...], annotations_handler: AnnotationsHandler) -> CoreSchema:
@@ -234,7 +234,11 @@ class MappingTypeHandler(GenericTypeHandler):
     default_args = (Any, Any)
 
     def handle_type(self, type: Any, args: tuple[Any, ...], annotations_handler: AnnotationsHandler) -> CoreSchema:
-        from ..._validators import MAPPING_ORIGIN_MAP, defaultdict_validator, get_defaultdict_default_default_factory
+        from pydantic._internal._validators import (
+            MAPPING_ORIGIN_MAP,
+            defaultdict_validator,
+            get_defaultdict_default_default_factory,
+        )
 
         tp = type
         keys_type, values_type = _two_args(type, args)

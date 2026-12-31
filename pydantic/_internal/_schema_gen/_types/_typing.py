@@ -11,15 +11,15 @@ from typing_extensions import TypeAliasType
 from typing_inspection import typing_objects
 from typing_inspection.introspection import get_literal_values
 
-from ....errors import PydanticUndefinedAnnotation
-from ... import _constraints as c
-from ... import _type_refs, _typing_extra
-from ..._core_metadata import CoreMetadata
-from ..._generics import get_standard_typevars_map, replace_types
-from .._annotations_handler import AnnotationsHandler
-from .._conditions import Predicate, TypeIs, TypeIsTypingMember
-from .._type_handlers import GenericTypeHandler, TypeHandler
-from .._type_registry import default_registry
+from pydantic._internal import _constraints as c
+from pydantic._internal import _type_refs, _typing_extra
+from pydantic._internal._core_metadata import CoreMetadata
+from pydantic._internal._generics import get_standard_typevars_map, replace_types
+from pydantic._internal._schema_gen._annotations_handler import AnnotationsHandler
+from pydantic._internal._schema_gen._conditions import Predicate, TypeIs, TypeIsTypingMember
+from pydantic._internal._schema_gen._type_handlers import GenericTypeHandler, TypeHandler
+from pydantic._internal._schema_gen._type_registry import default_registry
+from pydantic.errors import PydanticUndefinedAnnotation
 
 
 @default_registry.register

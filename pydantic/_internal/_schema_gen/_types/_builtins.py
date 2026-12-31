@@ -5,19 +5,15 @@ from __future__ import annotations
 from types import EllipsisType, NoneType
 from typing import Any
 
-import annotated_types as at
 from pydantic_core import MISSING, CoreSchema
 
-from ....types import AllowInfNan, Strict
-from ... import _constraints as c
-from .._annotations_handler import AnnotationsHandler, apply_constraints
-from .._conditions import TypeIs, TypeIsTypingMember
-from .._type_handlers import TypeHandler
-from .._type_registry import default_registry
-
-INEQUALITY = frozenset({at.Gt, at.Ge, at.Lt, at.Le})
-NUMERIC = INEQUALITY | {at.MultipleOf}
-LENGTH = frozenset({at.MinLen, at.MaxLen})
+from pydantic._internal import _constraints as c
+from pydantic._internal._schema_gen._annotations_handler import AnnotationsHandler
+from pydantic._internal._schema_gen._conditions import TypeIs, TypeIsTypingMember
+from pydantic._internal._schema_gen._type_handlers import TypeHandler
+from pydantic._internal._schema_gen._type_registry import default_registry
+from pydantic._internal._schema_gen._types._utils import LENGTH_CONSTRAINTS, NUMERIC_CONSTRAINTS, apply_constraints
+from pydantic.types import AllowInfNan, Strict
 
 
 @default_registry.register
@@ -25,7 +21,7 @@ class IntTypeHandler(TypeHandler):
     """Type handler for the built-in `int` type."""
 
     match_condition = TypeIs(int)
-    known_metadata = NUMERIC | {Strict}
+    known_metadata = NUMERIC_CONSTRAINTS | {Strict}
 
     def handle_type(self, type: type[int], annotations_handler: AnnotationsHandler) -> CoreSchema:
         return apply_constraints({'type': 'int'}, annotations_handler)
@@ -36,7 +32,7 @@ class FloatTypeHandler(TypeHandler):
     """Type handler for the built-in `float` type."""
 
     match_condition = TypeIs(float)
-    known_metadata = NUMERIC | {Strict, AllowInfNan}
+    known_metadata = NUMERIC_CONSTRAINTS | {Strict, AllowInfNan}
 
     def handle_type(self, type: type[float], annotations_handler: AnnotationsHandler) -> CoreSchema:
         return apply_constraints({'type': 'float'}, annotations_handler)
@@ -47,7 +43,7 @@ class StrTypeHandler(TypeHandler):
     """Type handler for the built-in `str` type."""
 
     match_condition = TypeIs(str)
-    known_metadata = LENGTH | {
+    known_metadata = LENGTH_CONSTRAINTS | {
         Strict,
         c.Pattern,
         c.StripWhitespace,
@@ -66,7 +62,7 @@ class BytesTypeHandler(TypeHandler):
     """Type handler for the built-in `bytes` type."""
 
     match_condition = TypeIs(bytes)
-    known_metadata = LENGTH | {Strict}
+    known_metadata = LENGTH_CONSTRAINTS | {Strict}
 
     def handle_type(self, type: type[bytes], annotations_handler: AnnotationsHandler) -> CoreSchema:
         return apply_constraints({'type': 'bytes'}, annotations_handler)
