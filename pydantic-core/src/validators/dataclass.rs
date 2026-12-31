@@ -480,7 +480,10 @@ impl BuildValidator for DataclassValidator {
     ) -> PyResult<Arc<CombinedValidator>> {
         let py = schema.py();
 
-        // dataclasses ignore the parent config and always use the config from this dataclasses
+        // The parent config is ignored, the config from this dataclass schema is always used.
+        // Pydantic dataclasses never use the parent config. A stdlib dataclass without its own config should
+        // use it (see the "Configuration propagation" section of the docs), but Pydantic already does this
+        // during schema generation, by setting the parent config on this schema.
         let config = schema.get_as(intern!(py, "config"))?;
         let config = config.as_ref();
 

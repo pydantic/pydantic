@@ -29,10 +29,17 @@ impl BuildSerializer for TypedDictSerializer {
 
     fn build(
         schema: &Bound<'_, PyDict>,
-        config: Option<&Bound<'_, PyDict>>,
+        _config: Option<&Bound<'_, PyDict>>,
         definitions: &mut DefinitionsBuilder<Arc<CombinedSerializer>>,
     ) -> PyResult<Arc<CombinedSerializer>> {
         let py = schema.py();
+
+        // The parent config is ignored, the config from this typed dict schema is always used.
+        // A `TypedDict` without its own config should use the parent config (see the "Configuration propagation"
+        // section of the docs), but Pydantic already does this during schema generation, by setting the parent
+        // config on this schema.
+        let config = schema.get_as(intern!(py, "config"))?;
+        let config = config.as_ref();
 
         let total =
             schema_or_config(schema, config, intern!(py, "total"), intern!(py, "typed_dict_total"))?.unwrap_or(true);

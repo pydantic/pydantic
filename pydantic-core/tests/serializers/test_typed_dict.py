@@ -373,8 +373,9 @@ def test_by_alias_and_name_config_interaction(config, runtime, expected) -> None
         {
             'my_field': core_schema.typed_dict_field(core_schema.int_schema(), serialization_alias='my_alias'),
         },
+        config=core_schema.CoreConfig(serialize_by_alias=config or False),
     )
-    s = SchemaSerializer(schema, config=core_schema.CoreConfig(serialize_by_alias=config or False))
+    s = SchemaSerializer(schema)
     assert s.to_python(Model(my_field=1), by_alias=runtime) == expected
 
 
