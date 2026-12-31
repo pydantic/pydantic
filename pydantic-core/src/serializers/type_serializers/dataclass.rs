@@ -97,7 +97,10 @@ impl BuildSerializer for DataclassSerializer {
     ) -> PyResult<Arc<CombinedSerializer>> {
         let py = schema.py();
 
-        // models ignore the parent config and always use the config from this model
+        // The parent config is ignored, the config from this dataclass schema is always used.
+        // Pydantic dataclasses never use the parent config. A stdlib dataclass without its own config should
+        // use it (see the "Configuration propagation" section of the docs), but Pydantic already does this
+        // during schema generation, by setting the parent config on this schema.
         let config = schema.get_as(intern!(py, "config"))?;
 
         let class: Bound<'_, PyType> = schema.get_as_req(intern!(py, "cls"))?;
