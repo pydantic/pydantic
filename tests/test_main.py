@@ -2816,6 +2816,30 @@ def test_model_equality_private_attrs(InnerEqualityModel):
     assert m3 == m3_equal
 
 
+def test_model_equality_cached_property_ambiguous_bool():
+    from functools import cached_property
+
+    class AmbiguousEq:
+        def __eq__(self, other: object) -> bool:  # type: ignore[override]
+            raise ValueError('The truth value of an array with more than one element is ambiguous')
+
+    class Model(BaseModel):
+        value: int
+
+        @cached_property
+        def derived(self) -> AmbiguousEq:
+            return AmbiguousEq()
+
+    a = Model(value=1)
+    b = Model(value=1)
+    c = Model(value=2)
+    _ = a.derived
+    _ = b.derived
+    _ = c.derived
+    assert a == b
+    assert a != c
+
+
 def test_model_copy_extra():
     class Model(BaseModel, extra='allow'):
         x: int
