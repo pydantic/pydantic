@@ -174,6 +174,8 @@ fn config_key(config: Option<&Bound<'_, PyDict>>) -> usize {
 
 pub struct DefinitionsBuilder<T> {
     definitions: AHashMap<Arc<String>, DefinitionEntry<T>>,
+    /// The definitions (reference and key of the config variant) that were referenced and remain to be built.
+    pending: Vec<(Arc<String>, usize)>,
     use_prebuilt: bool,
     build_definition: BuildDefinition<T>,
     resolve_config: ResolveConfig,
@@ -183,6 +185,7 @@ impl<T: std::fmt::Debug> DefinitionsBuilder<T> {
     pub fn new(use_prebuilt: bool, build_definition: BuildDefinition<T>, resolve_config: ResolveConfig) -> Self {
         Self {
             definitions: AHashMap::new(),
+            pending: Vec::new(),
             use_prebuilt,
             build_definition,
             resolve_config,
@@ -199,6 +202,10 @@ impl<T: std::fmt::Debug> DefinitionsBuilder<T> {
     /// The config is the one that applies where the reference is used. A schema that is referenced
     /// must behave the same way as if it was inlined in place of the reference, so a definition is built
     /// once per config it is referenced with, instead of once with the config of the `'definitions'` schema.
+    ///
+    /// The definition isn't built here but in `finish()`. Building it right away would nest the build of
+    /// every definition inside the build of the one referencing it, and overflow the stack with long chains
+    /// of definitions.
     pub fn get_definition(
         &mut self,
         py: Python<'_>,
@@ -233,10 +240,8 @@ impl<T: std::fmt::Debug> DefinitionsBuilder<T> {
             return Ok(variant.definition.as_ref(reference));
         }
 
-        // The (empty) definition is registered before being built, as its schema may reference itself.
         let definition = Definition::new();
-        let definition_ref = definition.as_ref(reference);
-        let value = definition.value.clone();
+        let definition_ref = definition.as_ref(reference.clone());
         entry.config_variants.insert(
             key,
             DefinitionConfigVariant {
@@ -244,18 +249,13 @@ impl<T: std::fmt::Debug> DefinitionsBuilder<T> {
                 definition,
             },
         );
-
-        // If the schema isn't known yet, the definition is built by `add_definition_schema()`.
-        if let Some(schema) = schema {
-            let _ = value.set((self.build_definition)(&schema, config, self)?);
-        }
+        self.pending.push((reference, key));
 
         Ok(definition_ref)
     }
 
-    /// Add the schema of a definition, which is built when referenced (see `get_definition()`).
+    /// Add the schema of a definition, which is built if referenced (see `get_definition()`).
     pub fn add_definition_schema(&mut self, reference: String, schema: &Bound<'_, PyDict>) -> PyResult<()> {
-        let py = schema.py();
         let reference = Arc::new(reference);
         let entry = self
             .definitions
@@ -266,41 +266,60 @@ impl<T: std::fmt::Debug> DefinitionsBuilder<T> {
             });
         match &entry.schema {
             // A definition containing a `'definitions'` schema registers it every time it is built:
-            Some(existing) if existing.is(schema) => return Ok(()),
-            Some(_) => return py_schema_err!("Duplicate ref: `{reference}`"),
-            None => entry.schema = Some(schema.clone().unbind()),
-        }
-
-        // Build the definitions that were referenced before their schema was known.
-        let pending: Vec<_> = entry
-            .config_variants
-            .values()
-            .map(|variant| {
-                (
-                    variant.config.as_ref().map(|config| config.clone_ref(py)),
-                    variant.definition.value.clone(),
-                )
-            })
-            .collect();
-        for (config, value) in pending {
-            let config = config.as_ref().map(|config| config.bind(py));
-            let _ = value.set((self.build_definition)(schema, config, self)?);
-        }
-        Ok(())
-    }
-
-    /// Consume this builder into the definitions that were built
-    pub fn finish(self) -> PyResult<Definitions<T>> {
-        let mut definitions = Vec::with_capacity(self.definitions.len());
-        for (reference, entry) in self.definitions {
-            for variant in entry.config_variants.into_values() {
-                if variant.definition.value.get().is_none() {
-                    return py_schema_err!("Definitions error: definition `{reference}` was never filled");
-                }
-                definitions.push(variant.definition);
+            Some(existing) if existing.is(schema) => Ok(()),
+            Some(_) => py_schema_err!("Duplicate ref: `{reference}`"),
+            None => {
+                entry.schema = Some(schema.clone().unbind());
+                Ok(())
             }
         }
-        Ok(Definitions(definitions))
+    }
+
+    /// Build the definitions that were referenced, and consume this builder into them.
+    pub fn finish(mut self, py: Python<'_>) -> PyResult<Definitions<T>> {
+        // Definitions referenced before their schema is known. The schema may be provided by a `'definitions'`
+        // schema inside another definition, which is only known once that definition is built.
+        let mut missing_schema = Vec::new();
+
+        loop {
+            let Some((reference, key)) = self.pending.pop() else {
+                // Retry the ones that got their schema in the meantime:
+                let (known, missing): (Vec<_>, Vec<_>) = missing_schema
+                    .into_iter()
+                    .partition(|(reference, _)| self.definitions[reference].schema.is_some());
+                missing_schema = missing;
+                if known.is_empty() {
+                    break;
+                }
+                self.pending = known;
+                continue;
+            };
+
+            let entry = &self.definitions[&reference];
+            let Some(schema) = &entry.schema else {
+                missing_schema.push((reference, key));
+                continue;
+            };
+            let schema = schema.bind(py).clone();
+            let variant = &entry.config_variants[&key];
+            let config = variant.config.as_ref().map(|config| config.bind(py).clone());
+            let value = variant.definition.value.clone();
+
+            // Building a definition may add new pending ones:
+            let _ = value.set((self.build_definition)(&schema, config.as_ref(), &mut self)?);
+        }
+
+        if let Some((reference, _)) = missing_schema.first() {
+            return py_schema_err!("Definitions error: definition `{reference}` was never filled");
+        }
+
+        Ok(Definitions(
+            self.definitions
+                .into_values()
+                .flat_map(|entry| entry.config_variants.into_values())
+                .map(|variant| variant.definition)
+                .collect(),
+        ))
     }
 }
 
