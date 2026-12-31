@@ -674,7 +674,7 @@ the string keys of JSON objects. In addition to the [RFC 3339](https://datatrack
 numeric strings (e.g. `"3723"`, as produced when using the [`ser_json_temporal`][pydantic.ConfigDict.ser_json_temporal]
 `'seconds'` setting) are validated as seconds, the same way numbers are. This also applies in [strict mode](../concepts/strict_mode.md).
 
-/// version-changed | v2.15
+/// version-changed | v3
 Numeric string keys were previously rejected.
 ///
 
@@ -751,7 +751,7 @@ the string keys of JSON objects. In addition to the [RFC 3339](https://datatrack
 numeric strings (e.g. `"1.5"`, as produced when using the [`ser_json_timedelta`][pydantic.ConfigDict.ser_json_timedelta]
 `'float'` setting) are validated as seconds, the same way numbers are. This also applies in [strict mode](../concepts/strict_mode.md).
 
-/// version-changed | v2.15
+/// version-changed | v3
 Numeric string keys were previously rejected.
 ///
 
@@ -807,7 +807,7 @@ As such, members with non-string values are also validated from the string repre
 [`Flag`][enum.Flag] enums are supported as well, including combinations of members that are not members themselves
 (e.g. `"5"` for `Perm.R | Perm.X`, with `R = 4` and `X = 1`).
 
-/// version-changed | v2.15
+/// version-changed | v3
 Keys for non-string values and `Flag` combinations were previously rejected.
 ///
 
@@ -861,7 +861,7 @@ When used as [dictionary](#dictionaries) keys, `None` is serialized as the `"Non
 and is validated from this string. If `None` is part of a union containing a string type (e.g. `str | None`),
 the `"None"` string is validated as a string.
 
-/// version-changed | v2.15
+/// version-changed | v3
 The `"None"` key was previously rejected.
 ///
 
@@ -1701,7 +1701,7 @@ When used as [dictionary](#dictionaries) keys, literal values are validated from
 As such, non-string literal values are also validated from their string representation (e.g. `"1"` for `Literal[1]`).
 String literal values take precedence in case of conflicts (e.g. for `Literal[1, '1']`, `"1"` is validated as `'1'`).
 
-/// version-changed | v2.15
+/// version-changed | v3
 Keys for non-string values were previously rejected.
 ///
 
