@@ -635,7 +635,8 @@ Standard library type: [`datetime.time`][].
 * [`time`][datetime.time] instances are validated as is.
 * Strings and bytes are validated according to the [RFC 3339](https://datatracker.ietf.org/doc/html/rfc3339) time format.
 * Integers and floats (or values that can be coerced to such numbers) are interpreted as seconds since midnight UTC.
-  Fractional seconds are allowed, so `86399.5` represents `23:59:59.500000+00:00`. Negative values and values of `86400` or more are invalid.
+  Fractional seconds are rounded to the nearest microsecond. For example, `86399.5` represents `23:59:59.500000+00:00`.
+  Negative values and values that reach or exceed `86400` seconds after rounding are invalid.
 
 <h4>Serialization</h4>
 
