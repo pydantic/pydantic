@@ -12,7 +12,7 @@ use ahash::AHashMap;
 
 use crate::build_tools::{py_schema_err, py_schema_error_type};
 use crate::errors::{ErrorType, ValError, ValResult};
-use crate::input::{Input, ValidationMatch};
+use crate::input::{EitherInt, Input, ValidationMatch};
 use crate::py_gc::PyGcTraverse;
 use crate::tools::SchemaDict;
 
@@ -187,8 +187,15 @@ impl<T: Debug> LiteralLookup<T> {
     /// (e.g. `{"1": ...}` for `dict[Literal[1], ...]`). Should only be called once [`Self::validate`]
     /// failed to find an exact match, so that string values take precedence (e.g. for `Literal[1, '1']`).
     pub fn validate_json_key<'py, I: Input<'py> + ?Sized>(&self, py: Python<'py>, input: &I) -> ValResult<Option<&T>> {
-        if let Some(v) = self.validate_int(py, input, false)? {
-            return Ok(Some(v));
+        if let Ok(either_int) = input.validate_int(false) {
+            let either_int = either_int.into_inner();
+            // Integers which don't fit in an `i64` must not be looked up as floats, as they could
+            // match a different integer (e.g. `2**64 + 1` and `2**64` are the same float):
+            let is_large = either_int.as_i64().is_none();
+            let value = self.lookup_int(py, either_int)?;
+            if value.is_some() || is_large {
+                return Ok(value);
+            }
         }
         if let Some(v) = self.validate_float(py, input, false)? {
             return Ok(Some(v));
@@ -213,10 +220,13 @@ impl<T: Debug> LiteralLookup<T> {
         if self.expected_int.is_none() && self.expected_py_dict.is_none() {
             return Ok(None);
         }
-        let Ok(either_int) = input.validate_int(strict) else {
-            return Ok(None);
-        };
-        let either_int = either_int.into_inner();
+        match input.validate_int(strict) {
+            Ok(either_int) => self.lookup_int(py, either_int.into_inner()),
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn lookup_int<'py>(&self, py: Python<'py>, either_int: EitherInt<'py>) -> ValResult<Option<&T>> {
         let id = match either_int.as_i64() {
             Some(int) => self.expected_int.as_ref().and_then(|ints| ints.get(&int)).copied(),
             // Integers which don't fit in an `i64` are stored in `expected_py_dict`:
