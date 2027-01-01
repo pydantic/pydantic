@@ -16,6 +16,7 @@ from pydantic import (
     Field,
     GetCoreSchemaHandler,
     PydanticUserError,
+    Strict,
     TypeAdapter,
     ValidationError,
 )
@@ -621,6 +622,25 @@ def test_compatible_metadata_raises_correct_validation_error() -> None:
     ta = TypeAdapter(Annotated[str, BeforeValidator(lambda x: x), Field(pattern='abc')])
     with pytest.raises(ValidationError, match="String should match pattern 'abc'"):
         ta.validate_python('def')
+
+
+@pytest.mark.parametrize(
+    'validator',
+    [
+        pytest.param(AfterValidator(lambda v: v), id='after-validator'),
+        pytest.param(BeforeValidator(lambda v: v), id='before-validator'),
+    ],
+)
+def test_function_validator_with_strict_on_optional(validator: Callable[[int], int]) -> None:
+    """Strict() combined with a function validator should apply to the inner schema of `T | None`.
+
+    https://github.com/pydantic/pydantic/issues/14753
+    """
+    ta = TypeAdapter(Annotated[int | None, validator, Strict()])
+    assert ta.validate_python(1) == 1
+    assert ta.validate_python(None) is None
+    with pytest.raises(ValidationError):
+        ta.validate_python('1')
 
 
 @pytest.mark.parametrize(
