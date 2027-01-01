@@ -437,3 +437,40 @@ def test_enum_large_int_value(base: type[Enum]) -> None:
 
     with pytest.raises(ValidationError, check=lambda e: e.errors()[0]['type'] == 'enum'):
         ta.validate_python(large_int + 1)
+
+
+def test_use_enum_values_same_enum_different_configs() -> None:
+    class MyEnum(Enum):
+        A = 'a'
+
+    class WithValues(BaseModel, use_enum_values=True):
+        # Used twice, so the enum schema is stored as a definition:
+        a: MyEnum
+        b: MyEnum
+
+    class WithMembers(BaseModel):
+        a: MyEnum
+        b: MyEnum
+
+    ta = TypeAdapter(tuple[WithValues, WithMembers])
+    with_values, with_members = ta.validate_python(({'a': 'a', 'b': 'a'}, {'a': 'a', 'b': 'a'}))
+
+    assert with_values.model_dump() == {'a': 'a', 'b': 'a'}
+    assert with_members.model_dump() == {'a': MyEnum.A, 'b': MyEnum.A}
+
+
+@pytest.mark.parametrize('base', [(Enum,), (str, Enum), (IntEnum,), (float, Enum)])
+def test_use_enum_values_serialization_unvalidated_member(base: tuple[type, ...]) -> None:
+    """Members that weren't validated are only serialized using their value in JSON mode."""
+
+    class MyEnum(*base):
+        A = 1 if base != (str, Enum) else 'a'
+
+    class Model(BaseModel, use_enum_values=True):
+        e: MyEnum = MyEnum.A
+
+    model = Model()
+
+    assert model.model_dump() == {'e': MyEnum.A}
+    assert type(model.model_dump()['e']) is MyEnum
+    assert model.model_dump(mode='json') == {'e': MyEnum.A.value}

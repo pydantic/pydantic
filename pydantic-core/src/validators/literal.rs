@@ -12,7 +12,7 @@ use ahash::AHashMap;
 
 use crate::build_tools::{py_schema_err, py_schema_error_type};
 use crate::errors::{ErrorType, ValError, ValResult};
-use crate::input::{EitherInt, Input, ValidationMatch};
+use crate::input::{EitherInt, Input, ValidationMatch, get_enum_meta_object};
 use crate::py_gc::PyGcTraverse;
 use crate::tools::SchemaDict;
 
@@ -291,7 +291,7 @@ impl BuildValidator for LiteralValidator {
 
     fn build(
         schema: &Bound<'_, PyDict>,
-        _config: Option<&Bound<'_, PyDict>>,
+        config: Option<&Bound<'_, PyDict>>,
         _definitions: &mut DefinitionsBuilder<Arc<CombinedValidator>>,
     ) -> PyResult<Arc<CombinedValidator>> {
         let expected: Bound<PyList> = schema.get_as_req(intern!(schema.py(), "expected"))?;
@@ -302,9 +302,22 @@ impl BuildValidator for LiteralValidator {
         let repr_args = expected.iter().map(|item| item.repr()).collect::<PyResult<Vec<_>>>()?;
         let expected_repr = expected_repr(&repr_args)?;
         let name = expected_name(&repr_args, Self::EXPECTED_TYPE)?;
+        let use_enum_values = config.get_as(intern!(py, "use_enum_values"))?.unwrap_or(false);
+        let enum_meta = get_enum_meta_object(py)?;
+        let values = expected
+            .iter()
+            .map(|v| {
+                // With `use_enum_values`, the value of enum members is used as the validated data:
+                if use_enum_values && v.get_type().is_instance(enum_meta)? {
+                    v.getattr(intern!(py, "value"))
+                } else {
+                    Ok(v)
+                }
+            })
+            .collect::<PyResult<Vec<_>>>()?;
         let lookup = Box::new(LiteralLookup::new(
             py,
-            expected.into_iter().map(|v| (v.clone(), v.into())),
+            expected.into_iter().zip(values).map(|(k, v)| (k, v.unbind())),
         )?);
         Ok(CombinedValidator::Literal(Self {
             lookup,

@@ -536,17 +536,11 @@ class GenerateSchema:
         sub_type: Literal['str', 'int', 'float'] | None = None
         if issubclass(enum_type, int):
             sub_type = 'int'
-            value_ser_type: core_schema.SerSchema = core_schema.simple_ser_schema('int')
         elif issubclass(enum_type, str):
             # this handles `StrEnum`, and also `Foobar(str, Enum)`
             sub_type = 'str'
-            value_ser_type = core_schema.simple_ser_schema('str')
         elif issubclass(enum_type, float):
             sub_type = 'float'
-            value_ser_type = core_schema.simple_ser_schema('float')
-        else:
-            # TODO this is an ugly hack, how do we trigger an Any schema for serialization?
-            value_ser_type = core_schema.plain_serializer_function_ser_schema(lambda x: x)
 
         if cases:
 
@@ -556,20 +550,13 @@ class GenerateSchema:
                 original_schema.update(js_updates)
                 return json_schema
 
-            enum_schema = core_schema.enum_schema(
+            return core_schema.enum_schema(
                 enum_type,
                 cases,
                 sub_type=sub_type,
                 ref=enum_ref,
                 metadata={'pydantic_js_functions': [get_json_schema]},
             )
-
-            if self._config_wrapper.use_enum_values:
-                enum_schema = core_schema.no_info_after_validator_function(
-                    attrgetter('value'), enum_schema, serialization=value_ser_type
-                )
-
-            return enum_schema
 
         else:
 
@@ -1395,14 +1382,7 @@ class GenerateSchema:
         """Generate schema for a Literal."""
         expected = list(get_literal_values(literal_type, type_check=False, unpack_type_aliases='eager'))
         assert expected, f'literal "expected" cannot be empty, obj={literal_type}'
-        schema = core_schema.literal_schema(expected)
-
-        if self._config_wrapper.use_enum_values and any(isinstance(v, Enum) for v in expected):
-            schema = core_schema.no_info_after_validator_function(
-                lambda v: v.value if isinstance(v, Enum) else v, schema
-            )
-
-        return schema
+        return core_schema.literal_schema(expected)
 
     def _typed_dict_schema(self, typed_dict_cls: Any, origin: Any) -> core_schema.CoreSchema:
         """Generate a core schema for a `TypedDict` class.
