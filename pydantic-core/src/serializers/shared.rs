@@ -15,7 +15,7 @@ use serde::ser::SerializeMap as _;
 use serde::{Serialize, Serializer};
 use serde_json::ser::{Formatter, PrettyFormatter};
 
-use crate::build_tools::effective_config;
+use crate::build_tools::config_owner;
 use crate::build_tools::py_schema_err;
 use crate::build_tools::py_schema_error_type;
 use crate::definitions::DefinitionsBuilder;
@@ -247,7 +247,7 @@ impl CombinedSerializer {
             }
         }
 
-        let config = effective_config(schema, config)?;
+        let config = Self::effective_config(schema, config)?;
         Self::find_serializer(type_, schema, config.as_ref(), definitions)
     }
 
@@ -260,9 +260,13 @@ impl CombinedSerializer {
         parent_config: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<Option<Bound<'py, PyDict>>> {
         if SerializationOverride::from_schema(schema)?.is_some() {
-            Ok(parent_config.cloned())
-        } else {
-            effective_config(schema, parent_config)
+            return Ok(parent_config.cloned());
+        }
+        match config_owner(schema)? {
+            // The override of a model wrapped by model validators must also be built with the config of the parent:
+            Some(owner) if SerializationOverride::from_schema(&owner)?.is_some() => Ok(parent_config.cloned()),
+            Some(owner) => owner.get_as(intern!(schema.py(), "config")),
+            None => Ok(parent_config.cloned()),
         }
     }
 
