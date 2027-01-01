@@ -1,42 +1,42 @@
 maintainers:
-- login: dmontagu
-  answers: 55
-  prs: 322
-  avatarUrl: https://avatars.githubusercontent.com/u/35119617?u=540f30c937a6450812628b9592a1dfe91bbe148e&v=4
-  url: https://github.com/dmontagu
-- login: hramezani
-  answers: 23
-  prs: 199
-  avatarUrl: https://avatars.githubusercontent.com/u/3122442?u=f387fc2dbc0c681f23e80e2ad705790fafcec9a2&v=4
-  url: https://github.com/hramezani
 - login: Kludex
   answers: 23
   prs: 112
   avatarUrl: https://avatars.githubusercontent.com/u/7353520?u=df8a3f06ba8f55ae1967a3e2d5ed882903a4e330&v=4
   url: https://github.com/Kludex
-- login: samuelcolvin
-  answers: 296
-  prs: 408
-  avatarUrl: https://avatars.githubusercontent.com/u/4039449?u=42eb3b833047c8c4b4f647a031eaef148c16d93f&v=4
-  url: https://github.com/samuelcolvin
-- login: adriangb
-  answers: 42
-  prs: 199
-  avatarUrl: https://avatars.githubusercontent.com/u/1755071?u=612704256e38d6ac9cbed24f10e4b6ac2da74ecb&v=4
-  url: https://github.com/adriangb
-- login: davidhewitt
-  answers: 2
-  prs: 101
-  avatarUrl: https://avatars.githubusercontent.com/u/1939362?u=b4b48981c3a097daaad16c4c5417aa7a3e5e32d9&v=4
-  url: https://github.com/davidhewitt
 - login: alexmojaki
   answers: 0
   prs: 42
   avatarUrl: https://avatars.githubusercontent.com/u/3627481?u=9bb2e0cf1c5ef3d0609d2e639a135b7b4ca8b463&v=4
   url: https://github.com/alexmojaki
+- login: adriangb
+  answers: 42
+  prs: 199
+  avatarUrl: https://avatars.githubusercontent.com/u/1755071?u=612704256e38d6ac9cbed24f10e4b6ac2da74ecb&v=4
+  url: https://github.com/adriangb
+- login: hramezani
+  answers: 23
+  prs: 199
+  avatarUrl: https://avatars.githubusercontent.com/u/3122442?u=f387fc2dbc0c681f23e80e2ad705790fafcec9a2&v=4
+  url: https://github.com/hramezani
+- login: davidhewitt
+  answers: 2
+  prs: 102
+  avatarUrl: https://avatars.githubusercontent.com/u/1939362?u=b4b48981c3a097daaad16c4c5417aa7a3e5e32d9&v=4
+  url: https://github.com/davidhewitt
+- login: samuelcolvin
+  answers: 296
+  prs: 408
+  avatarUrl: https://avatars.githubusercontent.com/u/4039449?u=42eb3b833047c8c4b4f647a031eaef148c16d93f&v=4
+  url: https://github.com/samuelcolvin
+- login: dmontagu
+  answers: 55
+  prs: 322
+  avatarUrl: https://avatars.githubusercontent.com/u/35119617?u=540f30c937a6450812628b9592a1dfe91bbe148e&v=4
+  url: https://github.com/dmontagu
 - login: Viicos
-  answers: 240
-  prs: 758
+  answers: 241
+  prs: 798
   avatarUrl: https://avatars.githubusercontent.com/u/65306057?u=fcd677dc1b9bef12aa103613e5ccb3f8ce305af9&v=4
   url: https://github.com/Viicos
 experts:
@@ -45,7 +45,7 @@ experts:
   avatarUrl: https://avatars.githubusercontent.com/u/4039449?u=42eb3b833047c8c4b4f647a031eaef148c16d93f&v=4
   url: https://github.com/samuelcolvin
 - login: Viicos
-  count: 240
+  count: 241
   avatarUrl: https://avatars.githubusercontent.com/u/65306057?u=fcd677dc1b9bef12aa103613e5ccb3f8ce305af9&v=4
   url: https://github.com/Viicos
 - login: PrettyWood
@@ -100,6 +100,10 @@ experts:
   count: 12
   avatarUrl: https://avatars.githubusercontent.com/u/231837450?u=35875b528330a9951c105a94fa3d3f95dda819e5&v=4
   url: https://github.com/harrison-vc-backup
+- login: DYNOSuprovo
+  count: 10
+  avatarUrl: https://avatars.githubusercontent.com/u/143953131?u=926a544c42c48090299a9e8afc8c36e7cbe8cd6e&v=4
+  url: https://github.com/DYNOSuprovo
 - login: Avalon2222
   count: 10
   avatarUrl: https://avatars.githubusercontent.com/u/124047268?u=d241dc7243bef47372559f2d86cc639776e292b4&v=4
@@ -108,10 +112,14 @@ experts:
   count: 3
   avatarUrl: https://avatars.githubusercontent.com/u/40807730?v=4
   url: https://github.com/ybressler
-last_month_active: []
+last_month_active:
+- login: WilmerPrada
+  count: 3
+  avatarUrl: https://avatars.githubusercontent.com/u/42468827?u=87f85c50c72694232047c73658c5033ad51831fc&v=4
+  url: https://github.com/WilmerPrada
 top_contributors:
 - login: Viicos
-  count: 758
+  count: 798
   avatarUrl: https://avatars.githubusercontent.com/u/65306057?u=fcd677dc1b9bef12aa103613e5ccb3f8ce305af9&v=4
   url: https://github.com/Viicos
 - login: samuelcolvin
@@ -143,13 +151,17 @@ top_contributors:
   avatarUrl: https://avatars.githubusercontent.com/u/7353520?u=df8a3f06ba8f55ae1967a3e2d5ed882903a4e330&v=4
   url: https://github.com/Kludex
 - login: davidhewitt
-  count: 101
+  count: 102
   avatarUrl: https://avatars.githubusercontent.com/u/1939362?u=b4b48981c3a097daaad16c4c5417aa7a3e5e32d9&v=4
   url: https://github.com/davidhewitt
 - login: tpdorsey
   count: 71
   avatarUrl: https://avatars.githubusercontent.com/u/370316?u=eb206070cfe47f242d5fcea2e6c7514f4d0f27f5&v=4
   url: https://github.com/tpdorsey
+- login: pydantic-backports
+  count: 68
+  avatarUrl: https://avatars.githubusercontent.com/in/5830561?v=4
+  url: https://github.com/apps/pydantic-backports
 - login: lig
   count: 49
   avatarUrl: https://avatars.githubusercontent.com/u/38705?v=4
@@ -182,10 +194,6 @@ top_contributors:
   count: 15
   avatarUrl: https://avatars.githubusercontent.com/u/32038156?u=c26ca9b821fcf6499b84db75f553d4980bf8d023&v=4
   url: https://github.com/uriyyo
-- login: pydantic-backports
-  count: 13
-  avatarUrl: https://avatars.githubusercontent.com/in/5830561?v=4
-  url: https://github.com/apps/pydantic-backports
 - login: pilosus
   count: 12
   avatarUrl: https://avatars.githubusercontent.com/u/6400248?u=88cadd1dd6376e7000934e93712c5eb0138c1616&v=4
@@ -300,7 +308,7 @@ top_contributors:
   url: https://github.com/retnikt
 top_reviewers:
 - login: Viicos
-  count: 721
+  count: 724
   avatarUrl: https://avatars.githubusercontent.com/u/65306057?u=fcd677dc1b9bef12aa103613e5ccb3f8ce305af9&v=4
   url: https://github.com/Viicos
 - login: samuelcolvin
@@ -344,17 +352,21 @@ top_reviewers:
   avatarUrl: https://avatars.githubusercontent.com/u/370316?u=eb206070cfe47f242d5fcea2e6c7514f4d0f27f5&v=4
   url: https://github.com/tpdorsey
 - login: copilot-pull-request-reviewer
-  count: 69
+  count: 75
   avatarUrl: https://avatars.githubusercontent.com/in/946600?v=4
   url: https://github.com/apps/copilot-pull-request-reviewer
+- login: veria-ai
+  count: 64
+  avatarUrl: https://avatars.githubusercontent.com/in/1723776?v=4
+  url: https://github.com/apps/veria-ai
+- login: macroscopeapp
+  count: 60
+  avatarUrl: https://avatars.githubusercontent.com/in/900172?v=4
+  url: https://github.com/apps/macroscopeapp
 - login: hyperlint-ai-deprecated
   count: 57
   avatarUrl: https://avatars.githubusercontent.com/in/718456?v=4
   url: https://github.com/apps/hyperlint-ai-deprecated
-- login: macroscopeapp
-  count: 54
-  avatarUrl: https://avatars.githubusercontent.com/in/900172?v=4
-  url: https://github.com/apps/macroscopeapp
 - login: alexmojaki
   count: 51
   avatarUrl: https://avatars.githubusercontent.com/u/3627481?u=9bb2e0cf1c5ef3d0609d2e639a135b7b4ca8b463&v=4
@@ -367,10 +379,6 @@ top_reviewers:
   count: 43
   avatarUrl: https://avatars.githubusercontent.com/u/159434?u=45706bfe14e7ff6afceb81b01f8316efa808ee65&v=4
   url: https://github.com/DouweM
-- login: veria-ai
-  count: 40
-  avatarUrl: https://avatars.githubusercontent.com/in/1723776?v=4
-  url: https://github.com/apps/veria-ai
 - login: Bobronium
   count: 27
   avatarUrl: https://avatars.githubusercontent.com/u/36469655?u=3e75730b174cd290198fb0597b417ea48da6586b&v=4
@@ -415,14 +423,14 @@ top_reviewers:
   count: 10
   avatarUrl: https://avatars.githubusercontent.com/u/52716203?u=21b53ce4115062b1e20cb513e64ca0000c2ef127&v=4
   url: https://github.com/yezz123
+- login: chrikrah
+  count: 9
+  avatarUrl: https://avatars.githubusercontent.com/u/48338417?u=06d493ea3612a933f3796cd62121804b6baa96f2&v=4
+  url: https://github.com/chrikrah
 - login: Zac-HD
   count: 8
   avatarUrl: https://avatars.githubusercontent.com/u/12229877?u=abc44dbce4bb3eca2def638bd0d4ab4cfef91b74&v=4
   url: https://github.com/Zac-HD
-- login: chrikrah
-  count: 8
-  avatarUrl: https://avatars.githubusercontent.com/u/48338417?u=06d493ea3612a933f3796cd62121804b6baa96f2&v=4
-  url: https://github.com/chrikrah
 - login: layday
   count: 7
   avatarUrl: https://avatars.githubusercontent.com/u/31134424?u=e8afd95a97b5556c467d1be27788950e67378ef1&v=4
