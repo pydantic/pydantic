@@ -5,6 +5,7 @@ from __future__ import annotations as _annotations
 __all__ = (
     'PydanticDeprecatedSince20',
     'PydanticDeprecatedSince211',
+    'PydanticDeprecatedSince30',
     'PydanticDeprecationWarning',
     'PydanticExperimentalWarning',
     'ArbitraryTypeWarning',
@@ -57,6 +58,13 @@ class PydanticDeprecatedSince211(PydanticDeprecationWarning):
 
     def __init__(self, message: str, *args: object) -> None:
         super().__init__(message, *args, since=(2, 11), expected_removal=(3, 0))
+
+
+class PydanticDeprecatedSince30(PydanticDeprecationWarning):
+    """A specific `PydanticDeprecationWarning` subclass defining functionality deprecated since Pydantic 3.0."""
+
+    def __init__(self, message: str, *args: object) -> None:
+        super().__init__(message, *args, since=(3, 0), expected_removal=(4, 0))
 
 
 class GenericBeforeBaseModelWarning(Warning):

@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from .validate_call_decorator import validate_call
     from .warnings import (
         PydanticDeprecatedSince20,
+        PydanticDeprecatedSince30,
         PydanticDeprecatedSince211,
         PydanticDeprecationWarning,
         PydanticExperimentalWarning,
@@ -205,6 +206,7 @@ __all__ = (
     # warnings
     'PydanticDeprecatedSince20',
     'PydanticDeprecatedSince211',
+    'PydanticDeprecatedSince30',
     'PydanticDeprecationWarning',
     'PydanticExperimentalWarning',
     # annotated handlers
@@ -363,6 +365,7 @@ _dynamic_imports: 'dict[str, tuple[str, str]]' = {
     # warnings
     'PydanticDeprecatedSince20': (__spec__.parent, '.warnings'),
     'PydanticDeprecatedSince211': (__spec__.parent, '.warnings'),
+    'PydanticDeprecatedSince30': (__spec__.parent, '.warnings'),
     'PydanticDeprecationWarning': (__spec__.parent, '.warnings'),
     'PydanticExperimentalWarning': (__spec__.parent, '.warnings'),
     # annotated handlers
