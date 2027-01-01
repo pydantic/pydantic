@@ -9,7 +9,7 @@ from datetime import timedelta
 from decimal import Decimal
 from enum import Enum
 from inspect import signature
-from typing import Annotated, Any, NamedTuple, get_type_hints
+from typing import Annotated, Any, NamedTuple, Self, get_type_hints
 
 import pytest
 from dirty_equals import HasRepr, IsPartialDict
@@ -19,12 +19,15 @@ from typing_extensions import TypeAliasType, TypedDict
 from pydantic import (
     BaseModel,
     Field,
+    ModelWrapValidatorHandler,
     PrivateAttr,
     PydanticSchemaGenerationError,
     ValidationError,
+    ValidationInfo,
     create_model,
     field_validator,
     model_serializer,
+    model_validator,
     validate_call,
     with_config,
 )
@@ -1033,3 +1036,74 @@ def test_config_applied_to_shared_definition_with_custom_serializer() -> None:
 
     assert TypeAdapter(Dataclass).dump_json(Dataclass(Child(), Child())) == b'{"a":90.0,"b":90.0}'
     assert Model(a=Child(), b=Child()).model_dump_json() == '{"a":90.0,"b":90.0}'
+
+
+def test_config_applied_to_custom_serializer_of_model_with_model_validator() -> None:
+    class Child(BaseModel):
+        @model_validator(mode='after')
+        def validate_model(self) -> Self:
+            return self
+
+        @model_serializer
+        def ser(self) -> timedelta:
+            return timedelta(seconds=90)
+
+    class Model(BaseModel, ser_json_timedelta='float'):
+        a: Child
+        b: Child
+
+    assert Model(a=Child(), b=Child()).model_dump_json() == '{"a":90.0,"b":90.0}'
+
+
+def test_model_validator_uses_config_of_its_model_in_recursive_models() -> None:
+    """https://github.com/pydantic/pydantic/issues/14755"""
+    configs: set[tuple[str, str]] = set()
+
+    class Base(BaseModel):
+        @model_validator(mode='after')
+        def validate_model(self, info: ValidationInfo) -> Self:
+            assert info.config is not None
+            configs.add((type(self).__name__, info.config['title']))
+            return self
+
+    class A(Base):
+        b: 'B | None' = None
+        c: 'C | None' = None
+
+    class B(Base):
+        a: 'A | None' = None
+        c: 'C | None' = None
+
+    class C(Base):
+        a: 'A | None' = None
+
+    A.model_validate({'b': {'c': {}}, 'c': {}})
+
+    # A model validator is part of its model, and as such doesn't use the configuration of the model referencing it:
+    assert configs == {('A', 'A'), ('B', 'B'), ('C', 'C')}
+
+
+def test_wrap_model_validator_uses_config_of_its_model_in_recursive_models() -> None:
+    errors: list[str] = []
+
+    class Child(BaseModel, hide_input_in_errors=True):
+        secret: int
+        parent: 'Parent | None' = None
+
+        @model_validator(mode='wrap')
+        @classmethod
+        def validate_model(cls, value: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+            try:
+                return handler(value)
+            except ValidationError as exc:
+                errors.append(str(exc))
+                raise
+
+    class Parent(BaseModel):
+        child: Child
+
+    with pytest.raises(ValidationError):
+        Parent.model_validate({'child': {'secret': 'invalid'}})
+
+    assert len(errors) == 1
+    assert 'input_value' not in errors[0]

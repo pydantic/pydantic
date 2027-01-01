@@ -54,12 +54,50 @@ pub fn effective_config<'py>(
     schema: &Bound<'py, PyDict>,
     parent_config: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Option<Bound<'py, PyDict>>> {
+    match config_owner(schema)? {
+        Some(owner) => owner.get_as(intern!(schema.py(), "config")),
+        None => Ok(parent_config.cloned()),
+    }
+}
+
+/// The model, dataclass or typed dict schema providing the config that a schema is built with,
+/// or `None` if the config of the parent is used.
+///
+/// This is the schema itself for a model-like schemas (Pydantic models, dataclasses and typed dicts). When model validators
+/// are used, the function validator schema wraps the core schema of the model-like class.
+///
+/// ```python
+/// {'type': 'function-after', 'ref': ..., 'schema': {'type': 'model', 'config': ...}}
+/// ```
+///
+/// During schema generation, the `ref` of the model-like schema is moved one level up, but `config` stays. So to figure out
+/// the correct config to apply, we need to recurse into the wrapped schemas.
+//
+// Note that this is far from ideal: having function validator schemas wrapping other schemas is a common source of pain,
+// and we have to do assumptions on inner schemas containing `ref` to not confuse with field validators (which use the same
+// core schema type). Ideally, model validators would be incorporated inside the model-like schemas.
+pub fn config_owner<'py>(schema: &Bound<'py, PyDict>) -> PyResult<Option<Bound<'py, PyDict>>> {
     let py = schema.py();
     let type_: Bound<'_, PyString> = schema.get_as_req(intern!(py, "type"))?;
-    if matches!(type_.to_str()?, "model" | "dataclass" | "typed-dict") {
-        schema.get_as(intern!(py, "config"))
-    } else {
-        Ok(parent_config.cloned())
+    match type_.to_str()? {
+        "model" | "dataclass" | "typed-dict" => Ok(Some(schema.clone())),
+        "function-before" | "function-after" | "function-wrap" if schema.contains(intern!(py, "ref"))? => {
+            let mut inner: Bound<'py, PyDict> = schema.get_as_req(intern!(py, "schema"))?;
+            loop {
+                if inner.contains(intern!(py, "ref"))? {
+                    return Ok(None);
+                }
+                let inner_type: Bound<'_, PyString> = inner.get_as_req(intern!(py, "type"))?;
+                match inner_type.to_str()? {
+                    "model" | "dataclass" => return Ok(Some(inner)),
+                    "function-before" | "function-after" | "function-wrap" => {
+                        inner = inner.get_as_req(intern!(py, "schema"))?;
+                    }
+                    _ => return Ok(None),
+                }
+            }
+        }
+        _ => Ok(None),
     }
 }
 
