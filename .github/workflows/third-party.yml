@@ -64,11 +64,12 @@ jobs:
           uv pip uninstall pydantic pydantic-core
           # TODO: stop installing `pydantic-settings` from `main` once a version that doesn't import
           # `deep_update()` from the Pydantic internals is released (and locked by FastAPI).
-          # TODO: stop installing FastMCP from the fork once https://github.com/PrefectHQ/fastmcp/pull/8183
-          # is merged and released (the locked version imports the removed `pydantic.json` module):
+          # TODO: stop installing FastMCP from `main` once a version including
+          # https://github.com/PrefectHQ/fastmcp/pull/8183 is released and locked by FastAPI
+          # (the locked version imports the removed `pydantic.json` module):
           uv pip install --no-config -e ./pydantic-latest -e ./pydantic-latest/pydantic-core \
             'pydantic-settings @ git+https://github.com/pydantic/pydantic-settings@main' \
-            'fastmcp-slim[client,server] @ git+https://github.com/Viicos/fastmcp@remove-pydantic-json-import#subdirectory=fastmcp_slim'
+            'fastmcp-slim[client,server] @ git+https://github.com/PrefectHQ/fastmcp@main#subdirectory=fastmcp_slim'
 
       - name: List installed dependencies
         run: uv pip list
@@ -954,9 +955,7 @@ jobs:
       - name: Checkout FastMCP
         uses: actions/checkout@v7.0.1
         with:
-          # TODO: switch back to `PrefectHQ/fastmcp` once https://github.com/PrefectHQ/fastmcp/pull/8183 is merged:
-          repository: Viicos/fastmcp
-          ref: remove-pydantic-json-import
+          repository: PrefectHQ/fastmcp
           persist-credentials: false
 
       - name: Checkout Pydantic
