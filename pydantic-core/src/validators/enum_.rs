@@ -47,6 +47,7 @@ impl BuildValidator for BuildEnumValidator {
         let class_repr = class_repr(schema, &class)?;
 
         let lookup = Box::new(LiteralLookup::new(py, expected.into_iter())?);
+        let use_enum_values = config.get_as(intern!(py, "use_enum_values"))?.unwrap_or(false);
 
         macro_rules! build {
             ($vv:ty, $name_prefix:literal) => {
@@ -56,6 +57,7 @@ impl BuildValidator for BuildEnumValidator {
                     lookup,
                     expected_repr,
                     strict: is_strict(schema, config)?,
+                    use_enum_values,
                     class_repr: class_repr.clone(),
                     name: format!("{}[{class_repr}]", $name_prefix),
                 }
@@ -89,12 +91,33 @@ pub struct EnumValidator<T: EnumValidateValue> {
     lookup: Box<LiteralLookup<Py<PyAny>>>,
     expected_repr: String,
     strict: bool,
+    use_enum_values: bool,
     class_repr: String,
     name: String,
 }
 
 impl<T: EnumValidateValue> Validator for EnumValidator<T> {
     fn validate<'py>(
+        &self,
+        py: Python<'py>,
+        input: &(impl Input<'py> + ?Sized),
+        state: &mut ValidationState<'_, 'py>,
+    ) -> ValResult<Py<PyAny>> {
+        let member = self.validate_member(py, input, state)?;
+        if self.use_enum_values {
+            Ok(member.bind(py).getattr(intern!(py, "value"))?.unbind())
+        } else {
+            Ok(member)
+        }
+    }
+
+    fn get_name(&self) -> &str {
+        &self.name
+    }
+}
+
+impl<T: EnumValidateValue> EnumValidator<T> {
+    fn validate_member<'py>(
         &self,
         py: Python<'py>,
         input: &(impl Input<'py> + ?Sized),
@@ -155,10 +178,6 @@ impl<T: EnumValidateValue> Validator for EnumValidator<T> {
             }
             Err(err) => Err(err.into()),
         }
-    }
-
-    fn get_name(&self) -> &str {
-        &self.name
     }
 }
 

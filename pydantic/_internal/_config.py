@@ -29,6 +29,7 @@ _config_dict_to_core_config_key: dict[str, str] = {
     'str_to_lower': 'str_to_lower',
     'str_to_upper': 'str_to_upper',
     'strict': 'strict',
+    'use_enum_values': 'use_enum_values',
     'ser_json_timedelta': 'ser_json_timedelta',
     'ser_json_temporal': 'ser_json_temporal',
     'val_temporal_unit': 'val_temporal_unit',

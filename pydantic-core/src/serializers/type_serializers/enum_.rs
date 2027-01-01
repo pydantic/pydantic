@@ -12,6 +12,7 @@ use crate::serializers::errors::py_err_se_err;
 use crate::serializers::infer::{infer_json_key, infer_serialize, infer_to_python};
 use crate::tools::SchemaDict;
 
+use super::any::AnySerializer;
 use super::float::FloatSerializer;
 use super::simple::IntSerializer;
 use super::string::StrSerializer;
@@ -42,6 +43,11 @@ impl BuildSerializer for EnumSerializer {
             Some(_) => return py_schema_err!("`sub_type` must be one of: 'int', 'str', 'float' or None"),
             None => None,
         };
+        let use_enum_values = config.get_as(intern!(schema.py(), "use_enum_values"))?.unwrap_or(false);
+        if use_enum_values {
+            // The validated data is the value of the member:
+            return Ok(serializer.unwrap_or_else(|| AnySerializer::get().clone()));
+        }
         Ok(CombinedSerializer::Enum(Self {
             class: schema.get_as_req(intern!(schema.py(), "cls"))?,
             serializer,

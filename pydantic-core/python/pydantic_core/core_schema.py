@@ -75,6 +75,8 @@ class CoreConfig(TypedDict, total=False):
         serialize_by_alias: Whether to serialize by alias. Default is `False`, expected to change to `True` in V3.
         polymorphic_serialization: Whether to enable polymorphic serialization for models and dataclasses. Default is `False`.
         url_preserve_empty_path: Whether to preserve empty URL paths when validating values for a URL type. Defaults to `False`.
+        use_enum_values: Whether to use the value of enum members as the validated data, instead of the members.
+            This also applies to enum members in literals. Default is `False`.
     """
 
     title: str
@@ -117,6 +119,7 @@ class CoreConfig(TypedDict, total=False):
     serialize_by_alias: bool  # default: False
     polymorphic_serialization: bool  # default: False
     url_preserve_empty_path: bool  # default: False
+    use_enum_values: bool  # default: False
 
 
 IncExCall: TypeAlias = 'set[int | str] | dict[int | str, IncExCall] | None'
