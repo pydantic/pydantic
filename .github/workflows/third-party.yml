@@ -43,7 +43,9 @@ jobs:
       - name: Checkout FastAPI
         uses: actions/checkout@v7.0.1
         with:
-          repository: fastapi/fastapi
+          # TODO: switch back to `fastapi/fastapi` once https://github.com/fastapi/fastapi/pull/17085 is merged:
+          repository: Viicos/fastapi
+          ref: pydantic-internals
           persist-credentials: false
 
       - name: Checkout Pydantic
@@ -60,13 +62,30 @@ jobs:
         run: |
           uv sync --locked --no-dev --group tests --extra all
           uv pip uninstall pydantic pydantic-core
-          uv pip install --no-config -e ./pydantic-latest -e ./pydantic-latest/pydantic-core
+          # TODO: stop installing `pydantic-settings` from `main` once a version that doesn't import
+          # `deep_update()` from the Pydantic internals is released (and locked by FastAPI).
+          # TODO: stop installing FastMCP from `main` once a version including
+          # https://github.com/PrefectHQ/fastmcp/pull/8183 is released and locked by FastAPI
+          # (the locked version imports the removed `pydantic.json` module):
+          uv pip install --no-config -e ./pydantic-latest -e ./pydantic-latest/pydantic-core \
+            'pydantic-settings @ git+https://github.com/pydantic/pydantic-settings@main' \
+            'fastmcp-slim[client,server] @ git+https://github.com/PrefectHQ/fastmcp@main#subdirectory=fastmcp_slim'
 
       - name: List installed dependencies
         run: uv pip list
 
       - name: Run FastAPI tests
-        run: PYTHONPATH=./docs_src uv run --no-project --no-sync pytest tests
+        # Deselected tests:
+        # - The OpenAPI tests are hardcoding the JSON Schema of discriminated unions, where the discriminator
+        #   is now marked as `required` (https://github.com/pydantic/pydantic/pull/14576).
+        # - TODO: `test_get_stock[app2-/assistant-asyncio]` fails with FastMCP (installed from `main`) calling
+        #   a `**kwargs`-only wrapper with positional arguments. To be investigated.
+        run: |
+          PYTHONPATH=./docs_src uv run --no-project --no-sync pytest tests \
+            --deselect tests/test_forms_optional_unions.py::test_openapi \
+            --deselect tests/test_union_body_discriminator.py::test_discriminator_pydantic_v2 \
+            --deselect tests/test_union_form_normalization.py::test_openapi_schema \
+            --deselect 'tests/test_tutorial/test_mcp/test_tutorial.py::test_get_stock[app2-/assistant-asyncio]'
 
   test-sqlmodel:
     name: Test SQLModel (main branch) on Python ${{ matrix.python-version }}
@@ -112,13 +131,26 @@ jobs:
     name: Test Beanie (main branch) on Python ${{ matrix.python-version }}
     if: contains(github.event.pull_request.labels.*.name, 'third-party-tests')
 
-    # MongoDB 8 fails to start on ubuntu-24.04+ runners (https://github.com/supercharge/mongodb-github-action/issues/81):
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         # Testing on a single version to avoid reaching Docker API limits:
         python-version: ['3.13']
+    # Backends for the distributed cache tests:
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6380:6379
+      memcached:
+        image: memcached:1.6-alpine
+        ports:
+          - 11211:11211
     steps:
       - name: Checkout Beanie
         uses: actions/checkout@v7.0.1
@@ -136,15 +168,30 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      # Same as upstream: the MongoDB action can't pass the `enableTestCommands` server
+      # parameter (required by some tests), so the server is manually started as a replica set.
       - name: Start MongoDB
-        uses: supercharge/mongodb-github-action@1.12.1
-        with:
-          mongodb-version: '8.0'
-          mongodb-replica-set: test-rs
+        run: |
+          docker run -d --name mongo --network host \
+            --ulimit nofile=65536:65536 \
+            mongo:8.0 \
+            --replSet test-rs --bind_ip 127.0.0.1 \
+            --setParameter enableTestCommands=1
+          for i in $(seq 1 30); do
+            docker exec mongo mongosh --quiet --eval 'db.adminCommand({ping: 1})' && break
+            sleep 2
+          done
+          docker exec mongo mongosh --quiet --eval \
+            'rs.initiate({_id: "test-rs", members: [{_id: 0, host: "localhost:27017"}]})'
+          for i in $(seq 1 30); do
+            docker exec mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true && break
+            sleep 2
+          done
 
       - name: Install Beanie dependencies
         run: |
-          pip install .[test,ci]
+          pip install ./rust
+          pip install ".[test,encryption]"
           pip uninstall --yes pydantic pydantic-core
           pip install -e ./pydantic-latest -e ./pydantic-latest/pydantic-core
 
@@ -152,7 +199,16 @@ jobs:
         run: pip list
 
       - name: Run Beanie tests
-        run: pytest -v tests/
+        # Unlike upstream, jsdom isn't installed (the tests of the JS scripts are skipped without it):
+        run: pytest -v -n auto --dist=loadfile --gc-mode=test
+        env:
+          MONGODB_DSN: mongodb://localhost:27017/?directConnection=true
+          PYTHON_JIT: 1
+          REDIS_URL: redis://localhost:6379
+          VALKEY_URL: redis://localhost:6380
+          MEMCACHED_HOST: localhost
+          MEMCACHED_PORT: 11211
+          BEANIE_REQUIRE_CACHE_BACKENDS: 1
 
   test-openapi-python-client:
     name: Test openapi-python-client (main branch) on Python ${{ matrix.python-version }}
@@ -302,6 +358,10 @@ jobs:
     env:
       POLAR_ENV: testing
       POLAR_EMAIL_RENDERER_BINARY_PATH: ${{ github.workspace }}/server/emails/bin/react-email-pkg
+      POLAR_TEST_DATABASE_TEMPLATE: polar_test
+      POLAR_TEST_SKIP_DB_DROP: 'true'
+      POLAR_TEST_XDIST: 'true'
+      POLAR_TEST_TINYBIRD_REQUIRED: 'false'
 
     runs-on: ubuntu-latest
     strategy:
@@ -310,7 +370,7 @@ jobs:
         python-version: ['3.14']
     services:
       postgres:
-        image: postgres:15.1-bullseye
+        image: postgres:18.6-bookworm
         env:
           POSTGRES_USER: polar
           POSTGRES_PASSWORD: polar
@@ -318,35 +378,12 @@ jobs:
           POSTGRES_PORT: 5432
         options: >-
           --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+          --health-interval 1s
+          --health-timeout 2s
+          --health-retries 30
+          --tmpfs /var/lib/postgresql/18/docker:rw,size=2g
         ports:
           - 5432:5432
-
-      redis:
-        image: redis:7.4-alpine
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 6379:6379
-
-      minio:
-        image: bitnamilegacy/minio:2024.5.28
-        ports:
-          - 9000:9000
-          - 9001:9001
-        env:
-          MINIO_ROOT_USER: polar
-          MINIO_ROOT_PASSWORD: polarpolar
-        options: >-
-          --health-cmd "curl -I http://127.0.0.1:9000/minio/health/live"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
 
     steps:
       - name: Checkout polar
@@ -354,19 +391,6 @@ jobs:
         with:
           repository: polarsource/polar
           persist-credentials: false
-
-      - name: 💿 MinIO Setup
-        working-directory: ./server/.minio
-        env:
-          MINIO_HOST: 127.0.0.1
-          MINIO_ROOT_USER: polar
-          MINIO_ROOT_PASSWORD: polarpolar
-          ACCESS_KEY: polar-development
-          SECRET_ACCESS_KEY: polar123456789
-          BUCKET_NAME: polar-s3
-          BUCKET_TESTING_NAME: testing-polar-s3
-          POLICY_FILE: policy.json
-        run: bash github.sh
 
       - uses: pnpm/action-setup@v6.1.1
         with:
@@ -397,20 +421,34 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Install CJK fonts
+        run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+
       - name: 🔧 uv install
         working-directory: ./server
         run: |
-          uv sync --no-progress --dev
+          uv sync --no-progress --dev --frozen
           uv pip uninstall pydantic
-          uv pip install --no-config -e ./../pydantic-latest
+          # TODO: stop installing `pydantic-settings` from `main` once a version that doesn't import
+          # `deep_update()` from the Pydantic internals is released (and locked by Polar):
+          uv pip install --no-config -e ./../pydantic-latest \
+            'pydantic-settings @ git+https://github.com/pydantic/pydantic-settings@main'
 
       - name: List installed dependencies
         working-directory: ./server
         run: uv pip list
 
-      - name: ⚗️ alembic migrate
-        working-directory: ./server
-        run: uv run --no-sync task db_migrate
+      - name: ⚗️ Prepare Postgres database
+        run: |
+          PG_CONTAINER=$(docker ps -q --filter ancestor=postgres:18.6-bookworm | head -n 1)
+          if [ -n "$PG_CONTAINER" ]; then
+            docker exec "$PG_CONTAINER" psql -U polar -d postgres -v ON_ERROR_STOP=1 -q \
+              -c "ALTER SYSTEM SET synchronous_commit = off" \
+              -c "ALTER SYSTEM SET autovacuum = off" \
+              -c "ALTER SYSTEM SET work_mem = '16MB'" \
+              -c "SELECT pg_reload_conf()"
+          fi
+          (cd server && uv run --no-sync task db_migrate)
 
       - name: ⚗️ alembic check
         working-directory: ./server
@@ -418,7 +456,14 @@ jobs:
 
       - name: 🐍 Run polar tests (pytest)
         working-directory: ./server
-        run: uv run --no-sync pytest -n auto --no-cov tests/
+        # Polar's CI splits the test files in 32 shards, run across 4 jobs. Instead, use the invocation from the `test`
+        # recipe of their justfile (using pytest-xdist). Same as upstream, the Tinybird tests are run separately (and
+        # require a running Tinybird instance, so we skip them):
+        run: |
+          uv run --no-sync pytest -n auto --dist=loadgroup \
+            -p no:sugar -p no:cov -p no:codspeed -p no:locust -p no:split \
+            -m "not tinybird and not benchmark" \
+            tests services
 
   test-bentoml:
     name: Test BentoML (main branch) on Python ${{ matrix.python-version }}
@@ -433,7 +478,9 @@ jobs:
       - name: Checkout BentoML
         uses: actions/checkout@v7.0.1
         with:
-          repository: bentoml/BentoML
+          # TODO: switch back to `bentoml/BentoML` once https://github.com/bentoml/BentoML/pull/5917 is merged:
+          repository: Viicos/BentoML
+          ref: fix-json-encoder-pydantic-v2
           persist-credentials: false
 
       - name: Checkout Pydantic
@@ -454,7 +501,10 @@ jobs:
           pdm sync -G grpc,io,testing --quiet
           pdm run python -m ensurepip
           pdm run python -m pip uninstall --yes pydantic pydantic-core
-          pdm run python -m pip install -e ./pydantic-latest -e ./pydantic-latest/pydantic-core
+          # TODO: the locked FastAPI version relies on removed Pydantic internals. Switch to a released
+          # version once https://github.com/fastapi/fastapi/pull/17085 is merged:
+          pdm run python -m pip install -e ./pydantic-latest -e ./pydantic-latest/pydantic-core \
+            'fastapi @ git+https://github.com/Viicos/fastapi@pydantic-internals'
 
       - name: List installed dependencies
         run: pdm list
@@ -498,7 +548,10 @@ jobs:
         run: |
           uv sync --no-progress --all-extras --dev --prerelease=if-necessary-or-explicit
           uv pip uninstall pydantic
-          uv pip install --no-config -e ../pydantic-latest
+          # TODO: stop installing `pydantic-settings` from `main` once a version that doesn't import
+          # `deep_update()` from the Pydantic internals is released (and locked by Semantic Kernel):
+          uv pip install --no-config -e ../pydantic-latest \
+            'pydantic-settings @ git+https://github.com/pydantic/pydantic-settings@main'
 
       - name: List installed dependencies
         working-directory: ./python
@@ -602,7 +655,10 @@ jobs:
         run: |
           uv sync --no-progress --directory api --dev
           uv pip --directory api uninstall pydantic pydantic-core
-          uv pip --directory api install -e ../pydantic-latest -e ../pydantic-latest/pydantic-core
+          # TODO: stop installing `pydantic-settings` from `main` once a version that doesn't import
+          # `deep_update()` from the Pydantic internals is released (and locked by Dify):
+          uv pip --directory api install -e ../pydantic-latest -e ../pydantic-latest/pydantic-core \
+            'pydantic-settings @ git+https://github.com/pydantic/pydantic-settings@main'
 
       - name: List installed dependencies
         run: uv pip --directory api list
@@ -763,7 +819,9 @@ jobs:
       - name: Checkout Django Ninja
         uses: actions/checkout@v7.0.1
         with:
-          repository: vitalik/django-ninja
+          # TODO: switch back to `vitalik/django-ninja` once https://github.com/vitalik/django-ninja/pull/1912 is merged:
+          repository: Viicos/django-ninja
+          ref: pydantic-internals
           persist-credentials: false
 
       - name: Checkout Pydantic
@@ -826,7 +884,17 @@ jobs:
         run: uv pip list
 
       - name: Run FastDepends tests
-        run: uv run --no-sync pytest tests/
+        # Deselected tests are hardcoding behaviors that were fixed in Pydantic:
+        # - The `TypedDict` configuration is no longer ignored during serialization (https://github.com/pydantic/pydantic/pull/14742).
+        # - `minLength`/`maxLength` of `bytes` JSON Schemas take the bytes encoding into account (https://github.com/pydantic/pydantic/pull/14621).
+        run: |
+          uv run --no-sync pytest tests/ \
+            --deselect 'tests/serializers/pydantic/test_response_encoding.py::test_structure_config_precedence_matches_typeadapter[hex-True-typed_dict]' \
+            --deselect 'tests/serializers/pydantic/test_response_encoding.py::test_structure_config_precedence_matches_typeadapter[hex-False-typed_dict]' \
+            --deselect 'tests/serializers/pydantic/test_response_encoding.py::test_structure_config_precedence_matches_typeadapter[base64-False-typed_dict]' \
+            --deselect 'tests/serializers/pydantic/test_schema.py::test_plain_structure_follows_typeadapter_config[typed_dict]' \
+            --deselect tests/serializers/pydantic/test_schema.py::test_root_bytes_json_response_preserves_constraints \
+            --deselect tests/serializers/pydantic/test_schema.py::test_bytes_response_preserves_constraints
 
   test-mcp-python-sdk:
     name: Test MCP Python SDK (main branch) on Python ${{ matrix.python-version }}
@@ -905,7 +973,10 @@ jobs:
         run: |
           uv sync --no-progress
           uv pip uninstall pydantic
-          uv pip install --no-config -e ./pydantic-latest
+          # TODO: stop installing `pydantic-settings` from `main` once a version that doesn't import
+          # `deep_update()` from the Pydantic internals is released (and locked by FastMCP):
+          uv pip install --no-config -e ./pydantic-latest \
+            'pydantic-settings @ git+https://github.com/pydantic/pydantic-settings@main'
 
       - name: List installed dependencies
         run: uv pip list
@@ -922,3 +993,49 @@ jobs:
             --durations=50 \
             -m "not integration and not client_process and not subprocess_heavy and not conformance" \
             tests/
+
+  test-typer:
+    name: Test Typer (main branch) on Python ${{ matrix.python-version }}
+    if: contains(github.event.pull_request.labels.*.name, 'third-party-tests')
+
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13', '3.14']
+    steps:
+      - name: Checkout Typer
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: fastapi/typer
+          persist-credentials: false
+
+      - name: Checkout Pydantic
+        uses: actions/checkout@v7.0.1
+        with:
+          path: pydantic-latest
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install Typer dependencies
+        run: |
+          uv sync --locked --no-dev --group tests
+          uv pip uninstall pydantic pydantic-core
+          uv pip install --no-config -e ./pydantic-latest -e ./pydantic-latest/pydantic-core
+
+      - name: List installed dependencies
+        run: uv pip list
+
+      - run: mkdir coverage
+
+      - name: Run Typer tests
+        # - The workflow-level FORCE_COLOR makes Rich emit ANSI codes in the output of the tested scripts.
+        # - Typer and Pydantic are both installed in editable mode and have a `tests` package. Some tests are
+        #   spawning subprocesses that import `tests.utils`, so make sure the Typer one takes precedence.
+        # - Explicitly passing the `tests` directory, so that the Pydantic tests aren't collected.
+        run: |
+          unset FORCE_COLOR
+          PYTHONPATH="$(pwd):$PYTHONPATH" uv run --no-sync bash scripts/test.sh tests
