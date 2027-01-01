@@ -154,7 +154,7 @@ jobs:
 
       - name: Install uv
         if: steps.cherry-pick.outputs.has_conflicts == 'true'
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
           python-version: '3.15'
@@ -325,7 +325,7 @@ jobs:
       - name: Generate app token
         id: app-token
         if: steps.check.outputs.skip != 'true'
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ vars.BACKPORT_APP_CLIENT_ID }}
           private-key: ${{ secrets.BACKPORT_APP_PRIVATE_KEY }}
