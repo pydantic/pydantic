@@ -2640,3 +2640,57 @@ def test_discriminator_with_default_required_in_json_schema() -> None:
         'required': ['pet_type'],
     }
     assert 'required' not in ta.json_schema(mode='serialization')
+
+
+def test_discriminator_nullable_and_definition_ref() -> None:
+    """https://github.com/pydantic/pydantic/issues/14563"""
+
+    class A(BaseModel):
+        kind: Literal['a'] | None
+
+    class B(BaseModel):
+        kind: Literal['b']
+
+    ta_nullable = TypeAdapter(Annotated[A | B, Field(discriminator='kind')])
+    assert isinstance(ta_nullable.validate_python({'kind': None}), A)
+    assert isinstance(ta_nullable.validate_python({'kind': 'a'}), A)
+    assert isinstance(ta_nullable.validate_python({'kind': 'b'}), B)
+
+    TagA = TypeAliasType('TagA', Literal['a'])
+
+    class C(BaseModel):
+        kind: TagA
+        other: TagA
+
+    class D(BaseModel):
+        kind: Literal['d']
+
+    ta_alias = TypeAdapter(Annotated[C | D, Field(discriminator='kind')])
+    assert isinstance(ta_alias.validate_python({'kind': 'a', 'other': 'a'}), C)
+    assert isinstance(ta_alias.validate_python({'kind': 'd'}), D)
+
+    TagT = TypeAliasType('TagT', Literal['t'])
+
+    class TD1(TypedDict):
+        kind: TagT
+
+    class TD2(TypedDict):
+        kind: Literal['u']
+
+    ta_td = TypeAdapter(Annotated[TD1 | TD2, Field(discriminator='kind')])
+    assert ta_td.validate_python({'kind': 't'}) == {'kind': 't'}
+    assert ta_td.validate_python({'kind': 'u'}) == {'kind': 'u'}
+
+    class TagRoot(RootModel[Literal['r']]):
+        pass
+
+    class R1(BaseModel):
+        kind: TagRoot
+        other: TagRoot
+
+    class R2(BaseModel):
+        kind: Literal['s']
+
+    ta_root = TypeAdapter(Annotated[R1 | R2, Field(discriminator='kind')])
+    assert isinstance(ta_root.validate_python({'kind': 'r', 'other': 'r'}), R1)
+    assert isinstance(ta_root.validate_python({'kind': 's'}), R2)
