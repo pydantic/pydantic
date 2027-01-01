@@ -4,10 +4,12 @@ from __future__ import annotations as _annotations
 
 import dataclasses
 import warnings
+from collections import deque
 from collections.abc import Callable, Mapping
+from copy import copy
 from inspect import Parameter, ismethoddescriptor
 from re import Pattern
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from pydantic_core import PydanticUndefined
 from typing_extensions import TypeForm, TypeIs, get_args, get_origin  # noqa: UP035 (for `get_args` and `get_origin`)
@@ -609,6 +611,46 @@ def _recreate_field_info(
     return new_field
 
 
+def _collect_base_typevars_maps(
+    cls: type[Any],
+    typevars_map: Mapping[Any, Any] | None = None,
+) -> dict[type[Any], dict[Any, Any]]:
+    """Build a mapping from each class in `cls`'s hierarchy to its resolved typevar map.
+
+    Composes type arguments through `__orig_bases__` so that each base class gets the
+    type-variable bindings in its own parameter namespace, even when subclasses rename
+    or reuse the same `TypeVar` in a different role (e.g. `class Child(Base[list[T]], Generic[T])`).
+    """
+    base_maps: dict[type[Any], dict[Any, Any]] = {cls: dict(typevars_map) if typevars_map else {}}
+    queue: deque[type[Any]] = deque([cls])
+
+    while queue:
+        cur = queue.popleft()
+        cur_map = base_maps[cur]
+        orig_bases = cur.__dict__.get('__orig_bases__', cur.__bases__)
+        for orig_base in orig_bases:
+            origin = _generics.get_origin(orig_base)
+            if origin is None:
+                if isinstance(orig_base, type) and orig_base is not object and orig_base not in base_maps:
+                    base_maps[orig_base] = cur_map
+                    queue.append(orig_base)
+                continue
+
+            if origin is Generic or origin in base_maps:
+                continue
+
+            sub_map = _generics.get_standard_typevars_map(orig_base)
+            if sub_map:
+                if cur_map:
+                    sub_map = {k: _generics.replace_types(v, cur_map) for k, v in sub_map.items()}
+                base_maps[origin] = sub_map
+            else:
+                base_maps[origin] = {}
+            queue.append(origin)
+
+    return base_maps
+
+
 def collect_dataclass_fields(
     cls: type[StandardDataclass],
     *,
@@ -633,6 +675,7 @@ def collect_dataclass_fields(
     fields: dict[str, FieldInfo] = {}
     ns_resolver = ns_resolver or NsResolver()
     dataclass_fields = cls.__dataclass_fields__
+    base_typevars_maps = _collect_base_typevars_maps(cls, typevars_map)
 
     # The logic here is similar to `_typing_extra.get_cls_type_hints`,
     # although we do it manually as stdlib dataclasses already have annotations
@@ -641,6 +684,7 @@ def collect_dataclass_fields(
         if not dataclasses.is_dataclass(base):
             continue
 
+        base_typevars_map = base_typevars_maps.get(base)
         with ns_resolver.push(base):
             base_anns = _typing_extra.safe_get_annotations(base)
             for ann_name, dataclass_field in dataclass_fields.items():
@@ -687,6 +731,9 @@ def collect_dataclass_fields(
                 if not evaluated:
                     field_info._complete = False
                     field_info._original_annotation = ann_type
+                elif base_typevars_map:
+                    # Apply the typevars map scoped to the base class that declared this field.
+                    field_info.apply_typevars_map(base_typevars_map)
 
                 fields[ann_name] = field_info
                 update_field_from_config(config_wrapper, ann_name, field_info)
@@ -696,13 +743,6 @@ def collect_dataclass_fields(
                 ):
                     # We need this to fix the default when the "default" from __dataclass_fields__ is a pydantic.FieldInfo
                     setattr(cls, ann_name, field_info.default)
-
-    if typevars_map:
-        for field in fields.values():
-            # We don't pass any ns, as `field.annotation`
-            # was already evaluated. TODO: is this method relevant?
-            # Can't we juste use `_generics.replace_types`?
-            field.apply_typevars_map(typevars_map)
 
     if config_wrapper.use_attribute_docstrings:
         _update_fields_from_docstrings(
@@ -736,18 +776,35 @@ def rebuild_dataclass_fields(
     """
     FieldInfo_ = import_cached_field_info()
 
+    base_typevars_maps = _collect_base_typevars_maps(cls, typevars_map)
+    field_declaring_bases: dict[str, type[Any]] = {}
+    for base in cls.__mro__:
+        if not dataclasses.is_dataclass(base):
+            continue
+        for ann_name in _typing_extra.safe_get_annotations(base):
+            field_declaring_bases.setdefault(ann_name, base)
+
     rebuilt_fields: dict[str, FieldInfo] = {}
     with ns_resolver.push(cls):
         for f_name, field_info in cls.__pydantic_fields__.items():
             if field_info._complete:
-                rebuilt_fields[f_name] = field_info
+                if typevars_map:
+                    new_field = copy(field_info)
+                    new_field.apply_typevars_map(typevars_map, *ns_resolver.types_namespace)
+                    rebuilt_fields[f_name] = new_field
+                else:
+                    rebuilt_fields[f_name] = field_info
             else:
                 existing_desc = field_info.description
+                declaring_base = field_declaring_bases.get(f_name)
+                field_typevars_map = (
+                    base_typevars_maps.get(declaring_base, typevars_map) if declaring_base is not None else typevars_map
+                )
                 ann = _typing_extra.eval_type(
                     field_info._original_annotation,
                     *ns_resolver.types_namespace,
                 )
-                ann = _generics.replace_types(ann, typevars_map)
+                ann = _generics.replace_types(ann, field_typevars_map)
                 new_field = FieldInfo_.from_annotated_attribute(
                     ann,
                     field_info._original_assignment,

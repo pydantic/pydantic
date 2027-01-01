@@ -2351,6 +2351,148 @@ def test_multiple_parametrized_generic_dataclasses():
     ]
 
 
+@pytest.mark.parametrize('dataclass_decorator', **dataclass_decorators())
+def test_generic_dataclass_subclass_typevar_propagation(dataclass_decorator):
+    """https://github.com/pydantic/pydantic/issues/11363"""
+    T = TypeVar('T')
+    U = TypeVar('U')
+
+    @dataclass_decorator
+    class A(Generic[T]):
+        a: T
+
+    @dataclass_decorator
+    class B(A[U]):
+        b: U
+
+    ta = pydantic.TypeAdapter(B[int])
+    res = ta.validate_python({'a': '1', 'b': '42'})
+    assert res.a == 1
+    assert res.b == 42
+
+    with pytest.raises(ValidationError) as exc_info:
+        ta.validate_python({'a': ['not', 'an', 'int'], 'b': '42'})
+    assert exc_info.value.errors(include_url=False) == [
+        {
+            'input': ['not', 'an', 'int'],
+            'loc': ('a',),
+            'msg': 'Input should be a valid integer',
+            'type': 'int_type',
+        }
+    ]
+
+
+@pytest.mark.parametrize('dataclass_decorator', **dataclass_decorators())
+def test_generic_dataclass_subclass_reused_typevar_different_roles(dataclass_decorator):
+    T = TypeVar('T')
+
+    @dataclass_decorator
+    class Base(Generic[T]):
+        base_field: T
+
+    @dataclass_decorator
+    class Child(Base[list[T]], Generic[T]):
+        child_field: T
+
+    ta = pydantic.TypeAdapter(Child[int])
+    res = ta.validate_python({'base_field': ['1', '2'], 'child_field': '3'})
+    assert res.base_field == [1, 2]
+    assert res.child_field == 3
+
+    with pytest.raises(ValidationError) as exc_info:
+        ta.validate_python({'base_field': 'not_a_list', 'child_field': '3'})
+    assert exc_info.value.errors(include_url=False)[0]['loc'] == ('base_field',)
+
+    with pytest.raises(ValidationError) as exc_info:
+        ta.validate_python({'base_field': [1], 'child_field': 'not_an_int'})
+    assert exc_info.value.errors(include_url=False)[0]['loc'] == ('child_field',)
+
+
+@pytest.mark.parametrize('dataclass_decorator', **dataclass_decorators())
+def test_generic_dataclass_subclass_concrete_and_multilevel(dataclass_decorator):
+    T = TypeVar('T')
+    U = TypeVar('U')
+    V = TypeVar('V')
+
+    @dataclass_decorator
+    class A(Generic[T]):
+        a: T
+
+    @dataclass_decorator
+    class ConcreteB(A[int]):
+        b: str
+
+    @dataclass_decorator
+    class PlainC(ConcreteB):
+        c: float
+
+    ta_c = pydantic.TypeAdapter(PlainC)
+    res_c = ta_c.validate_python({'a': '5', 'b': 'hi', 'c': '1.5'})
+    assert (res_c.a, res_c.b, res_c.c) == (5, 'hi', 1.5)
+    with pytest.raises(ValidationError):
+        ta_c.validate_python({'a': 'not_an_int', 'b': 'hi', 'c': '1.5'})
+
+    @dataclass_decorator
+    class Mid(A[dict[str, U]]):
+        m: U
+
+    @dataclass_decorator
+    class Leaf(Mid[list[V]]):
+        v: V
+
+    ta_leaf = pydantic.TypeAdapter(Leaf[int])
+    res_leaf = ta_leaf.validate_python({'a': {'k': ['1', '2']}, 'm': ['3'], 'v': '4'})
+    assert res_leaf.a == {'k': [1, 2]}
+    assert res_leaf.m == [3]
+    assert res_leaf.v == 4
+    with pytest.raises(ValidationError):
+        ta_leaf.validate_python({'a': {'k': ['not_an_int']}, 'm': [3], 'v': 4})
+
+
+@pytest.mark.parametrize('dataclass_decorator', **dataclass_decorators())
+def test_generic_dataclass_subclass_field_override(dataclass_decorator):
+    T = TypeVar('T')
+
+    @dataclass_decorator
+    class Base(Generic[T]):
+        x: T
+
+    @dataclass_decorator
+    class Child(Base[str]):
+        x: int
+
+    ta = pydantic.TypeAdapter(Child)
+    assert ta.validate_python({'x': '7'}).x == 7
+    with pytest.raises(ValidationError):
+        ta.validate_python({'x': 'not_an_int'})
+
+
+def test_generic_dataclass_subclass_deferred_annotation_rebuild():
+    T = TypeVar('T')
+    U = TypeVar('U')
+
+    @pydantic.dataclasses.dataclass
+    class Base(Generic[T]):
+        a: 'Box[T]'
+
+    @pydantic.dataclasses.dataclass
+    class Child(Base[U]):
+        b: U
+
+    @pydantic.dataclasses.dataclass
+    class Box(Generic[T]):
+        val: T
+
+    ta = pydantic.TypeAdapter(Child[int])
+    res = ta.validate_python({'a': {'val': '10'}, 'b': '20'})
+    assert res.a == Box(val=10)
+    assert res.b == 20
+
+    with pytest.raises(ValidationError) as exc_info:
+        ta.validate_python({'a': {'val': 'bad'}, 'b': '20'})
+    assert exc_info.value.errors(include_url=False)[0]['loc'] == ('a', 'val')
+
+
 @pytest.mark.parametrize('dataclass_decorator', **dataclass_decorators(include_identity=True))
 def test_pydantic_dataclass_preserves_metadata(dataclass_decorator: Callable[[Any], Any]) -> None:
     @dataclass_decorator
