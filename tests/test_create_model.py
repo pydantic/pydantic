@@ -8,6 +8,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
+    PydanticDeprecatedSince30,
     PydanticUserError,
     ValidationError,
     computed_field,
@@ -441,9 +442,29 @@ def test_create_model_namespace() -> None:
         Model(a=-1)
 
 
-def test_create_model_validators_argument_removed() -> None:
-    with pytest.raises(TypeError, match="use '__namespace__' instead"):
-        create_model('Model', a=int, __validators__={'value': lambda self: 1})
+def test_create_model_validators_argument_deprecated() -> None:
+    def check_a(cls, v: int) -> int:
+        assert v > 0
+        return v
+
+    with pytest.warns(PydanticDeprecatedSince30, match='use `__namespace__` instead'):
+        Model = create_model('Model', a=int, __validators__={'check_a': field_validator('a')(check_a)})
+
+    assert Model(a=1).a == 1
+    with pytest.raises(ValidationError):
+        Model(a=-1)
+
+
+def test_create_model_namespace_precedence_over_validators() -> None:
+    with pytest.warns(PydanticDeprecatedSince30):
+        Model = create_model(
+            'Model',
+            a=int,
+            __validators__={'value': lambda self: 'from_validators'},
+            __namespace__={'value': lambda self: 'from_namespace'},
+        )
+
+    assert Model(a=1).value() == 'from_namespace'
 
 
 def test_create_model_namespace_field_name_clash() -> None:

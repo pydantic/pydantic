@@ -28,7 +28,7 @@ from typing import (
 from pydantic_core import PydanticUndefined, ValidationError
 from typing_extensions import Sentinel, TypeForm
 
-from . import PydanticDeprecatedSince211
+from . import PydanticDeprecatedSince30, PydanticDeprecatedSince211
 from ._internal import (
     _config,
     _decorators,
@@ -1349,6 +1349,7 @@ def create_model(
     __doc__: str | None = None,
     __base__: None = None,
     __module__: str = __name__,
+    __validators__: dict[str, Callable[..., Any]] | None = None,
     __namespace__: dict[str, Any] | None = None,
     __cls_kwargs__: dict[str, Any] | None = None,
     __qualname__: str | None = None,
@@ -1365,6 +1366,7 @@ def create_model(
     __doc__: str | None = None,
     __base__: type[ModelT] | tuple[type[ModelT], ...],
     __module__: str = __name__,
+    __validators__: dict[str, Callable[..., Any]] | None = None,
     __namespace__: dict[str, Any] | None = None,
     __cls_kwargs__: dict[str, Any] | None = None,
     __qualname__: str | None = None,
@@ -1380,6 +1382,7 @@ def create_model(  # noqa: C901
     __doc__: str | None = None,
     __base__: type[ModelT] | tuple[type[ModelT], ...] | None = None,
     __module__: str | None = None,
+    __validators__: dict[str, Callable[..., Any]] | None = None,
     __namespace__: dict[str, Any] | None = None,
     __cls_kwargs__: dict[str, Any] | None = None,
     __qualname__: str | None = None,
@@ -1403,16 +1406,19 @@ def create_model(  # noqa: C901
         __base__: The base class or classes for the new model.
         __module__: The name of the module that the model belongs to;
             if `None`, the value is taken from `sys._getframe(1)`
+        __validators__: A dictionary of methods that validate fields. The keys are the names of the validation methods to
+            be added to the model, and the values are the validation methods themselves.
+
+            /// version-deprecated | v3
+            Use the `__namespace__` argument instead, which isn't restricted to validators.
+            ///
         __namespace__: A dictionary of attributes to add to the class namespace of the new model, such as
             [validators](../concepts/validators.md), methods or [computed fields][pydantic.computed_field].
-            Keys must not clash with any of the field names or with the attributes that have a dedicated argument
-            (`__annotations__`, `__module__`, `__qualname__`, `__doc__` and `model_config`).
+            Keys take precedence over the ones from `__validators__`, and must not clash with any of the field names
+            or with the attributes that have a dedicated argument (`__annotations__`, `__module__`, `__qualname__`,
+            `__doc__` and `model_config`).
 
             /// version-added | v2.14
-            ///
-
-            /// version-removed | v3
-            The `__validators__` argument was removed, use `__namespace__` instead.
             ///
         __cls_kwargs__: A dictionary of keyword arguments for class creation, such as `metaclass`.
         __qualname__: The qualified name of the newly created model.
@@ -1434,11 +1440,11 @@ def create_model(  # noqa: C901
     elif not isinstance(__base__, tuple):
         __base__ = (__base__,)
 
-    if '__validators__' in field_definitions:
-        # Would otherwise be silently ignored, as a dunder field definition.
-        # TODO: remove this check in the next major version:
-        raise TypeError(
-            "create_model() got an unexpected keyword argument '__validators__', use '__namespace__' instead"
+    if __validators__ is not None:
+        warnings.warn(
+            'The `__validators__` argument of `create_model()` is deprecated, use `__namespace__` instead.',
+            PydanticDeprecatedSince30,
+            stacklevel=2,
         )
 
     __cls_kwargs__ = __cls_kwargs__ or {}
@@ -1482,6 +1488,8 @@ def create_model(  # noqa: C901
         namespace['__doc__'] = __doc__
     if __qualname__ is not None:
         namespace['__qualname__'] = __qualname__
+    if __validators__:
+        namespace.update(__validators__)
     if __namespace__:
         namespace.update(__namespace__)
     namespace.update(fields)
