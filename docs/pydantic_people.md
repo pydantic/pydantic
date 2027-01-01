@@ -1,6 +1,6 @@
 # Pydantic People
 
-Pydantic has an amazing community of contributors, reviewers, and experts that help propel the project forward.
+Pydantic has an amazing community of contributors that help propel the project forward.
 Here, we celebrate those people and their contributions.
 
 ## Maintainers
@@ -9,29 +9,11 @@ These are the current maintainers of the Pydantic repository. Feel free to tag u
 
 {{ maintainers }}
 
-## Experts
-
-These are the users that have helped others the most with questions in GitHub through *all time*.
-
-{{ experts }}
-
-### Most active users last month
-
-These are the users that have helped others the most with questions in GitHub during the last month.
-
-{{ most_active_users }}
-
 ## Top contributors
 
 These are the users that have created the most pull requests that have been *merged*.
 
 {{ top_contributors }}
-
-## Top Reviewers
-
-These are the users that have reviewed the most Pull Requests from others, assisting with code quality, documentation, bug fixes, feature requests, etc.
-
-{{ top_reviewers }}
 
 ## About the data
 
