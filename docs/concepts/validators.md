@@ -546,6 +546,44 @@ decorator.
                 raise
     ```
 
+### Ordering of model validators
+
+Model validators run in validation phases. A `before` model validator receives the raw input, while an
+`after` model validator receives the fully validated model instance. A `wrap` model validator surrounds
+validation and controls when the wrapped handler is called. Code before `handler(...)` runs before the
+inner validation phases, and code after it runs after them.
+
+This means that the name `before` does not mean that the validator is always the first callback. For
+example, a wrap validator can run code before a before validator when it calls the handler:
+
+```python
+from pydantic import BaseModel, model_validator
+
+
+class Data(BaseModel):
+    name: str
+
+    @model_validator(mode='before')
+    @classmethod
+    def run_before_validator(cls, values):
+        print('called run_before_validator')
+        return values
+
+    @model_validator(mode='wrap')
+    @classmethod
+    def run_wrap_validator(cls, values, handler):
+        print('called run_wrap_validator')
+        return handler(values)
+
+
+Data(name='foo')
+#> called run_wrap_validator
+#> called run_before_validator
+```
+
+Use `wrap` when you need to run logic around the complete validation process. Use `before` to
+transform or reject raw input, and use `after` for checks that require a validated model instance.
+
 !!! note "On inheritance"
     A model validator defined in a base class will be called during the validation of a subclass instance.
 
