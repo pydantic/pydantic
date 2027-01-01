@@ -132,16 +132,6 @@ query Q($after: String) {
               }
             }
           }
-          reviews(first:100) {
-            nodes {
-              author {
-                login
-                avatarUrl
-                url
-              }
-              state
-            }
-          }
         }
       }
     }
@@ -290,19 +280,6 @@ class Labels(BaseModel):
     nodes: list[LabelNode]
 
 
-class ReviewNode(BaseModel):
-    """Represents a pull request review with author and state."""
-
-    author: Author | None = None
-    state: str
-
-
-class Reviews(BaseModel):
-    """Container for review nodes."""
-
-    nodes: list[ReviewNode]
-
-
 class PullRequestNode(BaseModel):
     """Represents a GitHub pull request with its metadata and interactions."""
 
@@ -313,7 +290,6 @@ class PullRequestNode(BaseModel):
     createdAt: datetime
     state: str
     comments: Comments
-    reviews: Reviews
 
 
 class PullRequestEdge(BaseModel):
@@ -494,7 +470,7 @@ def get_issues_experts(settings: Settings) -> tuple[Counter, Counter, dict[str, 
     return commentors, last_month_commentors, authors
 
 
-def get_discussions_experts(settings: Settings) -> tuple[Counter, Counter, dict[str, Author]]:
+def get_discussions_experts(settings: Settings) -> tuple[Counter, dict[str, Author]]:
     """Analyze discussions to identify expert contributors.
 
     Args:
@@ -503,7 +479,6 @@ def get_discussions_experts(settings: Settings) -> tuple[Counter, Counter, dict[
     Returns:
         A tuple containing:
             - Counter of all commentors
-            - Counter of commentors from the last month
             - Dictionary mapping usernames to Author objects
     """
     discussion_nodes: list[DiscussionsNode] = []
@@ -515,11 +490,7 @@ def get_discussions_experts(settings: Settings) -> tuple[Counter, Counter, dict[
         discussion_edges = get_graphql_question_discussion_edges(settings=settings, after=last_edge.cursor)
 
     commentors = Counter()
-    last_month_commentors = Counter()
     authors: dict[str, Author] = {}
-
-    now = datetime.now(tz=timezone.utc)
-    one_month_ago = now - timedelta(days=30)
 
     for discussion in discussion_nodes:
         discussion_author_name = None
@@ -539,12 +510,10 @@ def get_discussions_experts(settings: Settings) -> tuple[Counter, Counter, dict[
                         discussion_commentors.add(reply.author.login)
         for author_name in discussion_commentors:
             commentors[author_name] += 1
-            if discussion.createdAt > one_month_ago:
-                last_month_commentors[author_name] += 1
-    return commentors, last_month_commentors, authors
+    return commentors, authors
 
 
-def get_experts(settings: Settings) -> tuple[Counter, Counter, dict[str, Author]]:
+def get_experts(settings: Settings) -> tuple[Counter, dict[str, Author]]:
     """Get combined expert contributors from discussions.
 
     Args:
@@ -553,33 +522,20 @@ def get_experts(settings: Settings) -> tuple[Counter, Counter, dict[str, Author]
     Returns:
         A tuple containing:
             - Counter of all commentors
-            - Counter of commentors from the last month
             - Dictionary mapping usernames to Author objects
     """
     # Migrated to only use GitHub Discussions
-    # (
-    #     issues_commentors,
-    #     issues_last_month_commentors,
-    #     issues_authors,
-    # ) = get_issues_experts(settings=settings)
-    (
-        discussions_commentors,
-        discussions_last_month_commentors,
-        discussions_authors,
-    ) = get_discussions_experts(settings=settings)
+    # issues_commentors, _, issues_authors = get_issues_experts(settings=settings)
+    discussions_commentors, discussions_authors = get_discussions_experts(settings=settings)
     # commentors = issues_commentors + discussions_commentors
     commentors = discussions_commentors
-    # last_month_commentors = (
-    #     issues_last_month_commentors + discussions_last_month_commentors
-    # )
-    last_month_commentors = discussions_last_month_commentors
     # authors = {**issues_authors, **discussions_authors}
     authors = {**discussions_authors}
-    return commentors, last_month_commentors, authors
+    return commentors, authors
 
 
-def get_contributors(settings: Settings) -> tuple[Counter, Counter, Counter, dict[str, Author]]:
-    """Analyze pull requests to identify contributors, commentors, and reviewers.
+def get_contributors(settings: Settings) -> tuple[Counter, Counter, dict[str, Author]]:
+    """Analyze pull requests to identify contributors and commentors.
 
     Args:
         settings: Configuration settings
@@ -588,7 +544,6 @@ def get_contributors(settings: Settings) -> tuple[Counter, Counter, Counter, dic
         A tuple containing:
             - Counter of contributors (merged PRs)
             - Counter of commentors
-            - Counter of reviewers
             - Dictionary mapping usernames to Author objects
     """
     pr_nodes: list[PullRequestNode] = []
@@ -601,7 +556,6 @@ def get_contributors(settings: Settings) -> tuple[Counter, Counter, Counter, dic
 
     contributors = Counter()
     commentors = Counter()
-    reviewers = Counter()
     authors: dict[str, Author] = {}
 
     for pr in pr_nodes:
@@ -610,7 +564,6 @@ def get_contributors(settings: Settings) -> tuple[Counter, Counter, Counter, dic
             authors[pr.author.login] = pr.author
             author_name = pr.author.login
         pr_commentors: set[str] = set()
-        pr_reviewers: set[str] = set()
         for comment in pr.comments.nodes:
             if comment.author:
                 authors[comment.author.login] = comment.author
@@ -619,15 +572,9 @@ def get_contributors(settings: Settings) -> tuple[Counter, Counter, Counter, dic
                 pr_commentors.add(comment.author.login)
         for author_name in pr_commentors:
             commentors[author_name] += 1
-        for review in pr.reviews.nodes:
-            if review.author:
-                authors[review.author.login] = review.author
-                pr_reviewers.add(review.author.login)
-        for reviewer in pr_reviewers:
-            reviewers[reviewer] += 1
         if pr.state == 'MERGED' and pr.author:
             contributors[pr.author.login] += 1
-    return contributors, commentors, reviewers, authors
+    return contributors, commentors, authors
 
 
 def get_top_users(
@@ -675,8 +622,8 @@ if __name__ == '__main__':
     logging.info(f'Using config: {settings.model_dump_json()}')
     g = Github(settings.input_token.get_secret_value())
     repo = g.get_repo(settings.github_repository)
-    question_commentors, question_last_month_commentors, question_authors = get_experts(settings=settings)
-    contributors, pr_commentors, reviewers, pr_authors = get_contributors(settings=settings)
+    question_commentors, question_authors = get_experts(settings=settings)
+    contributors, pr_commentors, pr_authors = get_contributors(settings=settings)
     authors = {**question_authors, **pr_authors}
     maintainers_logins = {
         'samuelcolvin',
@@ -702,52 +649,17 @@ if __name__ == '__main__':
             }
         )
 
-    min_count_expert = 10
-    min_count_last_month = 3
     min_count_contributor = 4
-    min_count_reviewer = 4
-    experts = get_top_users(
-        counter=question_commentors,
-        min_count=min_count_expert,
-        authors=authors,
-        skip_users=bot_names,
-    )
-    last_month_active = get_top_users(
-        counter=question_last_month_commentors,
-        min_count=min_count_last_month,
-        authors=authors,
-        skip_users=bot_names,
-    )
     top_contributors = get_top_users(
         counter=contributors,
         min_count=min_count_contributor,
         authors=authors,
         skip_users=bot_names,
     )
-    top_reviewers = get_top_users(
-        counter=reviewers,
-        min_count=min_count_reviewer,
-        authors=authors,
-        skip_users=bot_names,
-    )
-
-    extra_experts = [
-        {
-            'login': 'ybressler',
-            'count': 3,
-            'avatarUrl': 'https://avatars.githubusercontent.com/u/40807730?v=4',
-            'url': 'https://github.com/ybressler',
-        },
-    ]
-    expert_logins = {e['login'] for e in experts}
-    experts.extend([expert for expert in extra_experts if expert['login'] not in expert_logins])
 
     people = {
         'maintainers': maintainers,
-        'experts': experts,
-        'last_month_active': last_month_active,
         'top_contributors': top_contributors,
-        'top_reviewers': top_reviewers,
     }
     people_path = Path('./docs/plugins/people.yml')
     people_old_content = people_path.read_text(encoding='utf-8')
