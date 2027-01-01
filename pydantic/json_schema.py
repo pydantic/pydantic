@@ -2936,21 +2936,6 @@ def _repeat(atom: str, min_count: int, max_count: int) -> str:
     return f'{atom}{{{min_count},{max_count}}}'
 
 
-def _int_range_pattern(max_value: int) -> str:
-    """Build a regex matching the integers between 1 and `max_value` (inclusive), without leading zeros."""
-    digits = str(max_value)
-    length = len(digits)
-    alts: list[str] = [f'[1-9]{_repeat("[0-9]", k - 1, k - 1)}' for k in range(1, length)]
-    for i, char in enumerate(digits):
-        d = int(char)
-        low = 1 if i == 0 else 0
-        high = d if i == length - 1 else d - 1
-        if high >= low:
-            char_class = str(low) if low == high else f'[{low}-{high}]'
-            alts.append(f'{digits[:i]}{char_class}{_repeat("[0-9]", length - i - 1, length - i - 1)}')
-    return alts[0] if len(alts) == 1 else f'(?:{"|".join(alts)})'
-
-
 def _decimal_validation_pattern(max_digits: int | None, decimal_places: int | None, allow_inf_nan: bool) -> str:
     """Build the decimal pattern for the `'validation'` mode."""
 
@@ -3053,7 +3038,12 @@ def _decimal_serialization_pattern(max_digits: int | None, decimal_places: int |
     else:
         max_exponent = max_digits - (decimal_places or 0) - 1
         if max_exponent >= 1:
-            alts.append(rf'[1-9](?:\.[0-9]+)?E\+{_int_range_pattern(max_exponent)}')
+            alts += [
+                rf'[1-9](?:\.{_repeat("[0-9]", 1, exponent - 1)})?E\+{exponent}'
+                if exponent > 1
+                else rf'[1-9]E\+{exponent}'
+                for exponent in range(1, max_exponent + 1)
+            ]
 
     # Scientific notation with a negative exponent `k` (`k >= 7`, e.g. `'1.5E-7'`): the value has no whole digits,
     # and `k` + (the number of significant decimal digits of the coefficient) decimal places:
