@@ -117,6 +117,54 @@ def test_json_dict_non_str_literal_keys(key_type: Any, value: dict[Any, int], st
         TypeAdapter(dict[str, key_type]).validate_json('{"a": "200"}', strict=strict)
 
 
+class LargeIntEnum(Enum):
+    LARGE = 2**64 + 1
+    SMALL = 1
+
+
+@pytest.mark.parametrize(
+    ['key_type', 'value'],
+    [
+        (Literal[2**64 + 1], {2**64 + 1: 1}),
+        (Literal[2**64 + 1, 1], {2**64 + 1: 1, 1: 2}),
+        (LargeIntEnum, {LargeIntEnum.LARGE: 1, LargeIntEnum.SMALL: 2}),
+    ],
+)
+@pytest.mark.parametrize('strict', [False, True])
+def test_json_dict_large_int_literal_keys(key_type: Any, value: dict[Any, int], strict: bool) -> None:
+    """Integers larger than 64 bits are also validated from their string form."""
+    ta = TypeAdapter(dict[key_type, int])
+
+    assert ta.validate_json(ta.dump_json(value), strict=strict) == value
+
+    with pytest.raises(ValidationError, check=lambda e: e.errors()[0]['loc'] == ('18446744073709551618', '[key]')):
+        ta.validate_json('{"18446744073709551618": 1}', strict=strict)
+
+
+@pytest.mark.parametrize(
+    'key_type',
+    [
+        pytest.param(Literal[2**64], id='literal'),
+        pytest.param(Literal[2**64, 1], id='literal-with-small-int'),
+        pytest.param(Enum('LargeInt', {'LARGE': 2**64, 'SMALL': 1}), id='enum'),
+    ],
+)
+def test_json_dict_large_int_literal_keys_exact(key_type: Any) -> None:
+    """Integers larger than 64 bits aren't matched using their float value."""
+    ta = TypeAdapter(dict[key_type, int])
+
+    # As floats, `2**64 + 1` and `2**64` are equal:
+    with pytest.raises(ValidationError, check=lambda e: e.errors()[0]['loc'] == ('18446744073709551617', '[key]')):
+        ta.validate_json('{"18446744073709551617": 1}')
+
+
+def test_json_dict_large_float_literal_keys() -> None:
+    ta = TypeAdapter(dict[Literal[2.0**64], int])
+
+    assert ta.dump_json({2.0**64: 1}) == b'{"1.8446744073709552e+19":1}'
+    assert ta.validate_json(ta.dump_json({2.0**64: 1})) == {2.0**64: 1}
+
+
 def test_json_dict_literal_keys_str_precedence() -> None:
     """String literal values take precedence over the string form of non-string ones."""
     assert TypeAdapter(dict[Literal[1, '1'], int]).validate_json('{"1": 1}') == {'1': 1}
