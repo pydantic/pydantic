@@ -3053,7 +3053,13 @@ def _decimal_serialization_pattern(max_digits: int | None, decimal_places: int |
     else:
         max_exponent = max_digits - (decimal_places or 0) - 1
         if max_exponent >= 1:
-            alts.append(rf'[1-9](?:\.[0-9]+)?E\+{_int_range_pattern(max_exponent)}')
+            # A serialized value with exponent k has k + 1 whole digits, so its
+            # mantissa can have at most k - 1 fractional digits.
+            alts.append(r'[1-9]E\+1')
+            alts += [
+                rf'[1-9](?:\.{_repeat("[0-9]", 1, k - 1)})?E\+{k}'
+                for k in range(2, max_exponent + 1)
+            ]
 
     # Scientific notation with a negative exponent `k` (`k >= 7`, e.g. `'1.5E-7'`): the value has no whole digits,
     # and `k` + (the number of significant decimal digits of the coefficient) decimal places:
