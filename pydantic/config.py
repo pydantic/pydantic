@@ -226,6 +226,12 @@ class ConfigDict(TypedDict, total=False):
         configuration needs to be set to ensure that the `use_enum_values` flag takes effect on the default, as extracting an
         enum's value occurs during validation, not serialization.
 
+        For the same reason, an enum assigned to a field after the model was created is kept as is, unless the
+        [`validate_assignment`][pydantic.ConfigDict.validate_assignment] configuration is set. Values passed to
+        [`model_copy(update=...)`][pydantic.main.BaseModel.model_copy] or
+        [`model_construct()`][pydantic.main.BaseModel.model_construct] are not validated, so they are kept as is
+        either way.
+
     ```python
     from enum import Enum
 
