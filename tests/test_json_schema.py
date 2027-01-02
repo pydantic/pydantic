@@ -8044,3 +8044,42 @@ def test_nested_model_deduplication() -> None:
     assert 'Level1' in definitions
     assert 'Level1-Input' not in definitions
     assert 'Level1-Output' not in definitions
+
+
+def test_numeric_and_length_constraints_after_validator_json_schema() -> None:
+    from collections import Counter, OrderedDict, deque
+
+    ta_int = TypeAdapter(Annotated[int, AfterValidator(lambda v: v), Field(gt=0, ge=1, lt=10, le=9, multiple_of=2)])
+    assert ta_int.json_schema() == {
+        'type': 'integer',
+        'exclusiveMinimum': 0,
+        'minimum': 1,
+        'exclusiveMaximum': 10,
+        'maximum': 9,
+        'multipleOf': 2,
+    }
+
+    for array_type in (list[int], set[int], frozenset[int], tuple[int, ...], deque[int]):
+        schema = TypeAdapter(
+            Annotated[array_type, AfterValidator(lambda v: v), Field(min_length=1, max_length=5)]
+        ).json_schema()
+        assert schema['minItems'] == 1
+        assert schema['maxItems'] == 5
+        assert 'minLength' not in schema
+        assert 'maxLength' not in schema
+
+    for obj_type in (dict[str, int], OrderedDict[str, int], Counter[str]):
+        schema = TypeAdapter(
+            Annotated[obj_type, AfterValidator(lambda v: v), Field(min_length=1, max_length=5)]
+        ).json_schema()
+        assert schema['minProperties'] == 1
+        assert schema['maxProperties'] == 5
+        assert 'minLength' not in schema
+        assert 'maxLength' not in schema
+
+    for str_type in (str, bytes):
+        schema = TypeAdapter(
+            Annotated[str_type, AfterValidator(lambda v: v), Field(min_length=1, max_length=5)]
+        ).json_schema()
+        assert schema['minLength'] == 1
+        assert schema['maxLength'] == 5

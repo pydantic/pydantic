@@ -22,6 +22,16 @@ INEQUALITY = {'le', 'ge', 'lt', 'gt'}
 NUMERIC_CONSTRAINTS = {'multiple_of', *INEQUALITY}
 ALLOW_INF_NAN = {'allow_inf_nan'}
 
+_NUMERIC_JS_CONSTRAINT_KEYS: dict[str, str] = {
+    'multiple_of': 'multipleOf',
+    'le': 'maximum',
+    'ge': 'minimum',
+    'lt': 'exclusiveMaximum',
+    'gt': 'exclusiveMinimum',
+}
+_ARRAY_SCHEMA_TYPES = {'list', 'set', 'frozenset', 'tuple', 'deque'}
+_OBJECT_SCHEMA_TYPES = {'dict', 'frozendict', 'ordered-dict', 'counter'}
+
 STR_CONSTRAINTS = {
     *LENGTH_CONSTRAINTS,
     *STRICT,
@@ -264,14 +274,16 @@ def apply_known_metadata(annotation: Any, schema: CoreSchema) -> CoreSchema | No
                 while inner_schema['type'] in {'function-before', 'function-wrap', 'function-after'}:
                     inner_schema = inner_schema['schema']  # type: ignore
                 inner_schema_type = inner_schema['type']
-                if inner_schema_type == 'list' or (
-                    inner_schema_type == 'json-or-python' and inner_schema['json_schema']['type'] == 'list'  # type: ignore
-                ):
+                if inner_schema_type == 'json-or-python':
+                    inner_schema_type = inner_schema['json_schema']['type']  # type: ignore
+                if inner_schema_type in _ARRAY_SCHEMA_TYPES:
                     js_constraint_key = 'minItems' if constraint == 'min_length' else 'maxItems'
+                elif inner_schema_type in _OBJECT_SCHEMA_TYPES:
+                    js_constraint_key = 'minProperties' if constraint == 'min_length' else 'maxProperties'
                 else:
                     js_constraint_key = 'minLength' if constraint == 'min_length' else 'maxLength'
             else:
-                js_constraint_key = constraint
+                js_constraint_key = _NUMERIC_JS_CONSTRAINT_KEYS.get(constraint, constraint)
 
             validator_kwargs = {constraint: value}
             if constraint == 'decimal_places' and schema_update.get('max_digits') is not None:
