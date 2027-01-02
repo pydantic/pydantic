@@ -286,6 +286,20 @@ def test_fastapi_compatibility_hack() -> None:
     assert not model_field.is_required()
 
 
+def test_attributes_set_mutated_in_place() -> None:
+    """Some third-party libraries mutate the private `_attributes_set` dictionary to alter a `Field()`."""
+    field = Field(description='desc')
+    field._attributes_set['default'] = 1
+
+    class Model(BaseModel):
+        annotated: Annotated[int, field]
+        assigned: int = field
+
+    for field_info in Model.model_fields.values():
+        assert field_info.default == 1
+        assert field_info.description == 'desc'
+
+
 _unsupported_standalone_fieldinfo_attributes = (
     ('alias', 'alias'),
     ('validation_alias', 'alias'),
