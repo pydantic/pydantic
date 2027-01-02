@@ -15,6 +15,7 @@ from typing_extensions import TypeAliasType, TypedDict
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Discriminator,
     Field,
@@ -2640,3 +2641,227 @@ def test_discriminator_with_default_required_in_json_schema() -> None:
         'required': ['pet_type'],
     }
     assert 'required' not in ta.json_schema(mode='serialization')
+
+
+def test_discriminated_union_nullable_literal() -> None:
+    class ModelA(BaseModel):
+        tag: Literal['a'] | None
+        x: int = 1
+
+    class ModelB(BaseModel):
+        tag: Literal['b']
+        y: str = 'hi'
+
+    ta = TypeAdapter(Annotated[ModelA | ModelB, Field(discriminator='tag')])
+
+    assert ta.validate_python({'tag': 'a'}) == ModelA(tag='a')
+    assert ta.validate_python({'tag': None}) == ModelA(tag=None)
+    assert ta.validate_json('{"tag": null}') == ModelA(tag=None)
+    assert ta.validate_python(ModelA(tag=None)) == ModelA(tag=None)
+    assert ta.validate_python({'tag': 'b'}) == ModelB(tag='b')
+    assert ta.dump_python(ModelA(tag=None)) == {'tag': None, 'x': 1}
+    assert ta.dump_json(ModelA(tag=None)) == b'{"tag":null,"x":1}'
+
+    # Ensure the original literal schema's `expected` list was not mutated:
+    assert ModelA.__pydantic_core_schema__['schema']['fields']['tag']['schema']['schema']['expected'] == ['a']
+
+    js = ta.json_schema()
+    assert js['discriminator'] == {
+        'propertyName': 'tag',
+        'mapping': {'a': '#/$defs/ModelA', 'null': '#/$defs/ModelA', 'b': '#/$defs/ModelB'},
+    }
+    assert js['oneOf'] == [{'$ref': '#/$defs/ModelA'}, {'$ref': '#/$defs/ModelB'}]
+
+    with pytest.raises(ValidationError) as exc_info:
+        ta.validate_python({'tag': 'c'})
+    assert exc_info.value.errors(include_url=False) == [
+        {
+            'type': 'union_tag_invalid',
+            'loc': (),
+            'msg': "Input tag 'c' found using 'tag' does not match any of the expected tags: 'a', None, 'b'",
+            'input': {'tag': 'c'},
+            'ctx': {'discriminator': "'tag'", 'tag': 'c', 'expected_tags': "'a', None, 'b'"},
+        }
+    ]
+
+
+def test_discriminated_union_nullable_union_and_outer_nullable() -> None:
+    class ModelA(BaseModel):
+        tag: Literal['a'] | Literal['a1'] | None = None
+
+    class ModelB(BaseModel):
+        tag: Literal['b']
+
+    ta = TypeAdapter(Annotated[ModelA | ModelB | None, Field(discriminator='tag')])
+
+    assert ta.validate_python(None) is None
+    assert ta.validate_python({'tag': None}) == ModelA(tag=None)
+    assert ta.validate_python({'tag': 'a'}) == ModelA(tag='a')
+    assert ta.validate_python({'tag': 'a1'}) == ModelA(tag='a1')
+    assert ta.validate_python({'tag': 'b'}) == ModelB(tag='b')
+
+
+def test_discriminated_union_nullable_duplicate_and_invalid() -> None:
+    class ModelA(BaseModel):
+        tag: Literal['a'] | None
+
+    class ModelB(BaseModel):
+        tag: Literal['b'] | None
+
+    with pytest.raises(TypeError, match="Value None for discriminator 'tag' mapped to multiple choices"):
+        TypeAdapter(Annotated[ModelA | ModelB, Field(discriminator='tag')])
+
+    class BadIntNull(BaseModel):
+        tag: int | None
+
+    class ValidB(BaseModel):
+        tag: Literal['b']
+
+    with pytest.raises(PydanticUserError, check=lambda e: e.code == 'discriminator-needs-literal'):
+        TypeAdapter(Annotated[BadIntNull | ValidB, Field(discriminator='tag')])
+
+    class BadEnum(StrEnum):
+        A = 'a'
+
+    class BadEnumNull(BaseModel):
+        tag: BadEnum | None
+
+    with pytest.raises(PydanticUserError, check=lambda e: e.code == 'discriminator-needs-literal'):
+        TypeAdapter(Annotated[BadEnumNull | ValidB, Field(discriminator='tag')])
+
+    class BadValidatorNull(BaseModel):
+        tag: Annotated[Literal['a'], BeforeValidator(lambda v: v)] | None
+
+    with pytest.raises(PydanticUserError, check=lambda e: e.code == 'discriminator-validator'):
+        TypeAdapter(Annotated[BadValidatorNull | ValidB, Field(discriminator='tag')])
+
+
+def test_discriminated_union_nullable_enum_literal() -> None:
+    class Kind(StrEnum):
+        A = 'a'
+        B = 'b'
+
+    class ModelA(BaseModel):
+        kind: Literal[Kind.A] | None
+
+    class ModelB(BaseModel):
+        kind: Literal[Kind.B]
+
+    ta = TypeAdapter(Annotated[ModelA | ModelB, Field(discriminator='kind')])
+    assert ta.validate_python({'kind': Kind.A}) == ModelA(kind=Kind.A)
+    assert ta.validate_python({'kind': None}) == ModelA(kind=None)
+    assert ta.validate_json('{"kind": null}') == ModelA(kind=None)
+    assert ta.json_schema()['discriminator'] == {
+        'propertyName': 'kind',
+        'mapping': {'a': '#/$defs/ModelA', 'null': '#/$defs/ModelA', 'b': '#/$defs/ModelB'},
+    }
+
+
+def test_discriminated_union_definition_ref_type_alias_and_root_model() -> None:
+    TagA = TypeAliasType('TagA', Literal['a'])
+    TagAChained = TypeAliasType('TagAChained', TagA)
+    T = TypeVar('T')
+    Nullable = TypeAliasType('Nullable', T | None, type_params=(T,))
+
+    # Reused TypeAliasType (forces non-inlined definition-ref in BaseModel):
+    class ModelReusedAlias(BaseModel):
+        tag: TagA
+        other: TagA
+
+    class ModelB(BaseModel):
+        tag: Literal['b']
+
+    ta1 = TypeAdapter(Annotated[ModelReusedAlias | ModelB, Field(discriminator='tag')])
+    assert ta1.validate_python({'tag': 'a', 'other': 'a'}) == ModelReusedAlias(tag='a', other='a')
+    assert ta1.validate_python({'tag': 'b'}) == ModelB(tag='b')
+
+    # TypedDict with chained TypeAliasType + nullable:
+    class TdA(TypedDict):
+        tag: TagAChained | None
+
+    class TdB(TypedDict):
+        tag: Literal['b']
+
+    ta2 = TypeAdapter(Annotated[TdA | TdB, Field(discriminator='tag')])
+    assert ta2.validate_python({'tag': 'a'}) == {'tag': 'a'}
+    assert ta2.validate_python({'tag': None}) == {'tag': None}
+
+    # Generic TypeAliasType combining definition-ref + nullable:
+    class ModelGenericAlias(BaseModel):
+        tag: Nullable[Literal['a']]
+        other: Nullable[Literal['a']]
+
+    ta3 = TypeAdapter(Annotated[ModelGenericAlias | ModelB, Field(discriminator='tag')])
+    assert ta3.validate_python({'tag': None, 'other': 'a'}) == ModelGenericAlias(tag=None, other='a')
+
+    # Reused RootModel[Literal[...]] (non-inlined definition-ref):
+    class ActionA(RootModel[Literal['a'] | None]):
+        pass
+
+    class ModelReusedRoot(BaseModel):
+        tag: ActionA
+        other: ActionA
+
+    ta4 = TypeAdapter(Annotated[ModelReusedRoot | ModelB, Field(discriminator='tag')])
+    assert ta4.validate_python({'tag': None, 'other': 'a'}) == ModelReusedRoot(tag=ActionA(None), other=ActionA('a'))
+
+    # Non-cyclic diamond DAG (TagA | TagA) must succeed:
+    class ModelDiamond(BaseModel):
+        tag: TagA | TagA
+
+    ta5 = TypeAdapter(Annotated[ModelDiamond | ModelB, Field(discriminator='tag')])
+    assert ta5.validate_python({'tag': 'a'}) == ModelDiamond(tag='a')
+
+
+def test_discriminated_union_definition_ref_recursive_and_missing() -> None:
+    from pydantic._internal._discriminated_union import MissingDefinitionForUnionRef
+
+    TagA = TypeAliasType('TagA', Literal['a'])
+
+    # Deferred discriminator on recursive model with non-inlined TypeAliasType:
+    class RecA(BaseModel):
+        tag: TagA
+        other: TagA
+        child: 'RecUnion | None' = None
+
+    class RecB(BaseModel):
+        tag: Literal['b']
+
+    RecUnion = Annotated[RecA | RecB, Field(discriminator='tag')]
+    RecA.model_rebuild()
+    ta = TypeAdapter(RecUnion)
+    res = ta.validate_python({'tag': 'a', 'other': 'a', 'child': {'tag': 'b'}})
+    assert isinstance(res, RecA) and isinstance(res.child, RecB)
+
+    # Cyclic TypeAliasType must raise discriminator-needs-literal (no RecursionError, no silent drop):
+    RecLit = TypeAliasType('RecLit', 'Literal["a"] | RecLit')
+    RecNone = TypeAliasType('RecNone', 'RecNone | None')
+    BadSelf = TypeAliasType('BadSelf', 'BadSelf')
+
+    class CycleLitModel(BaseModel):
+        tag: RecLit
+
+    class CycleNoneModel(BaseModel):
+        tag: RecNone
+
+    class CycleSelfTd(TypedDict):
+        tag: BadSelf
+
+    class ValidB(BaseModel):
+        tag: Literal['b']
+
+    class ValidBTd(TypedDict):
+        tag: Literal['b']
+
+    for union_tp in (CycleLitModel | ValidB, CycleNoneModel | ValidB, CycleSelfTd | ValidBTd):
+        with pytest.raises(PydanticUserError, check=lambda e: e.code == 'discriminator-needs-literal'):
+            TypeAdapter(Annotated[union_tp, Field(discriminator='tag')])
+
+    # Missing definition raises MissingDefinitionForUnionRef (for deferred retry):
+    td_missing = core_schema.typed_dict_schema(
+        {'tag': core_schema.typed_dict_field(core_schema.definition_reference_schema('TagA'))}
+    )
+    td_b = core_schema.typed_dict_schema({'tag': core_schema.typed_dict_field(core_schema.literal_schema(['b']))})
+    with pytest.raises(MissingDefinitionForUnionRef) as exc_info:
+        apply_discriminator(core_schema.union_schema([td_missing, td_b]), 'tag', definitions={})
+    assert exc_info.value.ref == 'TagA'
