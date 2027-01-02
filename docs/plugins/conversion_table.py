@@ -494,20 +494,20 @@ table_rows: list[Row] = [
         int,
         python_input=True,
         json_input=True,
-        condition='Interpreted as seconds, range `0 - 86399`.',
+        condition='Seconds since midnight UTC, from `0` to `86399` inclusive.',
     ),
     Row(
         time,
         float,
         python_input=True,
         json_input=True,
-        condition='Interpreted as seconds, range `0 - 86399.9*`.',
+        condition='Seconds since midnight UTC, from `0` to `86399.999999` at microsecond precision.',
     ),
     Row(
         time,
         Decimal,
         python_input=True,
-        condition='Interpreted as seconds, range `0 - 86399.9*`.',
+        condition='Seconds since midnight UTC, from `0` to `86399.999999` at microsecond precision.',
     ),
     Row(
         time,
