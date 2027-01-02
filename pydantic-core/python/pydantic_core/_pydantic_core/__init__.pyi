@@ -37,6 +37,7 @@ __all__ = [
     'list_all_errors',
     'to_json',
     'to_jsonable_python',
+    'validate_email',
 ]
 __version__: str
 build_profile: str
@@ -522,6 +523,26 @@ def from_json(
 
     Returns:
         The deserialized Python object.
+    """
+
+def validate_email(input: str, /) -> tuple[str, str]:
+    """
+    Parse and validate a single email address, optionally prefixed by a display name
+    (e.g. `John Doe <john@example.com>`).
+
+    Validation uses modern RFC 5322 syntax only (no obsolete or discouraged forms), but
+    allows internationalized (UTF-8) local parts and display names per RFC 6532.
+
+    Arguments:
+        input: The email address (or `name <address>` form) to validate.
+
+    Raises:
+        ValueError: If the input is not a valid email address.
+
+    Returns:
+        A two-tuple `(name, email)`. `name` is the display name if present, otherwise the
+        local part of the address. `email` is the bare `local-part@domain`, with the domain
+        lowercased.
     """
 
 def to_jsonable_python(
