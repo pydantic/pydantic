@@ -19,7 +19,7 @@ use crate::errors::LocItem;
 use crate::errors::{ErrorType, ErrorTypeDefaults, ValError, ValLineError, ValResult};
 use crate::fields_set::{FieldNames, ModelFieldsSet};
 use crate::input::ConsumeIterator;
-use crate::input::{BorrowInput, EitherString, Input, ValidatedDict};
+use crate::input::{BorrowInput, EitherString, Input, JsonInput, ValidatedDict};
 use crate::lookup_key::LookupPath;
 use crate::lookup_key::LookupType;
 use crate::lookup_key::{LookupPathCollection, ValidationAlias};
@@ -314,7 +314,7 @@ impl ModelFieldsValidator {
         };
 
         if let Some(json_input) = input.as_json() {
-            let JsonValue::Object(json_object) = json_input else {
+            let JsonValue::Object(json_object) = json_input.value() else {
                 return Err(ValError::new(
                     ErrorType::ModelType {
                         context: None,
@@ -490,12 +490,12 @@ impl ModelFieldsValidator {
     fn validate_json_by_iteration<'py>(
         &self,
         py: Python<'py>,
-        json_input: &JsonValue<'_>,
+        json_input: JsonInput<'_, '_>,
         json_object: &JsonObject<'_>,
         state: &mut ModelFieldsValidationState<'_, '_, 'py>,
     ) -> ValResult<()> {
         // expect json_input and json_object to be the same thing, just projected
-        debug_assert!(matches!(&json_input, JsonValue::Object(j) if Arc::ptr_eq(j, json_object)));
+        debug_assert!(matches!(json_input.value(), JsonValue::Object(j) if std::ptr::eq(j, json_object)));
 
         // Individual inputs for each field. There is some complicated decision making
         // around which field input to use if multiple lookup paths match:
@@ -578,10 +578,10 @@ impl ModelFieldsValidator {
                     extra.1 = true;
                 }
 
-                (lookup_path, value)
+                (lookup_path, json_input.with_value(value))
             });
 
-            state.validate_field(py, json_input, field_idx, field, field_input_with_lookup_path)?;
+            state.validate_field(py, &json_input, field_idx, field, field_input_with_lookup_path)?;
         }
 
         // handle extra fields if necessary
@@ -590,7 +590,7 @@ impl ModelFieldsValidator {
                 // this key was consumed by a field input, so we don't want to treat it as extra
                 continue;
             }
-            state.validate_extra_key_value(py, &key.into(), key, value)?;
+            state.validate_extra_key_value(py, &key.into(), key, json_input.with_value(value))?;
         }
 
         Ok(())

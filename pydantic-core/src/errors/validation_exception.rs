@@ -28,7 +28,7 @@ use super::line_error::ValLineError;
 use super::location::Location;
 use super::types::ErrorType;
 use super::value_exception::PydanticCustomError;
-use super::{InputValue, ValError};
+use super::{ErrorInputConverter, InputValue, ValError};
 
 #[pyclass(extends=PyValueError, module="pydantic_core._pydantic_core", subclass, frozen)]
 #[derive(Clone)]
@@ -63,14 +63,21 @@ impl ValidationError {
     ) -> PyErr {
         match error {
             ValError::LineErrors(raw_errors) => {
+                let mut converter = ErrorInputConverter::default();
                 let line_errors = match outer_location {
                     Some(outer_location) => raw_errors
                         .into_iter()
-                        .map(|e| PyLineError::from_val_line_error(py, e.with_outer_location(outer_location.clone())))
+                        .map(|e| {
+                            PyLineError::from_val_line_error(
+                                py,
+                                e.with_outer_location(outer_location.clone()),
+                                &mut converter,
+                            )
+                        })
                         .collect(),
                     None => raw_errors
                         .into_iter()
-                        .map(|e| PyLineError::from_val_line_error(py, e))
+                        .map(|e| PyLineError::from_val_line_error(py, e, &mut converter))
                         .collect(),
                 };
                 let line_errors = match line_errors {
@@ -450,11 +457,13 @@ impl TryFrom<&Bound<'_, PyAny>> for PyLineError {
 }
 
 impl PyLineError {
-    pub fn from_val_line_error(py: Python, error: ValLineError) -> PyResult<Self> {
+    /// `converter` must be the same for all the errors of a `ValidationError`, so that they share the
+    /// Python objects of their input values.
+    pub fn from_val_line_error(py: Python, error: ValLineError, converter: &mut ErrorInputConverter) -> PyResult<Self> {
         Ok(Self {
             error_type: error.error_type,
             location: error.location,
-            input_value: error.input_value.into_pyobject(py)?.unbind(),
+            input_value: converter.convert(py, error.input_value)?,
         })
     }
 

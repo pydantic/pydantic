@@ -6,8 +6,8 @@ use pyo3::types::PyDict;
 
 use jiter::{FloatMode, JsonValue, PythonParse};
 
-use crate::errors::{ErrorType, ErrorTypeDefaults, ValError, ValLineError, ValResult};
-use crate::input::{EitherBytes, Input, InputType, ValidationMatch};
+use crate::errors::{ErrorType, ErrorTypeDefaults, JsonErrorInputs, ValError, ValLineError, ValResult};
+use crate::input::{EitherBytes, Input, InputType, JsonInput, ValidationMatch};
 use crate::serializers::BytesMode;
 use crate::tools::SchemaDict;
 
@@ -66,7 +66,8 @@ impl Validator for JsonValidator {
                 let mut json_state = state.rebind_extra(|e| {
                     e.input_type = InputType::Json;
                 });
-                validator.validate(py, &json_value, &mut json_state)
+                let error_inputs = JsonErrorInputs::default();
+                validator.validate(py, &JsonInput::new(&json_value, &error_inputs), &mut json_state)
             }
             None => {
                 let parse_builder = PythonParse {
