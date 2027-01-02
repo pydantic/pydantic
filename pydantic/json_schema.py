@@ -1016,11 +1016,11 @@ class GenerateJsonSchema:
         result['enum'] = expected
 
         types = {type(e) for e in expected}
-        if isinstance(enum_type, str) or types == {str}:
+        if issubclass(enum_type, str) or types == {str}:
             result['type'] = 'string'
-        elif isinstance(enum_type, int) or types == {int}:
+        elif issubclass(enum_type, int) or types == {int}:
             result['type'] = 'integer'
-        elif isinstance(enum_type, float) or types == {float}:
+        elif issubclass(enum_type, float) or types == {float}:
             result['type'] = 'number'
         elif types == {bool}:
             result['type'] = 'boolean'
