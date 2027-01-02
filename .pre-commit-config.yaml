@@ -18,7 +18,7 @@ repos:
         exclude: '^uv\.lock$'
 
   - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.24.2
+    rev: v0.25.0
     hooks:
       - id: markdownlint-cli2
 
