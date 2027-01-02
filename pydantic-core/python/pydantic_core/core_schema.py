@@ -4699,6 +4699,7 @@ ErrorType: TypeAlias = Literal[
     'date_parsing',
     'date_from_datetime_parsing',
     'date_from_datetime_inexact',
+    'date_from_datetime_offset',
     'date_past',
     'date_future',
     'time_type',
