@@ -37,7 +37,7 @@ from typing_extensions import (  # noqa: UP035 (for `get_args` and `get_origin`)
     get_origin,
 )
 
-from ._internal import _fields, _utils, _validators
+from ._internal import _constraints, _fields, _utils, _validators
 from .annotated_handlers import GetCoreSchemaHandler, GetJsonSchemaHandler
 from .errors import PydanticUserError
 from .json_schema import JsonSchemaValue
@@ -113,13 +113,6 @@ __all__ = (
 
 
 T = TypeVar('T')
-
-
-class _PydanticGeneralMetadata(_fields.PydanticMetadata, BaseMetadata):
-    """Pydantic general metadata like `max_digits`."""
-
-    def __init__(self, **metadata: Any) -> None:
-        self.__dict__ = metadata
 
 
 @_dataclasses.dataclass
@@ -736,27 +729,23 @@ class StringConstraints(annotated_types.GroupedMetadata):
     pattern: str | Pattern[str] | None = None
     ascii_only: bool | None = None
 
-    def __iter__(self) -> Iterator[BaseMetadata]:
+    def __iter__(self) -> Iterator[BaseMetadata | _fields.PydanticMetadata]:
         if self.min_length is not None:
             yield MinLen(self.min_length)
         if self.max_length is not None:
             yield MaxLen(self.max_length)
         if self.strict is not None:
             yield Strict(self.strict)
-        if (
-            self.strip_whitespace is not None
-            or self.pattern is not None
-            or self.to_lower is not None
-            or self.to_upper is not None
-            or self.ascii_only is not None
-        ):
-            yield _PydanticGeneralMetadata(
-                strip_whitespace=self.strip_whitespace,
-                to_upper=self.to_upper,
-                to_lower=self.to_lower,
-                pattern=self.pattern,
-                ascii_only=self.ascii_only,
-            )
+        if self.strip_whitespace is not None:
+            yield _constraints.StripWhitespace(self.strip_whitespace)
+        if self.to_upper is not None:
+            yield _constraints.ToUpper(self.to_upper)
+        if self.to_lower is not None:
+            yield _constraints.ToLower(self.to_lower)
+        if self.pattern is not None:
+            yield _constraints.Pattern(self.pattern)
+        if self.ascii_only is not None:
+            yield _constraints.AsciiOnly(self.ascii_only)
 
 
 def constr(
@@ -1129,7 +1118,8 @@ def condecimal(
         Strict(strict) if strict is not None else None,
         annotated_types.Interval(gt=gt, ge=ge, lt=lt, le=le),
         annotated_types.MultipleOf(multiple_of) if multiple_of is not None else None,
-        _PydanticGeneralMetadata(max_digits=max_digits, decimal_places=decimal_places),
+        _constraints.MaxDigits(max_digits) if max_digits is not None else None,
+        _constraints.DecimalPlaces(decimal_places) if decimal_places is not None else None,
         AllowInfNan(allow_inf_nan) if allow_inf_nan is not None else None,
     ]
 

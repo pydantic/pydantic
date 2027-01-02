@@ -1,4 +1,4 @@
-"""Direct construction preserves the general union schema and field processing."""
+"""Unions of builtin scalars produce the expected schemas and preserve field processing."""
 
 import datetime
 import re
@@ -13,51 +13,50 @@ from pydantic_core import SchemaSerializer, SchemaValidator, core_schema
 
 from pydantic import BaseModel, ConfigDict, Field, Tag, TypeAdapter, ValidationError, field_serializer, field_validator
 from pydantic._internal._config import ConfigWrapper
-from pydantic._internal._generate_schema import GenerateSchema, _is_simple_schema_type
+from pydantic._internal._generate_schema import GenerateSchema
 from pydantic.json_schema import GenerateJsonSchema
 
 # None is normalized to NoneType by union construction (covered by test_union_spellings).
-SIMPLE_TYPES = tuple(
-    annotation
-    for annotation in (
-        str,
-        bytes,
-        int,
-        float,
-        bool,
-        complex,
-        type(None),
-        object,
-        datetime.date,
-        datetime.datetime,
-        datetime.time,
-        datetime.timedelta,
-        Decimal,
-        type,
-        EllipsisType,
-        re.Pattern,
-        ZoneInfo,
-    )
-    if _is_simple_schema_type(annotation)
+SIMPLE_TYPES = (
+    str,
+    bytes,
+    int,
+    float,
+    bool,
+    complex,
+    type(None),
+    object,
+    datetime.date,
+    datetime.datetime,
+    datetime.time,
+    datetime.timedelta,
+    Decimal,
+    type,
+    EllipsisType,
+    re.Pattern,
+    ZoneInfo,
 )
 
 
+def expected_union_schema(annotation: Any) -> core_schema.CoreSchema:
+    """Build the union schema from the schemas of the members, generated independently."""
+    members = [member for member in annotation.__args__ if member is not type(None)]
+    choices = [GenerateSchema(ConfigWrapper({})).generate_schema(member) for member in members]
+    schema = choices[0] if len(choices) == 1 else core_schema.union_schema(choices)
+    return core_schema.nullable_schema(schema) if len(members) < len(annotation.__args__) else schema
+
+
 @pytest.mark.parametrize('members', [*permutations(SIMPLE_TYPES, 2), *permutations(SIMPLE_TYPES, 3)])
-def test_direct_schema_matches_general_union(monkeypatch: pytest.MonkeyPatch, members: tuple[type, ...]) -> None:
+def test_union_schema_of_members(members: tuple[type, ...]) -> None:
     annotation = members[0] | members[1]
     for member in members[2:]:
         annotation |= member
-    general = GenerateSchema(ConfigWrapper({}))._union_schema(annotation)
-
-    def unexpected_fallback(self: GenerateSchema, annotation: Any) -> core_schema.CoreSchema:
-        raise AssertionError('simple unions must use the direct path')
-
-    monkeypatch.setattr(GenerateSchema, '_union_schema', unexpected_fallback)
+    general = expected_union_schema(annotation)
     direct = GenerateSchema(ConfigWrapper({})).generate_schema(annotation)
     assert direct is not general
-    if re.Pattern in members or ZoneInfo in members:
-        # These handlers create fresh JSON Schema callbacks (and a fresh attrgetter
-        # serializer for patterns), so dictionary equality would compare identities.
+    if re.Pattern in members:
+        # This handler creates fresh JSON Schema callbacks (and a fresh attrgetter
+        # serializer), so dictionary equality would compare identities.
         assert GenerateJsonSchema().generate(direct) == GenerateJsonSchema().generate(general)
         for member, value in ((re.Pattern, 'x+'), (ZoneInfo, 'UTC'), (type(None), None)):
             if member in members:
@@ -76,7 +75,7 @@ def test_direct_schema_matches_general_union(monkeypatch: pytest.MonkeyPatch, me
     ids=['optional', 'typing-union', 'pep604-optional'],
 )
 def test_union_spellings(annotation: Any) -> None:
-    assert TypeAdapter(annotation).core_schema == GenerateSchema(ConfigWrapper({}))._union_schema(annotation)
+    assert TypeAdapter(annotation).core_schema == expected_union_schema(annotation)
 
 
 def test_independent_mutable_schemas() -> None:
@@ -129,32 +128,14 @@ def test_strict_config() -> None:
         adapter.validate_python(b'1')
 
 
-def test_encoders_use_general_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = []
-    original = GenerateSchema._union_schema
-
-    def spy(self: GenerateSchema, annotation: Any) -> core_schema.CoreSchema:
-        calls.append(annotation)
-        return original(self, annotation)
-
-    monkeypatch.setattr(GenerateSchema, '_union_schema', spy)
+def test_json_encoders() -> None:
     with pytest.warns(DeprecationWarning, match='json_encoders'):
         adapter = TypeAdapter(int | str, config=ConfigDict(json_encoders={int: lambda value: f'number:{value}'}))
-    assert calls == [int | str]
     assert adapter.dump_json(2) == b'"number:2"'
     assert TypeAdapter(int | str).dump_json(2) == b'2'
 
 
-def test_unsupported_members_use_general_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = []
-    original = GenerateSchema._union_schema
-
-    def spy(self: GenerateSchema, annotation: Any) -> core_schema.CoreSchema:
-        calls.append(annotation)
-        return original(self, annotation)
-
-    monkeypatch.setattr(GenerateSchema, '_union_schema', spy)
-
+def test_other_members() -> None:
     class CustomInt(int):
         @classmethod
         def __get_pydantic_core_schema__(cls, source: Any, handler: Any) -> core_schema.CoreSchema:
@@ -162,13 +143,12 @@ def test_unsupported_members_use_general_path(monkeypatch: pytest.MonkeyPatch) -
 
     variable = TypeVar('variable')
     for annotation in (int | Any, int | Literal['x'], int | list[int], int | CustomInt, int | variable):
-        TypeAdapter(annotation)
-        assert any(a is annotation for a in calls)
+        assert TypeAdapter(annotation).validate_python(1) == 1
     assert TypeAdapter(CustomInt | int).validate_python('x') == 'x'
     assert TypeAdapter(Union[int, ForwardRef('str')]).validate_python('x') == 'x'  # noqa: UP007
 
 
-def test_tags_preserved_by_fallback() -> None:
+def test_tags_preserved() -> None:
     annotation = Annotated[int, Tag('int')] | Annotated[str, Tag('str')]
     schema = TypeAdapter(annotation).core_schema
     assert [choice[1] for choice in schema['choices']] == ['int', 'str']

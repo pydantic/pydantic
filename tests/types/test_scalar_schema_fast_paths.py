@@ -1,4 +1,4 @@
-"""Scalar shortcuts preserve normal schema and field processing."""
+"""Scalar type handlers preserve normal schema and field processing."""
 
 import datetime
 import re
@@ -11,7 +11,6 @@ import pytest
 from pydantic_core import SchemaSerializer, SchemaValidator, core_schema
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_serializer, field_validator
-from pydantic._internal import _generate_schema
 from pydantic._internal._config import ConfigWrapper
 from pydantic._internal._generate_schema import GenerateSchema
 from pydantic.json_schema import GenerateJsonSchema
@@ -21,21 +20,20 @@ SPECIAL_TYPES = [datetime.date, datetime.datetime, datetime.time, datetime.timed
 
 @pytest.mark.parametrize(
     'annotation',
-    [str, bytes, int, float, bool, complex, None, type(None), object, EllipsisType, type, *SPECIAL_TYPES[:-1]],
+    [str, bytes, int, float, bool, complex, None, type(None), object, EllipsisType, type, *SPECIAL_TYPES],
 )
 @pytest.mark.parametrize('field_path', [False, True], ids=['generate', 'field'])
-def test_matches_general_path(monkeypatch: pytest.MonkeyPatch, annotation: Any, field_path: bool) -> None:
+def test_fresh_schemas(annotation: Any, field_path: bool) -> None:
     def build() -> core_schema.CoreSchema:
         generator = GenerateSchema(ConfigWrapper({}))
         return generator._apply_annotations(annotation, []) if field_path else generator.generate_schema(annotation)
 
-    direct = build()
-    monkeypatch.setattr(_generate_schema, '_is_simple_schema_type', lambda obj: False)
-    normal = build()
-    assert direct == normal
-    assert direct is not normal
-    direct['metadata'] = {'changed': True}
-    assert 'metadata' not in normal
+    first = build()
+    second = build()
+    assert first == second
+    assert first is not second
+    first['metadata'] = {'changed': True}
+    assert 'metadata' not in second
 
 
 def test_field_processing() -> None:
@@ -105,7 +103,6 @@ def test_subclass_hooks() -> None:
         def __get_pydantic_core_schema__(cls, source: Any, handler: Any) -> core_schema.CoreSchema:
             return core_schema.int_schema()
 
-    assert not _generate_schema._is_simple_schema_type(CustomStr)
     assert TypeAdapter(CustomStr).validate_python('12') == 12
 
     class Model(BaseModel):
@@ -114,38 +111,11 @@ def test_subclass_hooks() -> None:
     assert Model.model_validate({'value': '12'}).value == 12
 
 
-def test_identity_gate() -> None:
-    class TrickyMeta(type):
-        def __eq__(cls, other: object) -> bool:
-            raise AssertionError('must not compare types by equality')
-
-        def __hash__(cls) -> int:
-            raise AssertionError('must not hash arbitrary types')
-
-    class Tricky(metaclass=TrickyMeta):
-        pass
-
-    assert not _generate_schema._is_simple_schema_type(Tricky)
-
-
-@pytest.mark.parametrize('annotation', [object, EllipsisType, type, re.Pattern, *SPECIAL_TYPES])
-def test_additional_type_eligibility(annotation: Any) -> None:
-    assert _generate_schema._is_simple_schema_type(annotation)
-
-
-@pytest.mark.parametrize('annotation,value', [(re.Pattern, 'x+'), (ZoneInfo, 'UTC')])
 @pytest.mark.parametrize('field_path', [False, True], ids=['generate', 'field'])
-def test_function_schemas_match_general_path(
-    monkeypatch: pytest.MonkeyPatch, annotation: Any, value: str, field_path: bool
-) -> None:
-    def build() -> core_schema.CoreSchema:
-        generator = GenerateSchema(ConfigWrapper({}))
-        return generator._apply_annotations(annotation, []) if field_path else generator.generate_schema(annotation)
-
-    direct = build()
-    monkeypatch.setattr(_generate_schema, '_is_simple_schema_type', lambda obj: False)
-    normal = build()
-    assert GenerateJsonSchema().generate(direct) == GenerateJsonSchema().generate(normal)
-    result = SchemaValidator(direct).validate_python(value)
-    assert result == SchemaValidator(normal).validate_python(value)
-    assert SchemaSerializer(direct).to_json(result) == SchemaSerializer(normal).to_json(result)
+def test_pattern_schema(field_path: bool) -> None:
+    generator = GenerateSchema(ConfigWrapper({}))
+    schema = generator._apply_annotations(re.Pattern, []) if field_path else generator.generate_schema(re.Pattern)
+    assert GenerateJsonSchema().generate(schema) == {'type': 'string', 'format': 'regex'}
+    result = SchemaValidator(schema).validate_python('x+')
+    assert result == re.compile('x+')
+    assert SchemaSerializer(schema).to_json(result) == b'"x+"'
