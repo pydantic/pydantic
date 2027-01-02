@@ -10,7 +10,7 @@ from copy import copy
 from enum import Enum
 from inspect import Parameter
 from itertools import chain
-from typing import TYPE_CHECKING, Any, Literal, get_origin
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, get_origin
 
 from pydantic_core import CoreSchema, core_schema
 from typing_extensions import is_typeddict
@@ -28,15 +28,17 @@ from pydantic._internal._fields import (
     rebuild_model_fields,
     update_field_from_config,
 )
-from pydantic._internal._generics import get_model_typevars_map, get_standard_typevars_map, replace_types
+from pydantic._internal._generics import get_model_typevars_map, replace_types
 from pydantic._internal._import_utils import import_cached_base_model, import_cached_field_info
 from pydantic._internal._mock_val_ser import MockCoreSchema
 from pydantic._internal._model_construction import ModelMetaclass
 from pydantic._internal._schema_gen._annotations_handler import AnnotationsHandler
 from pydantic._internal._schema_gen._conditions import Predicate
-from pydantic._internal._schema_gen._type_handlers import TypeHandler
+from pydantic._internal._schema_gen._type_handlers import ClassTypeHandler, TypeHandler
 from pydantic._internal._schema_gen._type_registry import default_registry
+from pydantic._internal._schema_gen._types._utils import apply_constraints
 from pydantic.errors import PydanticSchemaGenerationError, PydanticUndefinedAnnotation, PydanticUserError
+from pydantic.types import Strict
 from pydantic.warnings import TypedDictExtraConfigWarning
 
 # Note: this module is imported lazily by `_generate_schema` (see `_get_default_registry()`), so there's no import cycle:
@@ -208,153 +210,141 @@ class ModelTypeHandler(TypeHandler):
 
 
 @default_registry.register
-class TypedDictTypeHandler(TypeHandler):
-    """Type handler for typed dictionaries."""
+class TypedDictTypeHandler(ClassTypeHandler):
+    """Type handler for typed dictionaries.
+
+    To be able to build a `DecoratorInfos` instance for the `TypedDict` class (which will include
+    validators, serializers, etc.), we need to have access to the original bases of the class
+    (see https://docs.python.org/3/library/types.html#types.get_original_bases).
+    However, the `__orig_bases__` attribute was only added in 3.12 (https://github.com/python/cpython/pull/103698).
+
+    For this reason, we require Python 3.12 (or using the `typing_extensions` backport).
+    """
 
     match_condition = Predicate(is_typeddict)
+    known_metadata = frozenset({Strict})
 
-    def get_reference(self, obj: Any, origin: Any | None) -> str:
-        return _type_refs.class_type_ref(obj, origin)
-
-    def _generate_schema(self, obj: Any, origin: Any | None, annotations_handler: AnnotationsHandler) -> CoreSchema:
-        return self._typed_dict_schema(self.schema_generator, obj, origin)
-
-    def handle_type(self, type: Any, annotations_handler: AnnotationsHandler) -> CoreSchema:
-        return self._typed_dict_schema(self.schema_generator, type, None)
-
-    def _typed_dict_schema(self, gen: GenerateSchema, typed_dict_cls: Any, origin: Any) -> CoreSchema:
-        """Generate a core schema for a `TypedDict` class.
-
-        To be able to build a `DecoratorInfos` instance for the `TypedDict` class (which will include
-        validators, serializers, etc.), we need to have access to the original bases of the class
-        (see https://docs.python.org/3/library/types.html#types.get_original_bases).
-        However, the `__orig_bases__` attribute was only added in 3.12 (https://github.com/python/cpython/pull/103698).
-
-        For this reason, we require Python 3.12 (or using the `typing_extensions` backport).
-        """
+    def handle_type(
+        self, cls: type[Any], typevars_map: dict[TypeVar, Any], annotations_handler: AnnotationsHandler
+    ) -> CoreSchema:
+        gen = self.schema_generator
+        typed_dict_cls = cls
         FieldInfo = import_cached_field_info()
 
-        with gen.model_type_stack.push(typed_dict_cls):
-            typevars_map = get_standard_typevars_map(typed_dict_cls)
-            if origin is not None:
-                typed_dict_cls = origin
+        if not _SUPPORTS_TYPEDDICT and type(typed_dict_cls).__module__ == 'typing':
+            raise PydanticUserError(
+                'Please use `typing_extensions.TypedDict` instead of `typing.TypedDict` on Python < 3.12.',
+                code='typed-dict-version',
+            )
 
-            if not _SUPPORTS_TYPEDDICT and type(typed_dict_cls).__module__ == 'typing':
-                raise PydanticUserError(
-                    'Please use `typing_extensions.TypedDict` instead of `typing.TypedDict` on Python < 3.12.',
-                    code='typed-dict-version',
-                )
+        try:
+            # if a typed dictionary class doesn't have config, we use the parent's config, hence a default of `None`
+            # see https://github.com/pydantic/pydantic/issues/10917
+            config: ConfigDict | None = get_attribute_from_bases(typed_dict_cls, '__pydantic_config__')
+        except AttributeError:
+            config = None
+
+        with gen._config_wrapper_stack.push(config):
+            core_config = gen._config_wrapper.core_config(title=typed_dict_cls.__name__)
+
+            required_keys: frozenset[str] = typed_dict_cls.__required_keys__
+
+            fields: dict[str, core_schema.TypedDictField] = {}
+
+            decorators = DecoratorInfos.build(typed_dict_cls, replace_wrapped_methods=False)
+            decorators.update_from_config(gen._config_wrapper)
+
+            if gen._config_wrapper.use_attribute_docstrings:
+                field_docstrings = extract_docstrings_from_cls(typed_dict_cls, use_inspect=True)
+            else:
+                field_docstrings = None
 
             try:
-                # if a typed dictionary class doesn't have config, we use the parent's config, hence a default of `None`
-                # see https://github.com/pydantic/pydantic/issues/10917
-                config: ConfigDict | None = get_attribute_from_bases(typed_dict_cls, '__pydantic_config__')
-            except AttributeError:
-                config = None
+                annotations = _typing_extra.get_cls_type_hints(typed_dict_cls, ns_resolver=gen._ns_resolver)
+            except NameError as e:
+                raise PydanticUndefinedAnnotation.from_name_error(e) from e
 
-            with gen._config_wrapper_stack.push(config):
-                core_config = gen._config_wrapper.core_config(title=typed_dict_cls.__name__)
+            readonly_fields: list[str] = []
 
-                required_keys: frozenset[str] = typed_dict_cls.__required_keys__
+            for field_name, annotation in annotations.items():
+                field_info = FieldInfo.from_annotation(annotation, _source=AnnotationSource.TYPED_DICT)
+                field_info.annotation = replace_types(field_info.annotation, typevars_map)
 
-                fields: dict[str, core_schema.TypedDictField] = {}
+                required = (
+                    field_name in required_keys or 'required' in field_info._qualifiers
+                ) and 'not_required' not in field_info._qualifiers
+                if 'read_only' in field_info._qualifiers:
+                    readonly_fields.append(field_name)
 
-                decorators = DecoratorInfos.build(typed_dict_cls, replace_wrapped_methods=False)
-                decorators.update_from_config(gen._config_wrapper)
+                if field_docstrings is not None and field_info.description is None and field_name in field_docstrings:
+                    field_info.description = field_docstrings[field_name]
+                update_field_from_config(gen._config_wrapper, field_name, field_info)
 
-                if gen._config_wrapper.use_attribute_docstrings:
-                    field_docstrings = extract_docstrings_from_cls(typed_dict_cls, use_inspect=True)
-                else:
-                    field_docstrings = None
-
-                try:
-                    annotations = _typing_extra.get_cls_type_hints(typed_dict_cls, ns_resolver=gen._ns_resolver)
-                except NameError as e:
-                    raise PydanticUndefinedAnnotation.from_name_error(e) from e
-
-                readonly_fields: list[str] = []
-
-                for field_name, annotation in annotations.items():
-                    field_info = FieldInfo.from_annotation(annotation, _source=AnnotationSource.TYPED_DICT)
-                    field_info.annotation = replace_types(field_info.annotation, typevars_map)
-
-                    required = (
-                        field_name in required_keys or 'required' in field_info._qualifiers
-                    ) and 'not_required' not in field_info._qualifiers
-                    if 'read_only' in field_info._qualifiers:
-                        readonly_fields.append(field_name)
-
-                    if (
-                        field_docstrings is not None
-                        and field_info.description is None
-                        and field_name in field_docstrings
-                    ):
-                        field_info.description = field_docstrings[field_name]
-                    update_field_from_config(gen._config_wrapper, field_name, field_info)
-
-                    fields[field_name] = gen._generate_td_field_schema(
-                        field_name, field_info, decorators, required=required
-                    )
-
-                if readonly_fields:
-                    fields_repr = ', '.join(repr(f) for f in readonly_fields)
-                    plural = len(readonly_fields) >= 2
-                    warnings.warn(
-                        f'Item{"s" if plural else ""} {fields_repr} on TypedDict class {typed_dict_cls.__name__!r} '
-                        f'{"are" if plural else "is"} using the `ReadOnly` qualifier. Pydantic will not protect items '
-                        'from any mutation on dictionary instances.',
-                        UserWarning,
-                    )
-
-                extra_behavior: core_schema.ExtraBehavior = 'ignore'
-                extras_schema: CoreSchema | None = None  # For 'allow', equivalent to `Any` - no validation performed.
-
-                is_closed, extra_items, extra_items_readonly = _get_typed_dict_extra_items(typed_dict_cls)
-                if is_closed:
-                    extra_behavior = 'forbid'
-                    extras_schema = None
-                elif not typing_objects.is_noextraitems(extra_items):
-                    extra_behavior = 'allow'
-                    extras_schema = gen.generate_schema(replace_types(extra_items, typevars_map))
-
-                if extra_items_readonly:
-                    warnings.warn(
-                        f'Extra items on TypedDict class {typed_dict_cls.__name__!r} are using the `ReadOnly` qualifier. '
-                        'Pydantic will not protect items from any mutation on dictionary instances.',
-                        UserWarning,
-                    )
-
-                if (config_extra := gen._config_wrapper.extra) in ('allow', 'forbid'):
-                    if is_closed and config_extra == 'allow':
-                        warnings.warn(
-                            f"TypedDict class {typed_dict_cls.__qualname__!r} is closed, but 'extra' configuration "
-                            "is set to `'allow'`. The 'extra' configuration value will be ignored.",
-                            category=TypedDictExtraConfigWarning,
-                        )
-                    elif not typing_objects.is_noextraitems(extra_items) and config_extra == 'forbid':
-                        warnings.warn(
-                            f"TypedDict class {typed_dict_cls.__qualname__!r} allows extra items, but 'extra' configuration "
-                            "is set to `'forbid'`. The 'extra' configuration value will be ignored.",
-                            category=TypedDictExtraConfigWarning,
-                        )
-                    else:
-                        extra_behavior = config_extra
-
-                td_schema = core_schema.typed_dict_schema(
-                    fields,
-                    cls=typed_dict_cls,
-                    computed_fields=[
-                        gen._computed_field_schema(d, decorators.field_serializers)
-                        for d in decorators.computed_fields.values()
-                    ],
-                    extra_behavior=extra_behavior,
-                    extras_schema=extras_schema,
-                    config=core_config,
+                fields[field_name] = gen._generate_td_field_schema(
+                    field_name, field_info, decorators, required=required
                 )
 
-                schema = gen._apply_model_serializers(td_schema, decorators.model_serializers.values())
-                schema = apply_model_validators(schema, decorators.model_validators.values(), 'all')
-                return schema
+            if readonly_fields:
+                fields_repr = ', '.join(repr(f) for f in readonly_fields)
+                plural = len(readonly_fields) >= 2
+                warnings.warn(
+                    f'Item{"s" if plural else ""} {fields_repr} on TypedDict class {typed_dict_cls.__name__!r} '
+                    f'{"are" if plural else "is"} using the `ReadOnly` qualifier. Pydantic will not protect items '
+                    'from any mutation on dictionary instances.',
+                    UserWarning,
+                )
+
+            extra_behavior: core_schema.ExtraBehavior = 'ignore'
+            extras_schema: CoreSchema | None = None  # For 'allow', equivalent to `Any` - no validation performed.
+
+            is_closed, extra_items, extra_items_readonly = _get_typed_dict_extra_items(typed_dict_cls)
+            if is_closed:
+                extra_behavior = 'forbid'
+                extras_schema = None
+            elif not typing_objects.is_noextraitems(extra_items):
+                extra_behavior = 'allow'
+                extras_schema = gen.generate_schema(replace_types(extra_items, typevars_map))
+
+            if extra_items_readonly:
+                warnings.warn(
+                    f'Extra items on TypedDict class {typed_dict_cls.__name__!r} are using the `ReadOnly` qualifier. '
+                    'Pydantic will not protect items from any mutation on dictionary instances.',
+                    UserWarning,
+                )
+
+            if (config_extra := gen._config_wrapper.extra) in ('allow', 'forbid'):
+                if is_closed and config_extra == 'allow':
+                    warnings.warn(
+                        f"TypedDict class {typed_dict_cls.__qualname__!r} is closed, but 'extra' configuration "
+                        "is set to `'allow'`. The 'extra' configuration value will be ignored.",
+                        category=TypedDictExtraConfigWarning,
+                    )
+                elif not typing_objects.is_noextraitems(extra_items) and config_extra == 'forbid':
+                    warnings.warn(
+                        f"TypedDict class {typed_dict_cls.__qualname__!r} allows extra items, but 'extra' configuration "
+                        "is set to `'forbid'`. The 'extra' configuration value will be ignored.",
+                        category=TypedDictExtraConfigWarning,
+                    )
+                else:
+                    extra_behavior = config_extra
+
+            td_schema = core_schema.typed_dict_schema(
+                fields,
+                cls=typed_dict_cls,
+                computed_fields=[
+                    gen._computed_field_schema(d, decorators.field_serializers)
+                    for d in decorators.computed_fields.values()
+                ],
+                extra_behavior=extra_behavior,
+                extras_schema=extras_schema,
+                config=core_config,
+            )
+            # Applied before the model serializers and validators wrap the schema:
+            apply_constraints(td_schema, annotations_handler)
+
+            schema = gen._apply_model_serializers(td_schema, decorators.model_serializers.values())
+            schema = apply_model_validators(schema, decorators.model_validators.values(), 'all')
+            return schema
 
 
 @default_registry.register
@@ -363,12 +353,16 @@ class EnumTypeHandler(TypeHandler):
 
     # NOTE: this must be registered before the named tuple type handler, as enums values can be named tuples:
     match_condition = Predicate(lambda obj: inspect.isclass(obj) and issubclass(obj, Enum))
+    known_metadata = frozenset({Strict})
+
+    def get_reference(self, obj: Any, origin: Any | None) -> str | None:
+        # Enums with no members use an `'is-instance'` core schema, not referenced:
+        return _type_refs.enum_type_ref(obj) if obj.__members__ else None
 
     def handle_type(self, type: type[Enum], annotations_handler: AnnotationsHandler) -> CoreSchema:
         enum_type = type
         cases: list[Any] = list(enum_type.__members__.values())
 
-        enum_ref = _type_refs.enum_type_ref(enum_type)
         description = None if not enum_type.__doc__ else inspect.cleandoc(enum_type.__doc__)
         if description == 'An enumeration.':
             # This is the default value provided by enum.EnumMeta.__new__(), don't use it
@@ -393,18 +387,18 @@ class EnumTypeHandler(TypeHandler):
                 original_schema.update(js_updates)
                 return json_schema
 
-            return core_schema.enum_schema(
+            enum_schema = core_schema.enum_schema(
                 enum_type,
                 cases,
                 sub_type=sub_type,
-                ref=enum_ref,
                 metadata={'pydantic_js_functions': [get_json_schema]},
             )
+            return apply_constraints(enum_schema, annotations_handler)
 
         else:
 
             def get_json_schema_no_cases(_, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
-                json_schema = handler(core_schema.enum_schema(enum_type, cases, sub_type=sub_type, ref=enum_ref))
+                json_schema = handler(core_schema.enum_schema(enum_type, cases, sub_type=sub_type))
                 original_schema = handler.resolve_ref_schema(json_schema)
                 original_schema.update(js_updates)
                 return json_schema
@@ -415,6 +409,7 @@ class EnumTypeHandler(TypeHandler):
             # subclass enum.Enum (or subclasses of enum.Enum) if all parent classes have no cases.
             # We use the get_json_schema function when an Enum subclass has been declared with no cases
             # so that we can still generate a valid json schema.
+            # The known metadata (`Strict`) isn't applied, as the instance check is always strict.
             return core_schema.is_instance_schema(
                 enum_type,
                 metadata={'pydantic_js_functions': [get_json_schema_no_cases]},
@@ -422,56 +417,45 @@ class EnumTypeHandler(TypeHandler):
 
 
 @default_registry.register
-class NamedTupleTypeHandler(TypeHandler):
+class NamedTupleTypeHandler(ClassTypeHandler):
     """Type handler for named tuples."""
 
     match_condition = Predicate(_typing_extra.is_namedtuple)
 
-    def get_reference(self, obj: Any, origin: Any | None) -> str:
-        return _type_refs.class_type_ref(obj, origin)
+    def handle_type(
+        self, cls: type[Any], typevars_map: dict[TypeVar, Any], annotations_handler: AnnotationsHandler
+    ) -> CoreSchema:
+        gen = self.schema_generator
+        namedtuple_cls = cls
 
-    def _generate_schema(self, obj: Any, origin: Any | None, annotations_handler: AnnotationsHandler) -> CoreSchema:
-        return self._namedtuple_schema(self.schema_generator, obj, origin)
+        try:
+            annotations = _typing_extra.get_cls_type_hints(namedtuple_cls, ns_resolver=gen._ns_resolver)
+        except NameError as e:
+            raise PydanticUndefinedAnnotation.from_name_error(e) from e
 
-    def handle_type(self, type: Any, annotations_handler: AnnotationsHandler) -> CoreSchema:
-        return self._namedtuple_schema(self.schema_generator, type, None)
+        # Filter annotations to only include fields that are actually in the NamedTuple
+        # (as subclassing an existing NamedTuple is not supported yet - see https://github.com/python/typing/issues/427)
+        # and use `Any` if no annotation exist (i.e. when using `collections.namedtuple()`).
+        annotations = {field_name: annotations.get(field_name, Any) for field_name in namedtuple_cls._fields}
 
-    def _namedtuple_schema(self, gen: GenerateSchema, namedtuple_cls: Any, origin: Any) -> CoreSchema:
-        """Generate schema for a NamedTuple."""
-        with gen.model_type_stack.push(namedtuple_cls):
-            typevars_map = get_standard_typevars_map(namedtuple_cls)
-            if origin is not None:
-                namedtuple_cls = origin
+        if typevars_map:
+            annotations = {
+                field_name: replace_types(annotation, typevars_map) for field_name, annotation in annotations.items()
+            }
 
-            try:
-                annotations = _typing_extra.get_cls_type_hints(namedtuple_cls, ns_resolver=gen._ns_resolver)
-            except NameError as e:
-                raise PydanticUndefinedAnnotation.from_name_error(e) from e
-
-            # Filter annotations to only include fields that are actually in the NamedTuple
-            # (as subclassing an existing NamedTuple is not supported yet - see https://github.com/python/typing/issues/427)
-            # and use `Any` if no annotation exist (i.e. when using `collections.namedtuple()`).
-            annotations = {field_name: annotations.get(field_name, Any) for field_name in namedtuple_cls._fields}
-
-            if typevars_map:
-                annotations = {
-                    field_name: replace_types(annotation, typevars_map)
-                    for field_name, annotation in annotations.items()
-                }
-
-            schema = core_schema.named_tuple_schema(
-                namedtuple_cls,
-                [
-                    self._generate_namedtuple_field_schema(
-                        gen,
-                        field_name,
-                        annotation,
-                        default=namedtuple_cls._field_defaults.get(field_name, Parameter.empty),
-                    )
-                    for field_name, annotation in annotations.items()
-                ],
-            )
-            return schema
+        schema = core_schema.named_tuple_schema(
+            namedtuple_cls,
+            [
+                self._generate_namedtuple_field_schema(
+                    gen,
+                    field_name,
+                    annotation,
+                    default=namedtuple_cls._field_defaults.get(field_name, Parameter.empty),
+                )
+                for field_name, annotation in annotations.items()
+            ],
+        )
+        return schema
 
     def _generate_namedtuple_field_schema(
         self,
@@ -512,14 +496,11 @@ class NamedTupleTypeHandler(TypeHandler):
 
 
 @default_registry.register
-class DataclassTypeHandler(TypeHandler):
+class DataclassTypeHandler(ClassTypeHandler):
     """Type handler for dataclasses (Pydantic or standard library ones)."""
 
     # `dataclasses.is_dataclass()` coerces dataclass instances to types, but we only handle the case of a dataclass type here:
     match_condition = Predicate(dataclasses.is_dataclass)
-
-    def get_reference(self, obj: Any, origin: Any | None) -> str:
-        return _type_refs.class_type_ref(obj, origin)
 
     def get_existing_schema(self, obj: Any, origin: Any | None) -> CoreSchema | None:
         # Only Pydantic dataclasses have a core schema:
@@ -528,111 +509,101 @@ class DataclassTypeHandler(TypeHandler):
             return None
         return schema
 
-    def _generate_schema(self, obj: Any, origin: Any | None, annotations_handler: AnnotationsHandler) -> CoreSchema:
-        return self._dataclass_schema(self.schema_generator, obj, origin)
-
-    def handle_type(self, type: Any, annotations_handler: AnnotationsHandler) -> CoreSchema:
-        return self._dataclass_schema(self.schema_generator, type, None)
-
-    def _dataclass_schema(
-        self, gen: GenerateSchema, dataclass: type[StandardDataclass], origin: type[StandardDataclass] | None
+    def handle_type(
+        self, cls: type[Any], typevars_map: dict[TypeVar, Any], annotations_handler: AnnotationsHandler
     ) -> CoreSchema:
-        """Generate schema for a dataclass."""
-        with gen.model_type_stack.push(dataclass):
-            typevars_map = get_standard_typevars_map(dataclass)
-            if origin is not None:
-                dataclass = origin
+        gen = self.schema_generator
+        dataclass: type[StandardDataclass] = cls
 
-            # if (plain) dataclass doesn't have config, we use the parent's config, hence a default of `None`
-            # (Pydantic dataclasses have an empty dict config by default).
-            # see https://github.com/pydantic/pydantic/issues/10917
-            config = getattr(dataclass, '__pydantic_config__', None)
+        # if (plain) dataclass doesn't have config, we use the parent's config, hence a default of `None`
+        # (Pydantic dataclasses have an empty dict config by default).
+        # see https://github.com/pydantic/pydantic/issues/10917
+        config = getattr(dataclass, '__pydantic_config__', None)
 
-            from pydantic.dataclasses import is_pydantic_dataclass
+        from pydantic.dataclasses import is_pydantic_dataclass
 
-            with gen._ns_resolver.push(dataclass), gen._config_wrapper_stack.push(config):
-                if is_pydantic_dataclass(dataclass):
-                    if dataclass.__pydantic_fields_complete__():
-                        # Copy the field info instances to avoid mutating the `FieldInfo` instances
-                        # of the generic dataclass generic origin (e.g. `apply_typevars_map` below).
-                        # Note that we don't apply `deepcopy` on `__pydantic_fields__` because we
-                        # don't want to copy the `FieldInfo` attributes:
-                        fields = {
-                            f_name: copy(field_info) for f_name, field_info in dataclass.__pydantic_fields__.items()
-                        }
-                        if typevars_map:
-                            for field in fields.values():
-                                field.apply_typevars_map(typevars_map, *gen._types_namespace)
-                    else:
-                        try:
-                            fields = rebuild_dataclass_fields(
-                                dataclass,
-                                config_wrapper=gen._config_wrapper,
-                                ns_resolver=gen._ns_resolver,
-                                typevars_map=typevars_map or {},
-                            )
-                        except NameError as e:
-                            raise PydanticUndefinedAnnotation.from_name_error(e) from e
+        with gen._ns_resolver.push(dataclass), gen._config_wrapper_stack.push(config):
+            if is_pydantic_dataclass(dataclass):
+                if dataclass.__pydantic_fields_complete__():
+                    # Copy the field info instances to avoid mutating the `FieldInfo` instances
+                    # of the generic dataclass generic origin (e.g. `apply_typevars_map` below).
+                    # Note that we don't apply `deepcopy` on `__pydantic_fields__` because we
+                    # don't want to copy the `FieldInfo` attributes:
+                    fields = {f_name: copy(field_info) for f_name, field_info in dataclass.__pydantic_fields__.items()}
+                    if typevars_map:
+                        for field in fields.values():
+                            field.apply_typevars_map(typevars_map, *gen._types_namespace)
                 else:
-                    fields = collect_dataclass_fields(
-                        dataclass,
-                        typevars_map=typevars_map,
-                        config_wrapper=gen._config_wrapper,
-                    )
-
-                if gen._config_wrapper.extra == 'allow':
-                    # disallow combination of init=False on a dataclass field and extra='allow' on a dataclass
-                    for field_name, field in fields.items():
-                        if field.init is False:
-                            raise PydanticUserError(
-                                f'Field {field_name} has `init=False` and dataclass has config setting `extra="allow"`. '
-                                f'This combination is not allowed.',
-                                code='dataclass-init-false-extra-allow',
-                            )
-
-                decorators = dataclass.__dict__.get('__pydantic_decorators__')
-                if decorators is None:
-                    decorators = DecoratorInfos.build(dataclass, replace_wrapped_methods=False)
-                    decorators.update_from_config(gen._config_wrapper)
-                # Move kw_only=False args to the start of the list, as this is how vanilla dataclasses work.
-                # Note that when kw_only is missing or None, it is treated as equivalent to kw_only=True
-                args = sorted(
-                    (gen._generate_dc_field_schema(k, v, decorators) for k, v in fields.items()),
-                    key=lambda a: a.get('kw_only') is not False,
-                )
-                has_post_init = hasattr(dataclass, '__post_init__')
-                has_slots = hasattr(dataclass, '__slots__')
-
-                args_schema = core_schema.dataclass_args_schema(
-                    dataclass.__name__,
-                    args,
-                    computed_fields=[
-                        gen._computed_field_schema(d, decorators.field_serializers)
-                        for d in decorators.computed_fields.values()
-                    ],
-                    collect_init_only=has_post_init,
-                )
-
-                model_validators = decorators.model_validators.values()
-                inner_schema = apply_model_validators(args_schema, model_validators, 'inner')
-
-                core_config = gen._config_wrapper.core_config(title=dataclass.__name__)
-
-                dc_schema = core_schema.dataclass_schema(
+                    try:
+                        fields = rebuild_dataclass_fields(
+                            dataclass,
+                            config_wrapper=gen._config_wrapper,
+                            ns_resolver=gen._ns_resolver,
+                            typevars_map=typevars_map,
+                        )
+                    except NameError as e:
+                        raise PydanticUndefinedAnnotation.from_name_error(e) from e
+            else:
+                fields = collect_dataclass_fields(
                     dataclass,
-                    inner_schema,
-                    generic_origin=origin,
-                    post_init=has_post_init,
-                    fields=[field.name for field in dataclasses.fields(dataclass)],
-                    slots=has_slots,
-                    config=core_config,
-                    # we don't use a custom __setattr__ for dataclasses, so we must
-                    # pass along the frozen config setting to the pydantic-core schema
-                    frozen=gen._config_wrapper_stack.tail.frozen,
+                    typevars_map=typevars_map,
+                    config_wrapper=gen._config_wrapper,
                 )
-                schema = gen._apply_model_serializers(dc_schema, decorators.model_serializers.values())
-                schema = apply_model_validators(schema, model_validators, 'outer')
-                return schema
+
+            if gen._config_wrapper.extra == 'allow':
+                # disallow combination of init=False on a dataclass field and extra='allow' on a dataclass
+                for field_name, field in fields.items():
+                    if field.init is False:
+                        raise PydanticUserError(
+                            f'Field {field_name} has `init=False` and dataclass has config setting `extra="allow"`. '
+                            f'This combination is not allowed.',
+                            code='dataclass-init-false-extra-allow',
+                        )
+
+            decorators = dataclass.__dict__.get('__pydantic_decorators__')
+            if decorators is None:
+                decorators = DecoratorInfos.build(dataclass, replace_wrapped_methods=False)
+                decorators.update_from_config(gen._config_wrapper)
+            # Move kw_only=False args to the start of the list, as this is how vanilla dataclasses work.
+            # Note that when kw_only is missing or None, it is treated as equivalent to kw_only=True
+            args = sorted(
+                (gen._generate_dc_field_schema(k, v, decorators) for k, v in fields.items()),
+                key=lambda a: a.get('kw_only') is not False,
+            )
+            has_post_init = hasattr(dataclass, '__post_init__')
+            has_slots = hasattr(dataclass, '__slots__')
+
+            args_schema = core_schema.dataclass_args_schema(
+                dataclass.__name__,
+                args,
+                computed_fields=[
+                    gen._computed_field_schema(d, decorators.field_serializers)
+                    for d in decorators.computed_fields.values()
+                ],
+                collect_init_only=has_post_init,
+            )
+
+            model_validators = decorators.model_validators.values()
+            inner_schema = apply_model_validators(args_schema, model_validators, 'inner')
+
+            core_config = gen._config_wrapper.core_config(title=dataclass.__name__)
+
+            dc_schema = core_schema.dataclass_schema(
+                dataclass,
+                inner_schema,
+                # Note: this currently has no effect, as the class is already the generic origin:
+                generic_origin=dataclass if typevars_map else None,
+                post_init=has_post_init,
+                fields=[field.name for field in dataclasses.fields(dataclass)],
+                slots=has_slots,
+                config=core_config,
+                # we don't use a custom __setattr__ for dataclasses, so we must
+                # pass along the frozen config setting to the pydantic-core schema
+                frozen=gen._config_wrapper_stack.tail.frozen,
+            )
+            schema = gen._apply_model_serializers(dc_schema, decorators.model_serializers.values())
+            schema = apply_model_validators(schema, model_validators, 'outer')
+            return schema
 
 
 @default_registry.register

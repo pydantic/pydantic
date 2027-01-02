@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 
 from pydantic_core import CoreSchema
+
+from pydantic._internal import _type_refs
+from pydantic._internal._generics import get_standard_typevars_map
 
 if TYPE_CHECKING:
     from pydantic._internal._generate_schema import GenerateSchema
@@ -19,7 +22,7 @@ class BaseTypeHandler(ABC):
     A type handler generates the core schema for a type, together with the metadata attached to it that it knows about.
     This means the smallest unit of work during schema generation is a type *and* its known metadata.
 
-    Implementations should subclass `TypeHandler` or `GenericTypeHandler`.
+    Implementations should subclass `TypeHandler`, `GenericTypeHandler` or `ClassTypeHandler`.
 
     A type handler instance is created each time a type is matched, and shouldn't hold any state.
     """
@@ -113,5 +116,38 @@ class GenericTypeHandler(BaseTypeHandler, ABC):
         Args:
             type: The generic type to generate the core schema for (e.g. `list` for `list[int]`).
             args: The type arguments (e.g. `(int,)` for `list[int]`), or `default_args` if unparameterized.
+            annotations_handler: The annotations handler, giving access to the known metadata.
+        """
+
+
+class ClassTypeHandler(BaseTypeHandler, ABC):
+    """The base class for type handlers of kinds of classes (e.g. typed dictionaries, dataclasses).
+
+    The matched classes can be user-defined generics (e.g. `MyTypedDict[int]`). Pydantic takes care of
+    mapping the type parameters of the class to the provided type arguments.
+    """
+
+    __slots__ = ()
+
+    def get_reference(self, obj: Any, origin: Any | None) -> str:
+        return _type_refs.class_type_ref(obj, origin)
+
+    def _generate_schema(self, obj: Any, origin: Any | None, annotations_handler: AnnotationsHandler) -> CoreSchema:
+        cls = origin if origin is not None else obj
+        typevars_map = get_standard_typevars_map(obj) or {}
+        # `typing.Self` refers to the (possibly parameterized) class:
+        with self.schema_generator.model_type_stack.push(obj):
+            return self.handle_type(cls, typevars_map, annotations_handler)
+
+    @abstractmethod
+    def handle_type(
+        self, cls: type[Any], typevars_map: dict[TypeVar, Any], annotations_handler: AnnotationsHandler
+    ) -> CoreSchema:
+        """Generate the core schema for `cls`.
+
+        Args:
+            cls: The class to generate the core schema for (e.g. `MyTypedDict` for `MyTypedDict[int]`).
+            typevars_map: The mapping between the type parameters of the class and the provided type arguments
+                (e.g. `{T: int}` for `MyTypedDict[int]`), empty if the class isn't parameterized.
             annotations_handler: The annotations handler, giving access to the known metadata.
         """

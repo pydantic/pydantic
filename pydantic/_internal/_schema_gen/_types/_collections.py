@@ -13,10 +13,9 @@ from typing import Any
 from pydantic_core import CoreSchema, core_schema
 from typing_inspection import typing_objects
 
-from pydantic._internal._generics import get_standard_typevars_map, replace_types
 from pydantic._internal._schema_gen._annotations_handler import AnnotationsHandler
 from pydantic._internal._schema_gen._conditions import TypeIs
-from pydantic._internal._schema_gen._type_handlers import GenericTypeHandler
+from pydantic._internal._schema_gen._type_handlers import GenericTypeHandler, TypeHandler
 from pydantic._internal._schema_gen._type_registry import default_registry
 from pydantic._internal._schema_gen._types._utils import LENGTH_CONSTRAINTS, apply_constraints
 from pydantic._internal._utils import smart_deepcopy
@@ -145,29 +144,22 @@ if sys.version_info >= (3, 15):
             return apply_constraints(schema, annotations_handler)
 
 
-TUPLE_TYPES: list[type] = [typing.Tuple, tuple]  # noqa: UP006
-
-
 @default_registry.register
-class TupleTypeHandler(GenericTypeHandler):
-    """Type handler for `tuple`, e.g. `tuple[int, str]` or `tuple[int, ...]`."""
+class TupleTypeHandler(TypeHandler):
+    """Type handler for `tuple`, e.g. `tuple[int, str]` or `tuple[int, ...]`.
+
+    The type arguments describe the shape of the tuple (and `tuple[()]` differs from an unparameterized `tuple`),
+    so this isn't a generic type handler.
+    """
 
     match_condition = TypeIs(tuple)
     known_metadata = COLLECTION_CONSTRAINTS
 
-    def _generate_schema(self, obj: Any, origin: Any | None, annotations_handler: AnnotationsHandler) -> CoreSchema:
-        # The arguments are extracted here, as `tuple[()]` (no arguments) differs from `tuple` (unparameterized):
-        # TODO: do we really need to resolve type vars here?
-        typevars_map = get_standard_typevars_map(obj)
-        params = self.schema_generator._get_args_resolving_forward_refs(obj)
-
-        if typevars_map and params:
-            params = tuple(replace_types(param, typevars_map) for param in params)
-        return self.handle_type(obj, params or (), annotations_handler)
-
-    def handle_type(self, type: Any, args: tuple[Any, ...], annotations_handler: AnnotationsHandler) -> CoreSchema:
+    def handle_type(self, type: Any, annotations_handler: AnnotationsHandler) -> CoreSchema:
+        args = self.schema_generator._get_args_resolving_forward_refs(type)
         if not args:
-            if type in TUPLE_TYPES:
+            if type is tuple:
+                # Unparameterized:
                 schema = core_schema.tuple_schema([core_schema.any_schema()], variadic_item_index=0)
             else:
                 # special case for `tuple[()]` which means `tuple[]` - an empty tuple

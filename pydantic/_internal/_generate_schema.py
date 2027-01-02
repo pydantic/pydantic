@@ -194,6 +194,17 @@ def _extract_json_schema_info_from_field_info(
 JsonEncoders = dict[type[Any], JsonEncoder]
 
 
+def _annotated_ref(ref: str, annotations: Iterable[Any]) -> str:
+    """Return the reference of a core schema with the given metadata applied.
+
+    Applying metadata (e.g. `Strict()`) to a core schema having a reference produces a different core schema,
+    so it needs its own reference to avoid being confused with the original one.
+    """
+    for annotation in annotations:
+        ref += f'_{annotation!r}'
+    return ref
+
+
 def _add_custom_serialization_from_json_encoders(
     json_encoders: JsonEncoders | None, tp: Any, schema: CoreSchema
 ) -> CoreSchema:
@@ -283,7 +294,6 @@ class GenerateSchema:
         'model_type_stack',
         'defs',
         '_registry',
-        '_exact_type_handlers',
     )
 
     def __init__(
@@ -299,8 +309,7 @@ class GenerateSchema:
         self.field_name_stack = _FieldNameStack()
         self.model_type_stack = _ModelTypeStack()
         self.defs = _Definitions()
-        self._registry = registry = _get_default_registry()
-        self._exact_type_handlers = registry._types
+        self._registry = _get_default_registry()
 
     def __init_subclass__(cls) -> None:
         super().__init_subclass__()
@@ -400,55 +409,8 @@ class GenerateSchema:
             PydanticUserError:
                 - If `typing.TypedDict` is used instead of `typing_extensions.TypedDict` on Python < 3.12.
         """
-        origin = get_origin(obj)
-        try:
-            handler_class = self._exact_type_handlers.get(obj if origin is None else origin)
-        except TypeError:
-            # Unhashable:
-            handler_class = None
-        if handler_class is not None:
-            # Types matched by exact type (e.g. `int`, `list[int]`) are handled first. They can't have
-            # a `__get_pydantic_core_schema__()` or `__get_pydantic_json_schema__()` method:
-            schema = handler_class(self)._generate_schema(obj, origin, EMPTY_ANNOTATIONS_HANDLER)
-            return _add_custom_serialization_from_json_encoders(self._config_wrapper.json_encoders, obj, schema)
-
-        schema: CoreSchema | None = None
-        if origin is None:
-            # If the type has an origin, it is guaranteed to *not* be an ordinary class that could have
-            # a `__get_pydantic_core_schema__()` method:
-            schema = self._generate_schema_from_get_schema_method(obj, obj)
-
-        if schema is None:
-            schema = self._generate_schema_inner(obj, origin)
-
-        # `__get_pydantic_json_schema__()` is checked on the origin if it exists:
-        metadata_js_function = _extract_get_pydantic_json_schema(origin if origin is not None else obj)
-        if metadata_js_function is not None:
-            metadata_schema = resolve_original_schema(schema, self.defs)
-            if metadata_schema:
-                self._add_js_function(metadata_schema, metadata_js_function)
-
-        schema = _add_custom_serialization_from_json_encoders(self._config_wrapper.json_encoders, obj, schema)
-
-        return schema
-
-    def _get_exact_type_handler(self, tp: Any) -> BaseTypeHandler | None:
-        """Get the type handler registered for the exact type `tp` (the type itself if unparameterized, or its origin)."""
-        try:
-            handler_class = self._exact_type_handlers.get(tp)
-        except TypeError:
-            # `tp` is unhashable:
-            return None
-        if handler_class is None:
-            return None
-        return handler_class(self)
-
-    def _get_predicate_type_handler(self, tp: Any) -> BaseTypeHandler | None:
-        """Get the type handler whose predicate matches `tp` (the type itself if unparameterized, or its origin)."""
-        handler_class = self._registry.get_predicate_handler(tp)
-        if handler_class is None:
-            return None
-        return handler_class(self)
+        schema = self._generate_schema_inner(obj)
+        return _add_custom_serialization_from_json_encoders(self._config_wrapper.json_encoders, obj, schema)
 
     def _generate_with_type_handler(
         self, handler: BaseTypeHandler, obj: Any, origin: Any, annotations_handler: AnnotationsHandler
@@ -458,14 +420,20 @@ class GenerateSchema:
         if ref is None:
             return handler._generate_schema(obj, origin, annotations_handler)
 
+        known_annotations = annotations_handler.iter_annotations()
+        if known_annotations:
+            ref = _annotated_ref(ref, known_annotations)
+
         defs = self.defs
         # The type is either (1) in a cycle or (2) was already encountered:
         if ref in defs._recursively_seen or ref in defs._definitions:
             return core_schema.definition_reference_schema(ref)
 
-        existing_schema = handler.get_existing_schema(obj, origin)
-        if existing_schema is not None:
-            return self._reuse_schema(existing_schema)
+        # An existing schema doesn't include the metadata known by the type handler, so it can't be reused:
+        if not known_annotations:
+            existing_schema = handler.get_existing_schema(obj, origin)
+            if existing_schema is not None:
+                return self._reuse_schema(existing_schema)
 
         defs._recursively_seen.add(ref)
         try:
@@ -490,19 +458,8 @@ class GenerateSchema:
         return obj
 
     def _generate_schema_from_get_schema_method(self, obj: Any, source: Any) -> core_schema.CoreSchema | None:
-        BaseModel_ = import_cached_base_model()
-
-        get_schema = getattr(obj, '__get_pydantic_core_schema__', None)
-
-        if (
-            get_schema is not None
-            # BaseModel.__get_pydantic_core_schema__ is defined for backwards compatibility,
-            # to allow existing code to call `super().__get_pydantic_core_schema__` in Pydantic
-            # model that overrides `__get_pydantic_core_schema__`. However, it raises a deprecation
-            # warning stating that the method will be removed, and during the core schema gen we actually
-            # don't call the method:
-            and getattr(get_schema, '__func__', None) is not BaseModel_.__get_pydantic_core_schema__.__func__  # pyright: ignore[reportFunctionMemberAccess]
-        ):
+        if _has_get_pydantic_core_schema(obj):
+            get_schema = obj.__get_pydantic_core_schema__
             # Some referenceable types might have a `__get_pydantic_core_schema__` method
             # defined on it by users (e.g. on a dataclass). This generally doesn't play well
             # as these types are already recognized by the `GenerateSchema` class and isn't ideal
@@ -517,7 +474,8 @@ class GenerateSchema:
             else:
                 ref_mode = 'to-def'
             schema = get_schema(
-                source, CallbackGetCoreSchemaHandler(self._generate_schema_inner, self, ref_mode=ref_mode)
+                source,
+                CallbackGetCoreSchemaHandler(self._generate_schema_for_get_schema_method, self, ref_mode=ref_mode),
             )
             if schema['type'] == 'definitions':
                 schema = self.defs.unpack_definitions(schema)
@@ -567,14 +525,29 @@ class GenerateSchema:
             raise TypeError(f'Expected {obj} to have generic parameters but it had none')
         return args
 
-    def _generate_schema_inner(self, obj: Any, origin: Any | None = PydanticUndefined) -> core_schema.CoreSchema:
+    def _generate_schema_for_get_schema_method(self, obj: Any) -> core_schema.CoreSchema:
+        """Generate the core schema of `obj`, when requested by the handler of a `__get_pydantic_core_schema__()` method.
+
+        The handler is expected to generate the core schema without the method (and without the
+        `__get_pydantic_json_schema__()` method) of the type, as it is called from within the method.
+        """
+        return self._generate_schema_inner(obj, use_type_methods=False)
+
+    def _generate_schema_inner(
+        self, obj: Any, *, get_schema_source: Any = PydanticUndefined, use_type_methods: bool = True
+    ) -> core_schema.CoreSchema:
+        """Generate the core schema of `obj`.
+
+        Args:
+            obj: The type to generate the core schema for.
+            get_schema_source: The source type to provide to the `__get_pydantic_core_schema__()` method of the type
+                (if any), if different from `obj`.
+            use_type_methods: Whether to use the `__get_pydantic_core_schema__()` and `__get_pydantic_json_schema__()`
+                methods of the type, if they exist.
+        """
         if typing_objects.is_self(obj):
             obj = self._resolve_self_type(obj)
-            # The resolved type can be a parametrized generic (e.g. `GenericDataclass[int]`),
-            # so the origin provided by the caller (computed on `Self`) is stale:
-            origin = get_origin(obj)
-
-        origin = origin if origin is not PydanticUndefined else get_origin(obj)
+        origin = get_origin(obj)
 
         if origin is None:
             if isinstance(obj, dict):
@@ -589,27 +562,41 @@ class GenerateSchema:
 
             if isinstance(obj, PydanticRecursiveRef):
                 return core_schema.definition_reference_schema(schema_ref=obj.type_ref)
+        elif typing_objects.is_annotated(origin):
+            return self._annotated_schema(obj)
+        elif id(obj) in typing_objects.DEPRECATED_ALIASES_IDS:
+            # An unparameterized deprecated alias (e.g. `typing.List`) has the replacement type as origin (e.g. `list`):
+            obj = origin
+            origin = None
 
-            handler = self._get_exact_type_handler(obj) or self._get_predicate_type_handler(obj)
-        else:
-            if typing_objects.is_annotated(origin):
-                return self._annotated_schema(obj)
+        tp = obj if origin is None else origin
+        schema: CoreSchema | None = None
+        if use_type_methods:
+            # The `__get_pydantic_core_schema__()` method of the type takes precedence over type handlers:
+            source = obj if get_schema_source is PydanticUndefined else get_schema_source
+            schema = self._generate_schema_from_get_schema_method(tp, source)
 
-            handler = self._get_exact_type_handler(origin)
-            if handler is None:
-                # Generic classes not matched by exact type (e.g. a user-defined generic class) can define a
-                # `__get_pydantic_core_schema__()` method:
-                schema = self._generate_schema_from_get_schema_method(origin, obj)
-                if schema is not None:
-                    return schema
-                handler = self._get_predicate_type_handler(origin)
+        if schema is None and (handler_class := self._registry.get_handler(tp)) is not None:
+            schema = self._generate_with_type_handler(handler_class(self), obj, origin, EMPTY_ANNOTATIONS_HANDLER)
 
-        if handler is not None:
-            return self._generate_with_type_handler(handler, obj, origin, EMPTY_ANNOTATIONS_HANDLER)
+        if schema is None:
+            if self._arbitrary_types:
+                schema = self._arbitrary_type_schema(tp)
+            else:
+                schema = self._unknown_type_schema(obj)
 
-        if self._arbitrary_types:
-            return self._arbitrary_type_schema(origin if origin is not None else obj)
-        return self._unknown_type_schema(obj)
+        if use_type_methods:
+            # `__get_pydantic_json_schema__()` is checked on the origin if it exists:
+            self._add_get_pydantic_json_schema(schema, tp)
+        return schema
+
+    def _add_get_pydantic_json_schema(self, schema: CoreSchema, tp: Any) -> None:
+        """Add the `__get_pydantic_json_schema__()` method of `tp` (if any) to the JSON Schema functions of `schema`."""
+        metadata_js_function = _extract_get_pydantic_json_schema(tp)
+        if metadata_js_function is not None:
+            metadata_schema = resolve_original_schema(schema, self.defs)
+            if metadata_schema is not None:
+                self._add_js_function(metadata_schema, metadata_js_function)
 
     def _generate_td_field_schema(
         self,
@@ -1072,28 +1059,7 @@ class GenerateSchema:
             if annotations_handler is not None and obj is source_type:
                 schema = self._generate_target_schema(target, annotations_handler)  # pyright: ignore[reportArgumentType]
             else:
-                origin = get_origin(obj)
-                handler = self._get_exact_type_handler(obj if origin is None else origin)
-                if handler is not None:
-                    # See `generate_schema()`:
-                    schema = handler._generate_schema(obj, origin, EMPTY_ANNOTATIONS_HANDLER)
-                else:
-                    schema = None
-                    if origin is None:
-                        # If the type has an origin, it is guaranteed to *not* be an ordinary class that could have
-                        # a `__get_pydantic_core_schema__()` method:
-                        schema = self._generate_schema_from_get_schema_method(obj, source_type)
-
-                    if schema is None:
-                        schema = self._generate_schema_inner(obj, origin)
-
-                    # `__get_pydantic_json_schema__()` is checked on the origin if it exists:
-                    metadata_js_function = _extract_get_pydantic_json_schema(origin if origin is not None else obj)
-                    if metadata_js_function is not None:
-                        metadata_schema = resolve_original_schema(schema, self.defs)
-                        if metadata_schema is not None:
-                            self._add_js_function(metadata_schema, metadata_js_function)
-
+                schema = self._generate_schema_inner(obj, get_schema_source=source_type)
                 if annotations_handler is not None:
                     # A `__get_pydantic_core_schema__()` method called the handler with a different type than the
                     # one the known metadata was collected for. Apply it on the generated schema:
@@ -1155,30 +1121,27 @@ class GenerateSchema:
             else:
                 nullable = allow_missing = False
 
+        if origin is not None and id(obj) in typing_objects.DEPRECATED_ALIASES_IDS:
+            # Same as in `_generate_schema_inner()`:
+            obj = origin
+            origin = None
+
         tp = obj if origin is None else origin
-        exact = True
-        handler = self._get_exact_type_handler(tp)
-        if handler is None:
-            if _has_get_pydantic_core_schema(tp):
-                return None
-            exact = False
-            handler = self._get_predicate_type_handler(tp)
-        if handler is None or not handler.known_metadata:
+        # The `__get_pydantic_core_schema__()` method of the type takes precedence over type handlers:
+        if _has_get_pydantic_core_schema(tp):
             return None
-        return _AnnotationsTarget(handler, exact, obj, origin, unwrapped, nullable, allow_missing)
+        handler_class = self._registry.get_handler(tp)
+        if handler_class is None or not handler_class.known_metadata:
+            return None
+        return _AnnotationsTarget(handler_class(self), obj, origin, unwrapped, nullable, allow_missing)
 
     def _generate_target_schema(
         self, target: _AnnotationsTarget, annotations_handler: AnnotationsHandler
     ) -> CoreSchema:
         obj, origin = target.obj, target.origin
         schema = self._generate_with_type_handler(target.handler, obj, origin, annotations_handler)
-        if not target.exact:
-            # Mimic what `generate_schema()` does:
-            metadata_js_function = _extract_get_pydantic_json_schema(origin if origin is not None else obj)
-            if metadata_js_function is not None:
-                metadata_schema = resolve_original_schema(schema, self.defs)
-                if metadata_schema is not None:
-                    self._add_js_function(metadata_schema, metadata_js_function)
+        # Same as in `_generate_schema_inner()`:
+        self._add_get_pydantic_json_schema(schema, obj if origin is None else origin)
         if target.unwrapped:
             schema = _add_custom_serialization_from_json_encoders(self._config_wrapper.json_encoders, obj, schema)
             if target.nullable:
@@ -1246,7 +1209,7 @@ class GenerateSchema:
         ref = schema.get('ref')
         if ref is not None:
             schema = schema.copy()
-            new_ref = ref + f'_{repr(metadata)}'
+            new_ref = _annotated_ref(ref, (metadata,))
             if (existing := self.defs.get_schema_from_ref(new_ref)) is not None:
                 return existing
             schema['ref'] = new_ref  # pyright: ignore[reportGeneralTypeIssues]
@@ -1254,7 +1217,7 @@ class GenerateSchema:
             ref = schema['schema_ref']
             if (referenced_schema := self.defs.get_schema_from_ref(ref)) is not None:
                 schema = referenced_schema.copy()
-                new_ref = ref + f'_{repr(metadata)}'
+                new_ref = _annotated_ref(ref, (metadata,))
                 if (existing := self.defs.get_schema_from_ref(new_ref)) is not None:
                     return existing
                 schema['ref'] = new_ref  # pyright: ignore[reportGeneralTypeIssues]
@@ -1759,8 +1722,6 @@ class _ModelTypeStack:
 
 class _AnnotationsTarget(typing.NamedTuple):
     handler: BaseTypeHandler
-    exact: bool
-    """Whether the type handler was matched by exact type."""
     obj: Any
     origin: Any
     unwrapped: bool

@@ -124,9 +124,11 @@ def test_transform_reference_encoder_order(monkeypatch: pytest.MonkeyPatch) -> N
     events: list[str] = []
 
     def transform(schema: CoreSchema) -> CoreSchema:
-        assert schema['type'] == 'enum'
+        assert schema['type'] == 'definition-ref'
         assert 'serialization' not in schema
-        schema.setdefault('metadata', {})['transformed'] = True
+        definition = generator.defs.get_schema_from_ref(schema['schema_ref'])
+        assert definition is not None and definition['type'] == 'enum'
+        definition.setdefault('metadata', {})['transformed'] = True
         events.append('transform')
         return schema
 

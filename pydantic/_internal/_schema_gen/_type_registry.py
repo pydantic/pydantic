@@ -69,16 +69,25 @@ class TypeRegistry:
         """
         self._predicates.append((predicate, handler_class))
 
-    def get_exact_handler(self, tp: Any) -> type[BaseTypeHandler] | None:
-        """Get the handler class registered for the exact type `tp`."""
+    def get_handler(self, tp: Any) -> type[BaseTypeHandler] | None:
+        """Get the handler class for `tp`, if any.
+
+        The handler class registered for the exact type is returned first, if any. Otherwise, predicates are
+        checked in registration order.
+
+        Args:
+            tp: The type to get the handler class for (an unparameterized type, or the origin of a parameterized type).
+
+        Returns:
+            The handler class, or `None` if no handler class matches the type.
+        """
         try:
-            return self._types.get(tp)
+            handler_class = self._types.get(tp)
         except TypeError:
             # `tp` is unhashable:
-            return None
-
-    def get_predicate_handler(self, tp: Any) -> type[BaseTypeHandler] | None:
-        """Get the first handler class whose predicate matches `tp`."""
+            handler_class = None
+        if handler_class is not None:
+            return handler_class
         for predicate, handler_class in self._predicates:
             if predicate(tp):
                 return handler_class
