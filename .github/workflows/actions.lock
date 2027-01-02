@@ -5,56 +5,55 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/backport.yml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/create-github-app-token@v3.4.0'
+        - 'actions/create-github-app-token@v3.5.0'
         - 'actions/download-artifact@v8.0.2'
         - 'actions/github-script@v9.0.0'
         - 'actions/upload-artifact@v7.0.2'
-        - 'astral-sh/setup-uv@v10.4.0'
+        - 'astral-sh/setup-uv@v10.4.2'
         - 'dtolnay/rust-toolchain@master'
         - 'pydantic/logfire-auth-action@v1.2.0'
     '.github/workflows/ci.yml':
         - 'actions/attest@v4.2.2'
         - 'actions/checkout@v7.0.1'
-        - 'actions/create-github-app-token@v3.4.0'
+        - 'actions/create-github-app-token@v3.5.0'
         - 'actions/download-artifact@v8.0.2'
         - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
-        - 'astral-sh/setup-uv@v10.4.0'
+        - 'astral-sh/setup-uv@v10.4.2'
         - 'azure/artifact-signing-action@v2.0.0'
-        - 'azure/login@v3.1.0'
+        - 'azure/login@v3.1.1'
         - 'dtolnay/rust-toolchain@master'
         - 'emscripten-core/setup-emsdk@v16'
         - 'pre-commit/action@v3.0.1'
         - 'py-cov-action/python-coverage-comment-action@v4.7'
         - 'pyo3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b'
         - 're-actors/alls-green@v1.3.0'
-        - 'samuelcolvin/check-python-version@v5.1'
+        - 'samuelcolvin/check-python-version@v5.2'
         - 'swatinem/rust-cache@v2.9.3'
         - 'uraimo/run-on-arch-action@v3.3'
     '.github/workflows/codspeed.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-python@v7.1.0'
-        - 'astral-sh/setup-uv@v10.4.0'
-        - 'codspeedhq/action@v5.8.0'
+        - 'astral-sh/setup-uv@v10.4.2'
+        - 'codspeedhq/action@v5.8.3'
         - 'dtolnay/rust-toolchain@master'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/coverage.yml':
         - 'py-cov-action/python-coverage-comment-action@v4.7'
     '.github/workflows/docs-navigation.yml':
-        - 'actions/create-github-app-token@v3.4.0'
+        - 'actions/create-github-app-token@v3.5.0'
     '.github/workflows/enforce-issue-assignment.yml':
         - 'actions/github-script@v9.0.0'
     '.github/workflows/integration.yml':
         - 'actions/checkout@v7.0.1'
-        - 'astral-sh/setup-uv@v10.4.0'
+        - 'astral-sh/setup-uv@v10.4.2'
     '.github/workflows/third-party.yml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/setup-node@v7.1.0'
+        - 'actions/setup-node@v7.2.0'
         - 'actions/setup-python@v7.1.0'
-        - 'astral-sh/setup-uv@v10.4.0'
+        - 'astral-sh/setup-uv@v10.4.2'
         - 'pdm-project/setup-pdm@v4.6'
         - 'pnpm/action-setup@v6.1.1'
-        - 'supercharge/mongodb-github-action@1.12.1'
     '.github/workflows/update-pydantic-people.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
         - 'actions/checkout@v7.0.1'
@@ -88,9 +87,9 @@ dependencies:
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
-    'actions/create-github-app-token@v3.4.0':
-        ref: 'v3.4.0'
-        commit: 'sha1-f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc'
+    'actions/create-github-app-token@v3.5.0':
+        ref: 'v3.5.0'
+        commit: 'sha1-acaece7d8da19e4b5d04e168913c70a76932682e'
         owner_id: 44036562
         repo_id: 642580244
     'actions/download-artifact@v8.0.2':
@@ -108,9 +107,9 @@ dependencies:
         commit: 'sha1-3a2844b7e9c422d3c10d287c895573f7108da1b3'
         owner_id: 44036562
         repo_id: 205262760
-    'actions/setup-node@v7.1.0':
-        ref: 'v7.1.0'
-        commit: 'sha1-949feb2413d6458794dcd2491c4babbbce0c15c1'
+    'actions/setup-node@v7.2.0':
+        ref: 'v7.2.0'
+        commit: 'sha1-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
         owner_id: 44036562
         repo_id: 189476904
     'actions/setup-python@v7.1.0':
@@ -133,9 +132,9 @@ dependencies:
         commit: 'sha1-cec208311dfd045dd5311c1add060b2062131d57'
         owner_id: 115962839
         repo_id: 846733598
-    'astral-sh/setup-uv@v10.4.0':
-        ref: 'v10.4.0'
-        commit: 'sha1-1db35dd8eee11c5894872e0b383ae6c406cf738d'
+    'astral-sh/setup-uv@v10.4.2':
+        ref: 'v10.4.2'
+        commit: 'sha1-36300bab3f61b84e19f32b6bd26b7897f3c7e951'
         owner_id: 115962839
         repo_id: 846733598
     'azure/artifact-signing-action@v2.0.0':
@@ -145,14 +144,14 @@ dependencies:
         repo_id: 771200572
         uses:
             - 'actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7'
-    'azure/login@v3.1.0':
-        ref: 'v3.1.0'
-        commit: 'sha1-a641126d1b8aa4d1fa005f4f92df94a3a4c4c906'
+    'azure/login@v3.1.1':
+        ref: 'v3.1.1'
+        commit: 'sha1-dd104cccd42cbd608de2c6d3d0c5822097a29b4e'
         owner_id: 6844498
         repo_id: 210798615
-    'codspeedhq/action@v5.8.0':
-        ref: 'v5.8.0'
-        commit: 'sha1-b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c'
+    'codspeedhq/action@v5.8.3':
+        ref: 'v5.8.3'
+        commit: 'sha1-01e9a8a1ba73bc29137fe35fcee980e6c565fe16'
         owner_id: 116658140
         repo_id: 561699778
         uses:
@@ -210,18 +209,13 @@ dependencies:
         commit: 'sha1-b5b5b37504aa4183270bd3d855c52a67f212be35'
         owner_id: 46427759
         repo_id: 434447646
-    'samuelcolvin/check-python-version@v5.1':
-        ref: 'v5.1'
-        commit: 'sha1-17d859ba0a6af9ffcaac5c70608fed36ed33e32a'
+    'samuelcolvin/check-python-version@v5.2':
+        ref: 'v5.2'
+        commit: 'sha1-ad998c9b00aeb4b8cc1958fbd014497b24eade19'
         owner_id: 4039449
         repo_id: 540477878
         uses:
             - 'astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9'
-    'supercharge/mongodb-github-action@1.12.1':
-        ref: '1.12.1'
-        commit: 'sha1-315db7fe45ac2880b7758f1933e6e5d59afd5e94'
-        owner_id: 47031421
-        repo_id: 228638978
     'swatinem/rust-cache@v2.9.3':
         ref: 'v2.9.3'
         commit: 'sha1-d1527c8f67ef9af357290475d4af4b0fab8f12e0'
