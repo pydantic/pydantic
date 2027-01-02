@@ -1,3 +1,7 @@
+---
+description: "Link to the Pydantic API docs from your own Sphinx or MkDocs site by adding Pydantic's object inventory to intersphinx or mkdocstrings."
+---
+
 Pydantic uses [MkDocs](https://www.mkdocs.org/) for documentation, together with
 [mkdocstrings](https://mkdocstrings.github.io/). As such, you can make use of Pydantic's
 Sphinx object inventory to cross-reference the Pydantic API documentation.

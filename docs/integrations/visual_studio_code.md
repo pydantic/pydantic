@@ -1,3 +1,7 @@
+---
+description: "Set up Visual Studio Code for Pydantic: configure Pylance and mypy to get autocompletion and error checks when you create model instances."
+---
+
 Pydantic works well with any editor or IDE out of the box because it's made on top of standard Python type annotations.
 
 When using [Visual Studio Code (VS Code)](https://code.visualstudio.com/), there are some **additional editor features** supported, comparable to the ones provided by the [PyCharm plugin](../integrations/pycharm.md).

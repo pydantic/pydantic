@@ -1,3 +1,7 @@
+---
+description: "Stop Pydantic from converting types with strict mode: raise an error instead of coercing '123' to an int, per call, per field, or for a whole model."
+---
+
 ??? api "API Documentation"
     [`pydantic.types.Strict`][pydantic.types.Strict]<br>
 

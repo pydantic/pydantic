@@ -1,3 +1,7 @@
+---
+description: "Fix errors raised when you define a Pydantic model or validator incorrectly, such as undefined types and invalid discriminators, with an example of each."
+---
+
 Pydantic attempts to provide useful errors. The following sections provide details on common errors developers may
 encounter when working with Pydantic, along with suggestions for addressing the error condition.
 

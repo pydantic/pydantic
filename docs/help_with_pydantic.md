@@ -1,3 +1,7 @@
+---
+description: "Where to get help with Pydantic: the community Slack, the usage and API documentation, GitHub Discussions, Stack Overflow, and YouTube."
+---
+
 # Getting help with Pydantic
 
 If you need help getting started with Pydantic or with advanced usage, the following sources may be useful.

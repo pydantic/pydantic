@@ -1,3 +1,7 @@
+---
+description: "Make Pydantic validation faster: prefer model_validate_json, reuse TypeAdapter instances, use tagged unions, and avoid wrap validators in hot paths."
+---
+
 # Performance tips
 
 In most cases Pydantic won't be your bottleneck, only follow this if you're sure it's necessary.

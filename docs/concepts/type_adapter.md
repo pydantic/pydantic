@@ -1,3 +1,7 @@
+---
+description: "Validate, serialize, and generate JSON Schema for types that aren't Pydantic models, such as list[User], dataclasses, or TypedDict, with TypeAdapter."
+---
+
 You may have types that are not `BaseModel`s that you want to validate data against.
 Or you may want to validate a `list[SomeModel]`, or dump it to JSON.
 

@@ -1,3 +1,7 @@
+---
+description: "Validate and serialize messages going through Redis, RabbitMQ, and ARQ queues with Pydantic models, with a Python example for each system."
+---
+
 Pydantic is quite helpful for validating data that goes into and comes out of queues. Below,
 we'll explore how to validate / serialize data with various queue systems.
 

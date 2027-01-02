@@ -1,3 +1,7 @@
+---
+description: "Get structured output from an LLM as a validated Pydantic model: set output_type on a Pydantic AI agent and let it retry when validation fails."
+---
+
 [Pydantic AI](https://pydantic.dev/docs/ai/overview/) is a Python agent framework built by the Pydantic team that uses Pydantic validation for [structured output](https://pydantic.dev/docs/ai/core-concepts/output/#structured-output) schema generation and validation.
 By specifying an `output_type` on an Agent, you can constrain the LLM to return data that matches your Pydantic model schema.
 

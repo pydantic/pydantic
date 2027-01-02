@@ -1,3 +1,7 @@
+---
+description: "Give LLMs and coding tools the Pydantic docs as Markdown with llms.txt and llms-full.txt, and see what each file contains and its limits."
+---
+
 The Pydantic documentation is available in the [llms.txt](https://llmstxt.org/) format.
 This format is defined in Markdown and suited for large language models.
 

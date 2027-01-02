@@ -1,3 +1,7 @@
+---
+description: "Lint Pydantic code with the Flake8 plugin: install it, and configure which of its PYDXXX rules to ignore in your project's Flake8 settings."
+---
+
 ## Flake8 plugin
 
 If using Flake8 in your project, a [plugin](https://pypi.org/project/flake8-pydantic/) is available

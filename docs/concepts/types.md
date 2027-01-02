@@ -1,3 +1,7 @@
+---
+description: "How Pydantic uses Python types to validate and serialize, its utility types such as OnErrorOmit and FailFast, and how to create custom types."
+---
+
 Pydantic uses types to define how validation and serialization should be performed.
 [Built-in and standard library types](../api/standard_library_types.md) (such as [`int`][],
 [`str`][], [`date`][datetime.date]) can be used as is. [Strictness](./strict_mode.md)

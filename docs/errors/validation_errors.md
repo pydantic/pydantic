@@ -1,3 +1,7 @@
+---
+description: "Look up any Pydantic validation error type, such as bool_parsing or date_type: what it means and an example that raises it."
+---
+
 Pydantic attempts to provide useful validation errors. Below are details on common validation errors users
 may encounter when working with pydantic, together with some suggestions on how to fix them.
 

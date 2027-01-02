@@ -1,3 +1,7 @@
+---
+description: "Customize Pydantic model fields with Field(): default values, constraints, aliases, strict and deprecated fields, JSON Schema, and computed fields."
+---
+
 ??? api "API Documentation"
     [`pydantic.fields.Field`][pydantic.fields.Field]<br>
 

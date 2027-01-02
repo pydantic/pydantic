@@ -1,3 +1,7 @@
+---
+description: "Validate function arguments from their type annotations with Pydantic's @validate_call decorator, for sync and async functions, with custom config."
+---
+
 ??? api "API Documentation"
     [`pydantic.validate_call_decorator.validate_call`][pydantic.validate_call_decorator.validate_call]<br>
 

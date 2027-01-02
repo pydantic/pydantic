@@ -1,3 +1,7 @@
+---
+description: "What Pydantic's version policy guarantees: no intentional breaking changes in V2 minor releases, plans for V3, and which Python versions it supports."
+---
+
 ## Pydantic V2
 
 We will not intentionally make breaking changes in minor releases of V2.

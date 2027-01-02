@@ -1,3 +1,7 @@
+---
+description: "See which input types Pydantic converts to each Python type, from Python objects and from JSON, and which conversions strict mode still allows."
+---
+
 The following table provides details on how Pydantic converts data during validation in both strict and lax modes.
 
 The "Strict" column contains checkmarks for type conversions that are allowed when validating in

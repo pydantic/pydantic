@@ -1,3 +1,7 @@
+---
+description: "Print readable Pydantic models while you develop with python-devtools: debug() shows the formatted value and the file and line it was printed from."
+---
+
 !!! note
     **Admission:** I (the primary developer of Pydantic) also develop python-devtools.
 

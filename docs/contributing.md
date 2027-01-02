@@ -1,3 +1,7 @@
+---
+description: "Read before contributing to Pydantic: which pull requests are accepted, how to report issues, and how to set up, test, lint, and build the docs."
+---
+
 As of November 2026, Pydantic does *not* accept contributions from external developers, apart from trivial fixes (typo, docs tweak).
 
 Any pull request opened to fix an existing issue will be closed and can result in a permanent ban from the GitHub organization.

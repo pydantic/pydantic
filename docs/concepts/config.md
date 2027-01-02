@@ -1,3 +1,7 @@
+---
+description: "Configure Pydantic models, dataclasses, TypeAdapter, and validate_call with ConfigDict, change defaults globally, and see how settings propagate."
+---
+
 The behaviour of Pydantic can be controlled via a variety of configuration values, documented
 on the [`ConfigDict`][pydantic.ConfigDict] class. This page describes how configuration can be
 specified for Pydantic's supported types.

@@ -1,3 +1,7 @@
+---
+description: "Record failed Pydantic validations in production with Pydantic Logfire, and see the structured errors alongside the request or job that caused them."
+---
+
 # Pydantic Logfire
 
 Find the data behind production `ValidationError`s. Logfire records failed Pydantic validations with

@@ -1,3 +1,7 @@
+---
+description: "Use forward annotations in Pydantic models to reference types defined later, write self-referencing models, and see what Python 3.14 changes."
+---
+
 ## Python 3.14 and greater
 
 Since Python 3.14, Python does not *eagerly* evaluate annotations anymore, meaning you can reference objects

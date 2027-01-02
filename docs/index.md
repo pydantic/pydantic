@@ -1,3 +1,7 @@
+---
+description: "Pydantic is the most widely used data validation library for Python: define how data should look with type hints, then validate it and emit JSON Schema."
+---
+
 # Pydantic Validation
 
 [![CI](https://img.shields.io/github/actions/workflow/status/pydantic/pydantic/ci.yml?branch=main&logo=github&label=CI)](https://github.com/pydantic/pydantic/actions?query=event%3Apush+branch%3Amain+workflow%3ACI)

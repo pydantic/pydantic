@@ -1,3 +1,7 @@
+---
+description: "Install Pydantic with pip, uv, or conda, add optional dependencies such as email validation, or install it directly from the repository."
+---
+
 Installation is as simple as:
 
 === "pip"

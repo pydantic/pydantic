@@ -1,3 +1,7 @@
+---
+description: "Enable Pydantic's mypy plugin to type-check model __init__ calls, frozen models, and field defaults, and configure its options in your project."
+---
+
 Pydantic works well with [mypy](https://www.mypy-lang.org/) right out of the box.
 
 However, Pydantic also ships with a mypy plugin that adds a number of important Pydantic-specific

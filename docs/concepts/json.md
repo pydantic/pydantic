@@ -1,3 +1,7 @@
+---
+description: "Parse and validate JSON with Pydantic in one step using model_validate_json, read partial JSON such as LLM output, cache strings, and serialize back."
+---
+
 # JSON
 
 ## Json Parsing

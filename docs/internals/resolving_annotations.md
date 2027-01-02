@@ -1,3 +1,7 @@
+---
+description: "How Pydantic resolves type annotations at runtime, including forward references, when a class is defined and again when a model is rebuilt."
+---
+
 !!! note
     This section is part of the *internals* documentation, and is partly targeted to contributors.
 

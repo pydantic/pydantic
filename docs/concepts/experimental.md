@@ -1,3 +1,7 @@
+---
+description: "Try Pydantic's experimental features before they are final: the pipeline API, partial validation, and validating a callable's arguments."
+---
+
 # Experimental Features
 
 In this section you will find documentation for new, experimental features in Pydantic. These features are subject to change or removal, and we are looking for feedback and suggestions before making them a permanent part of Pydantic.
