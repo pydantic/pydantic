@@ -474,3 +474,26 @@ def test_use_enum_values_serialization_unvalidated_member(base: tuple[type, ...]
     assert model.model_dump() == {'e': MyEnum.A}
     assert type(model.model_dump()['e']) is MyEnum
     assert model.model_dump(mode='json') == {'e': MyEnum.A.value}
+
+
+@pytest.mark.parametrize(
+    ('bases', 'expected_type'),
+    [
+        ((StrEnum,), 'string'),
+        ((str, Enum), 'string'),
+        ((IntEnum,), 'integer'),
+        ((int, Enum), 'integer'),
+        ((float, Enum), 'number'),
+        ((Enum,), None),
+    ],
+)
+def test_empty_enum_json_schema_type(bases: tuple[type, ...], expected_type: str | None) -> None:
+    class EmptyEnum(*bases):
+        pass
+
+    schema = TypeAdapter(EmptyEnum).json_schema()
+    assert schema['enum'] == []
+    if expected_type is None:
+        assert 'type' not in schema
+    else:
+        assert schema['type'] == expected_type
