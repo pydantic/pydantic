@@ -44,6 +44,59 @@ def test_discriminated_union_type_invalid_single_variant():
             x: str = Field(discriminator='qwe')
 
 
+def test_inferred_discriminator_values_support_nullable_and_referenced_literals() -> None:
+    class NullableA(BaseModel):
+        kind: Literal['a'] | None
+
+    class NullableB(BaseModel):
+        kind: Literal['b']
+
+    class NullableModel(BaseModel):
+        item: Annotated[NullableA | NullableB, Field(discriminator='kind')]
+
+    assert NullableModel(item={'kind': 'a'}).item.kind == 'a'
+
+    TagA = TypeAliasType('TagA', Literal['a'])
+
+    class AliasA(BaseModel):
+        kind: TagA
+        other: TagA
+
+    class AliasB(BaseModel):
+        kind: Literal['b']
+
+    class AliasModel(BaseModel):
+        item: Annotated[AliasA | AliasB, Field(discriminator='kind')]
+
+    assert AliasModel(item={'kind': 'a', 'other': 'a'}).item.kind == 'a'
+
+    TagT = TypeAliasType('TagT', Literal['t'])
+
+    class TD1(TypedDict):
+        kind: TagT
+
+    class TD2(TypedDict):
+        kind: Literal['u']
+
+    typed_dict = TypeAdapter(Annotated[TD1 | TD2, Field(discriminator='kind')])
+    assert typed_dict.validate_python({'kind': 't'}) == {'kind': 't'}
+
+    class TagRoot(RootModel[Literal['r']]):
+        pass
+
+    class RootA(BaseModel):
+        kind: TagRoot
+        other: TagRoot
+
+    class RootB(BaseModel):
+        kind: Literal['s']
+
+    class RootModelUnion(BaseModel):
+        item: Annotated[RootA | RootB, Field(discriminator='kind')]
+
+    assert RootModelUnion(item={'kind': 'r', 'other': 'r'}).item.kind.root == 'r'
+
+
 @pytest.mark.parametrize('union', [True, False])
 def test_discriminated_single_variant(union):
     class InnerModel(BaseModel):
